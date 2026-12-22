@@ -507,6 +507,9 @@ function SkillStatus({ meta }: { meta: Meta }) {
 }
 
 const versionHighlights: Record<string, string[]> = {
+  '1.0.0-dev.2': [
+    'Studio now starts and finds running instances even when your home directory path includes a symbolic link.',
+  ],
   '1.0.0-dev.1': [
     'Type mappings and file rules now have separate pages in Settings.',
     'Browse and edit .git in the workspace. Deletion protection is on by default.',

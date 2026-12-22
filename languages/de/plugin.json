@@ -31,6 +31,7 @@
           "Development build": "Entwicklungsversion",
           "View releases on GitHub": "Releases auf GitHub ansehen",
           "Type mappings and file rules now have separate pages in Settings.": "Typzuordnungen und Dateiregeln haben eigene Einstellungsseiten.",
+          "Studio now starts and finds running instances even when your home directory path includes a symbolic link.": "Studio startet und findet laufende Instanzen auch dann, wenn der Pfad zum Benutzerverzeichnis einen symbolischen Link enthält.",
           "Browse and edit .git in the workspace. Deletion protection is on by default.": "Sie können .git öffnen und bearbeiten. Der Löschschutz ist standardmäßig aktiv.",
           "Choose which files and folders to hide, protect, or exclude from search and automatic indexing independently.": "Ausblenden, Schreibschutz und Ausschlüsse für Suche und automatische Indizierung lassen sich getrennt für Dateien und Ordner festlegen.",
           "Product website": "Produktwebsite",

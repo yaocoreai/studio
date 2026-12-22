@@ -17,6 +17,7 @@ Use `item.fragment` for a heading and `item.navigationId` to detect repeat visit
 
 ## Choose the development and delivery scope
 
+- Studio resolves the user home directory to its real path before locating `~/.studio`. The environment directory itself must be a real directory.
 - Use `--global` for personal plugins in `~/.studio/development/plugins/<id>/` and `--local` for project plugins in `./.studio/development/plugins/<id>/` at the workspace root. Respect the requested scope even when an ID exists in another environment.
 - Run this example at the workspace root. For a personal plugin replace every `--local` with `--global` and use `~/.studio/development/plugins/outline` as the npm prefix. For existing sources skip creation and pass an explicit directory such as `./outline` to dev and deploy.
 - Review the source, dependencies, permissions, services and target. A dry run checks manifests, required plugins and entry paths without building. Keep source separate from installed files. Use `--yes` only for trusted builds. Preview uses actual workspace permissions, so test with synthetic files. Do not deploy when only development or preview was requested.

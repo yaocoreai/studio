@@ -71,6 +71,12 @@ test('npm installation and removal preserve workspace data', (t) => {
   run(project, local, 'plugin', 'create', 'sample')
   assert(fs.existsSync(join(project, 'sample/types/sdk/project.d.ts')))
   assert(fs.existsSync(join(project, 'node_modules/@yaocoreai/studio/dist/plugin-sdk/sdk.js')))
+  const alias = join(temp, 'home-alias')
+  fs.symlinkSync(temp, alias, 'dir')
+  const throughAlias = (...args) =>
+    execFileSync(local, args, { cwd: root, encoding: 'utf8', env: { ...env, HOME: alias } })
+  throughAlias('sync')
+  assert(throughAlias('doctor', '--global').includes('Studio environment ' + join(temp, '.studio')))
   run(root, local, 'sync')
   assert.deepEqual(fs.readdirSync(root), [])
   assert(fs.existsSync(join(temp, '.studio/plugins/layout/plugin.json')))

@@ -120,7 +120,17 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
         )
         const toggle = panel.getByRole('switch', { name: 'Follow interface language' })
         assert.equal(await toggle.isChecked(), !following)
+        // The settings iframe starts at 1px until the host applies its measured height.
+        const frame = await (await toggle.elementHandle()).ownerFrame()
+        await frame.waitForFunction(() => window.innerHeight > 1 && document.fonts.status === 'loaded')
+        await toggle.scrollIntoViewIfNeeded()
+        const saved = page.waitForResponse((response) => {
+          if (!response.url().endsWith('/api') || response.request().method() !== 'POST') return false
+          const { op, args } = response.request().postDataJSON()
+          return op === 'config' && args.key === 'followDocumentLanguage' && args.value === following
+        })
         await toggle.click()
+        assert((await saved).ok())
         await page.reload()
         await probe.getByText('Inspect entry').click()
         const expected = following

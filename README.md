@@ -516,6 +516,8 @@ Use `studio skill install` for a standalone skill. Installing a skill does not w
 
 ## Plugin security checks
 
+Studio resolves the user home directory to its real path before locating `~/.studio`. The environment directory itself must be a real directory.
+
 Use `studio doctor --security` to inspect installed plugins without starting them. Add `--global` for the global environment or `--json` for machine-readable output. Plain `studio doctor` also includes the report. Check `active` alongside `services`. Services describe what declared host permissions allow, including for disabled plugins.
 
 - `blocked` indicates unverifiable files, invalid entry points, conflicting package identity or inconsistent grants. Check the installation and trusted backup. Even `--yes` cannot override these checks.

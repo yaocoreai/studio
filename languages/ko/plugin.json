@@ -31,6 +31,7 @@
           "Development build": "개발 버전",
           "View releases on GitHub": "GitHub에서 릴리스 보기",
           "Type mappings and file rules now have separate pages in Settings.": "설정에서 유형 매핑과 파일 규칙을 각각 관리할 수 있습니다.",
+          "Studio now starts and finds running instances even when your home directory path includes a symbolic link.": "홈 디렉터리 경로에 심볼릭 링크가 있어도 Studio를 시작하고 실행 중인 인스턴스를 찾을 수 있습니다.",
           "Browse and edit .git in the workspace. Deletion protection is on by default.": ".git을 열고 편집할 수 있습니다. 삭제 보호는 기본으로 켜져 있습니다.",
           "Choose which files and folders to hide, protect, or exclude from search and automatic indexing independently.": "파일과 폴더의 숨김, 읽기 전용, 검색 제외, 자동 색인 제외 규칙을 각각 설정할 수 있습니다.",
           "Product website": "제품 공식 사이트",

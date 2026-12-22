@@ -1,6 +1,6 @@
 {
   "name": "@studio/extension-host",
-  "version": "1.0.0-dev.1",
+  "version": "1.0.0-dev.2",
   "type": "module",
   "private": true
 }

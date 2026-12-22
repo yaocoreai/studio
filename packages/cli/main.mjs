@@ -5,13 +5,12 @@ import { cliText, userLanguage } from '../services/language.mjs'
 import { serverProviders } from '../services/providers.mjs'
 import { toolsFor } from '../services/tools.mjs'
 import { parseArgs } from 'node:util'
-import { resolve, join } from 'node:path'
-import { homedir } from 'node:os'
+import { dirname, resolve, join } from 'node:path'
 import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 import { check } from '../contracts/index.mjs'
 import { environment, workspaceExtensions, base, version } from '../services/environment.mjs'
-import { json, exists, filesystem, hash } from '../services/files.mjs'
+import { json, exists, filesystem, hash, userStudioHome } from '../services/files.mjs'
 import { serve } from '../server/index.mjs'
 export async function main(argv, dev = false, desktop = '', installedUpdate = false) {
   const appOptions = argv[0] === 'app' && ['start', 'install'].includes(argv[1])
@@ -136,7 +135,8 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
       fs.lstatSync(local).isDirectory(),
       'Workspace .studio must be a directory, not a file or symbolic link',
     )
-  const home = v.home ? resolve(v.home) : v.local || inherit ? local : join(homedir(), '.studio')
+  const globalHome = userStudioHome()
+  const home = v.home ? resolve(v.home) : v.local || inherit ? local : globalHome
   check(root !== home, 'Cannot use the user environment as a workspace')
   if (
     process.platform === 'darwin' &&
@@ -205,10 +205,10 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
       !v.global &&
       !v.layout,
     layout: v.layout,
-    inherited: !dev && home === local && home !== join(homedir(), '.studio'),
+    inherited: !dev && home === local && home !== globalHome,
     trustDir:
-      home === local && home !== join(homedir(), '.studio') && !dev
-        ? join(homedir(), '.studio-trust')
+      !dev && home === local && home !== globalHome
+        ? join(dirname(globalHome), '.studio-trust')
         : undefined,
     root,
     home,
@@ -227,7 +227,6 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
       import('./mac-app.mjs').then((m) => m.manageSpaces(context, request))
   }
   const env = environment(opts)
-  const globalHome = join(homedir(), '.studio')
   const runtime =
     inherit && home !== globalHome
       ? workspaceExtensions(env, environment({ home: globalHome, readonly: v.readonly }))

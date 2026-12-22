@@ -7,7 +7,7 @@ import { check } from '../contracts/index.mjs'
 
 // Only the CLI and server share this directory. Never put credentials in a project.
 function directory(create) {
-  const path = join(tmpdir(), 'studio-control-' + hash(homedir()).slice(0, 20))
+  const path = join(tmpdir(), 'studio-control-' + hash(fs.realpathSync(homedir())).slice(0, 20))
   if (create) fs.mkdirSync(path, { recursive: true, mode: 0o700 })
   if (!fs.existsSync(path)) return
   const stat = fs.lstatSync(path)

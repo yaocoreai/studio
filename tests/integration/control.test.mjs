@@ -45,6 +45,14 @@ test('CLI matches one root, validates targets and waits for the chosen tab', asy
   })
   assert.equal(await discover(join(root, 'docs')), undefined)
   assert.equal(await discover(root, join(root, '.studio')), undefined)
+  const alias = join(temp, 'home-alias')
+  fs.symlinkSync(temp, alias, 'dir')
+  const { stdout } = await promisify(execFile)(
+    process.execPath,
+    [join(base, 'packages/cli/index.mjs'), '-w', root, 'status', '--json'],
+    { env: { ...process.env, HOME: alias } },
+  )
+  assert.equal(JSON.parse(stdout).port, app.server.address().port)
   const status = JSON.parse(await cli('status', '--json'))
   assert.equal(status.port, app.server.address().port)
   assert.equal(status.clients, 0)

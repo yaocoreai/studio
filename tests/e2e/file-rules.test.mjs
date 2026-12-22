@@ -87,6 +87,7 @@ test('General settings control workspace visibility and Git protection', async (
       const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version
       await layout.getByText(version, { exact: true }).waitFor()
       await layout.getByRole('heading', { name: 'Version highlights' }).waitFor()
+      if (version === '1.0.0-dev.2') await layout.getByText(/Studio now starts and finds running instances/).waitFor()
       if (version === '1.0.0-dev.1') await layout.getByText(/Browse and edit .git in the workspace/).waitFor()
       await layout.getByText(en['Thank you for contributing to Studio.']).waitFor()
       for (const [name, url] of [

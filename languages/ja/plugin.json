@@ -31,6 +31,7 @@
           "Development build": "開発版",
           "View releases on GitHub": "GitHub でリリースを確認",
           "Type mappings and file rules now have separate pages in Settings.": "設定でファイルの関連付けとファイル規則を個別に管理できます。",
+          "Studio now starts and finds running instances even when your home directory path includes a symbolic link.": "ホームディレクトリのパスにシンボリックリンクが含まれていても、Studio を起動し、実行中のインスタンスを検出できるようになりました。",
           "Browse and edit .git in the workspace. Deletion protection is on by default.": ".git は閲覧と編集が可能です。既定で削除保護が有効です。",
           "Choose which files and folders to hide, protect, or exclude from search and automatic indexing independently.": "ファイルとフォルダーの非表示、読み取り専用、検索と自動インデックスからの除外を個別に設定できます。",
           "Product website": "製品公式サイト",
