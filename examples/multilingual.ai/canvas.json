@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "entry",
+      "title": "Coastal walk",
+      "component": "Program",
+      "props": {},
+      "x": 32,
+      "y": 32,
+      "width": 520,
+      "height": 320
+    }
+  ]
+}

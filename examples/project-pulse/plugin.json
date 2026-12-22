@@ -1,0 +1,31 @@
+{
+  "id": "project-pulse",
+  "title": "Project Pulse",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "type": "plugin",
+  "entry": "index.tsx",
+  "viewBundle": "view.js",
+  "permissions": ["workspace.projects.read", "project.tasks.read"],
+  "consumes": [
+    "layout.theme",
+    "layout.notify",
+    "workspace.list-projects",
+    "dashboard.list-widgets",
+    "interactive-document.get-board-summary",
+    "interactive-document.board-changed",
+    "files.markdown-outline",
+    "privacy.redact-text"
+  ],
+  "contributes": {
+    "slots": [
+      {
+        "slot": "dashboard.widgets",
+        "id": "pulse",
+        "title": "Project Pulse",
+        "span": 6,
+        "render": true
+      }
+    ]
+  }
+}

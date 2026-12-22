@@ -1,0 +1,929 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { join, resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pool } from '../../packages/extension-host/index.mjs'
+import { environment, base } from '../../packages/services/environment.mjs'
+import { filesystem, hash } from '../../packages/services/files.mjs'
+import { serve } from '../../packages/server/index.mjs'
+function fixture(t) {
+  const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-check-'))
+  t.after(() => fs.rmSync(root, { force: true, recursive: true }))
+  return { root, home: join(root, '.studio'), base, wid: hash(root) }
+}
+test('Atomic writes enforce revisions and path boundaries', (t) => {
+  const opts = fixture(t),
+    files = filesystem(opts)
+  files.save({ path: 'a.txt', text: 'hi' })
+  const old = files.read('a.txt')
+  assert.equal(old.editableText, true)
+  assert.equal(filesystem({ ...opts, readonly: true }).read('a.txt').editableText, false)
+  fs.writeFileSync(join(opts.root, 'a.txt'), 'new')
+  assert.throws(() => files.save({ path: 'a.txt', text: 'bad', revision: old.revision }))
+  assert.equal(files.read('a.txt').text, 'new')
+  assert.throws(() => files.list('../'))
+  fs.symlinkSync(base, join(opts.root, 'alias'), 'dir')
+  assert.throws(() => files.read('alias/package.json'))
+  assert.throws(() => files.save({ path: '.studio', text: 'x' }))
+  assert.throws(() =>
+    filesystem({ ...opts, readonly: true }).rename({
+      path: 'a.txt',
+      name: 'b.txt',
+    }),
+  )
+})
+test('Official plugins cannot be removed and preserve user edits', async (t) => {
+  const opts = fixture(t),
+    e = environment(opts)
+  e.sync(true)
+  assert(!fs.existsSync(opts.home))
+  e.sync()
+  assert.equal(e.inspect().filter((r) => r.type === 'plugin' && r.active).length, 6)
+  for (const id of [
+    'layout',
+    'dashboard',
+    'privacy',
+    'files',
+    'workspace',
+    'interactive-document',
+  ]) {
+    assert.throws(() => e.toggle('plugin', id, false), /official plugins/i)
+    for (const dry of [true, false])
+      await assert.rejects(
+        e.manage('plugin', 'uninstall', id, {
+          'dry-run': dry,
+          'allow-headless': true,
+        }),
+        /official plugins/i,
+      )
+    assert(e.inspect().find((r) => r.id === id).active)
+  }
+  assert(!e.official().search)
+  const app = await serve(opts, e, 0, true)
+  t.after(() => app.server.close())
+  const page = await (await fetch(app.url)).text()
+  assert(!page.includes('Space'))
+  assert(page.includes('href="/sitenera-logo.svg"'))
+  const logo = await fetch(app.url + '/sitenera-logo.svg')
+  assert.equal(logo.headers.get('content-type'), 'image/svg+xml')
+  assert.deepEqual(
+    Buffer.from(await logo.arrayBuffer()),
+    fs.readFileSync(join(base, 'packages/ui/sitenera-logo.svg')),
+  )
+  assert.equal((await fetch(app.url + '/api', { method: 'POST' })).status, 400)
+  e.toggle('plugin', 'layout', true)
+  fs.writeFileSync(join(opts.home, 'plugins/layout/local.txt'), 'personal')
+  assert(e.sync().some((s) => s.includes('Keeping local changes layout')))
+  assert.equal(fs.readFileSync(join(opts.home, 'plugins/layout/local.txt'), 'utf8'), 'personal')
+  assert(e.inspect().find((r) => r.id === 'privacy').active)
+})
+test('Retired search stays unloaded without deleting files', (t) => {
+  const opts = fixture(t)
+  const env = environment(opts)
+  env.sync()
+  const state = env.load()
+  state.entries['plugin:search'] = {
+    ...state.entries['plugin:files'],
+    id: 'search',
+  }
+  fs.writeFileSync(env.lock, JSON.stringify(state))
+  const path = join(opts.home, 'plugins/search')
+  fs.mkdirSync(path)
+  fs.writeFileSync(join(path, 'local.txt'), 'personal')
+  env.sync()
+  assert(!env.inspect().some((r) => r.id === 'search'))
+  assert.equal(fs.readFileSync(join(path, 'local.txt'), 'utf8'), 'personal')
+})
+test('Host isolation, timeout cleanup and crash recovery', async (t) => {
+  const host = pool()
+  t.after(() => host.close())
+  const source =
+    'function execute({command}){if(command==="hang")while(true){};return [typeof process,typeof require,command]}'
+  const call = (id, command) => host.run(id, source, { command })
+  assert.deepEqual(await call('one', 'ok'), ['undefined', 'undefined', 'ok'])
+  await call('two', 'ok')
+  const pid = host.children.get('one').child.pid
+  assert.notEqual(pid, process.pid)
+  assert.notEqual(pid, host.children.get('two').child.pid)
+  host.children.get('one').child.kill('SIGKILL')
+  await new Promise((r) => host.children.get('one').child.once('exit', r))
+  assert.equal((await call('one', 'restart'))[2], 'restart')
+  assert.notEqual(pid, host.children.get('one').child.pid)
+  await assert.rejects(call('one', 'hang'))
+  assert.equal((await call('two', 'alive'))[2], 'alive')
+})
+test('Overview counts accessible workspace files only', async (t) => {
+  const opts = fixture(t)
+  const files = filesystem(opts)
+  environment(opts).sync()
+  files.save({ path: 'demo.ai', directory: true, text: '' })
+  files.save({ path: 'demo.ai/test.txt', text: 'abc' })
+  fs.writeFileSync(join(opts.root, '.env'), 'fixture')
+  fs.symlinkSync(opts.home, join(opts.root, 'outside'), 'dir')
+  const result = await files.overview()
+  assert.equal(result.count, 1)
+  assert.equal(result.bytes, 3)
+  assert.deepEqual(
+    result.folders.map((f) => f.path),
+    ['demo.ai'],
+  )
+})
+test('Sync uses current official manifests and enables Files', (t) => {
+  const env = environment(fixture(t))
+  env.sync()
+  assert.equal(env.load().entries['plugin:files'].enabled, true)
+  assert.throws(() => env.toggle('plugin', 'files', false))
+})
+
+test('Search respects paths, types, suffixes and exact ranking', async (t) => {
+  const files = filesystem(fixture(t))
+  files.save({ path: 'docs', directory: true, text: '' })
+  for (let i = 0; i < 102; i++) files.save({ path: 'a-report-' + i + '.txt', text: '' })
+  files.save({ path: 'docs/report.txt', text: '' })
+  assert.deepEqual(
+    (await files.search('docs/Report.txt')).map((f) => f.path),
+    ['docs/report.txt'],
+  )
+  const result = await files.search('report.txt', { details: true })
+  assert.equal(result.items[0].name, 'report.txt')
+  assert.equal((await files.search('report', { details: true })).total, 103)
+  assert.equal(
+    (
+      await files.search('report', {
+        scope: 'docs',
+        suffix: '.TXT',
+        kind: 'file',
+      })
+    ).length,
+    1,
+  )
+  assert.equal((await files.search('report', { kind: 'directory' })).length, 0)
+  await assert.rejects(files.search('report', { scope: '../' }))
+})
+
+test('Project templates leave no partial output on failure', (t) => {
+  const files = filesystem(fixture(t))
+  const create = (template) =>
+    files.save({ path: 'Project.ai', directory: true, text: '', template })
+  assert.throws(() => create({ 'index.jsx': 'demo', '../bad': 'bad' }))
+  assert.equal(files.list().length, 0)
+  create({
+    'index.jsx': 'demo',
+    'studio.json': { title: '$title', id: '$id' },
+  })
+  assert.throws(() => create({ 'index.jsx': 'oops' }))
+  assert.equal(files.read('Project.ai/index.jsx').text, 'demo')
+  assert.equal(JSON.parse(files.read('Project.ai/studio.json').text).title, 'Project')
+})
+test('Permanent deletion protects roots and restricted paths', (t) => {
+  const opts = fixture(t)
+  const files = filesystem(opts)
+  const project = { path: 'Example.ai', directory: true }
+  fs.mkdirSync(join(opts.root, 'Example.ai/sub'), { recursive: true })
+  fs.writeFileSync(join(opts.root, 'Example.ai/sub/a.txt'), 'example')
+  assert.throws(() => files.remove({ path: '', directory: true }))
+  assert.throws(() => files.remove({ path: '../', directory: true }))
+  assert.throws(() => filesystem({ ...opts, readonly: true }).remove(project))
+  assert.throws(() => files.remove({ ...project, directory: false }))
+  files.remove(project)
+  assert(!fs.existsSync(join(opts.root, project.path)))
+  fs.mkdirSync(join(opts.root, 'outer/sub/.studio'), { recursive: true })
+  fs.writeFileSync(join(opts.root, 'outer/sub/private.studio-key'), 'fixture')
+  assert.throws(() => files.remove({ path: 'outer', directory: true }))
+  assert(fs.existsSync(join(opts.root, 'outer/sub/.studio')))
+})
+test('Only parent deletion can remove a regular .workspace.secret', (t) => {
+  const opts = fixture(t)
+  const files = filesystem(opts)
+  const item = { path: 'studio-debug', directory: true }
+  const path = item.path + '/.workspace.secret'
+  fs.mkdirSync(join(opts.root, item.path))
+  fs.writeFileSync(join(opts.root, path), 'fixture')
+  assert.throws(() => files.read(path), /protected/i)
+  assert.throws(() => files.remove({ path, directory: false }), /protected/i)
+  assert.throws(() => files.rename({ path: item.path, name: 'renamed' }), /protected/i)
+  for (const move of [true, false])
+    assert.throws(() => files.transfer({ path: item.path, target: 'copy', move }), /protected/i)
+  const guarded = filesystem({ ...opts, fileRules: () => ({ files: '.workspace.secret' }) })
+  assert.throws(() => guarded.remove(item), /protected/i)
+  const other = join(opts.root, item.path, 'other.secret')
+  fs.writeFileSync(other, 'fixture')
+  for (const name of ['.env', 'example.pem', 'sample.key'])
+    fs.writeFileSync(join(opts.root, item.path, name), 'fixture')
+  assert.throws(() => filesystem({ ...opts, fileRules: () => ({ deletionFiles: 'OTHER.secret' }) }).remove(item), /protected/i)
+  assert(fs.existsSync(join(opts.root, path)))
+  files.remove(item)
+  assert(!fs.existsSync(join(opts.root, item.path)))
+})
+
+test('Deletion rules protect paths and ancestors without blocking edits or copies', (t) => {
+  const opts = fixture(t)
+  let rules = { deletionDirectories: 'other， BACKUPS', deletionFiles: 'Keep.txt' }
+  const files = filesystem({ ...opts, fileRules: () => rules })
+  const path = 'demo/backups/data'
+  fs.mkdirSync(join(opts.root, 'demo/backups'), { recursive: true })
+  files.save({ path, text: 'first' })
+  files.save({ path, text: 'edited', revision: files.read(path).revision })
+  assert.equal(files.read(path).text, 'edited')
+  files.save({ path: 'keep.txt', text: 'sample' })
+  for (const source of [path, 'demo/backups', 'demo', 'keep.txt']) {
+    const directory = source === 'demo' || source === 'demo/backups'
+    assert.throws(() => files.remove({ path: source, directory }), /Deletion protected/)
+    assert.throws(() => files.rename({ path: source, name: 'new' }), /Deletion protected/)
+    assert.throws(() => files.transfer({ path: source, target: 'new', move: true }), /Deletion protected/)
+  }
+  files.transfer({ path: 'demo', target: 'copy' })
+  files.save({ path: 'backups', text: 'ordinary file' })
+  files.remove({ path: 'backups', directory: false })
+  rules = { deletionDirectories: '', deletionFiles: '', hiddenFiles: 'keep.txt', indexFiles: 'keep.txt', searchFiles: 'keep.txt' }
+  files.remove({ path: 'demo', directory: true })
+  files.remove({ path: 'keep.txt', directory: false })
+})
+
+test('Deleting ordinary folders respects hidden privacy boundaries', (t) => {
+  const opts = fixture(t)
+  const files = filesystem(opts)
+  for (const name of ['.privacy', '.protected']) {
+    const path = 'sample'
+    const hidden = path + '/nested/' + name
+    const dir = join(opts.root, hidden)
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(join(dir, 'data'), 'fixture')
+    const item = { path, directory: true }
+    assert.throws(() => files.read(hidden + '/data'), /protected/i)
+    assert.throws(() => files.remove({ path: hidden, directory: true }), /protected/i)
+    assert.throws(() => filesystem({ ...opts, readonly: true }).remove(item))
+    for (const move of [true, false])
+      assert.throws(() => files.transfer({ path, target: 'copy', move }), /protected/i)
+    fs.writeFileSync(join(dir, 'private.studio-key'), 'fixture')
+    assert.throws(() => files.remove(item), /protected/i)
+    assert(fs.existsSync(join(dir, 'data')))
+    fs.unlinkSync(join(dir, 'private.studio-key'))
+    fs.symlinkSync(opts.root, join(dir, 'link'))
+    files.remove(item)
+    assert(!fs.existsSync(join(opts.root, path)))
+    fs.mkdirSync(join(opts.root, path))
+    fs.writeFileSync(join(opts.root, path, 'private.studio-key'), 'fixture')
+    assert.throws(() => files.remove(item), /protected/i)
+    fs.rmSync(join(opts.root, path), { recursive: true })
+  }
+})
+
+test('Deletion preflight checks hidden environments and vaults', (t) => {
+  const opts = fixture(t)
+  const home = join(opts.root, 'sample/.privacy/user')
+  const vault = join(home, '.studio/privacy/vault')
+  fs.mkdirSync(vault, { recursive: true })
+  fs.writeFileSync(join(vault, 'data'), 'fixture')
+  const item = { path: 'sample', directory: true }
+  assert.throws(() => filesystem({ ...opts, home }).remove(item), /environment/i)
+  const original = process.env.HOME
+  try {
+    process.env.HOME = home
+    assert.throws(() => filesystem(opts).remove(item), /environment/i)
+  } finally {
+    if (original === undefined) delete process.env.HOME
+    else process.env.HOME = original
+  }
+  assert.equal(fs.readFileSync(join(vault, 'data'), 'utf8'), 'fixture')
+})
+
+test('Directory deletion unlinks internal links without following targets', (t) => {
+  const opts = fixture(t)
+  const files = filesystem(opts)
+  const outside = fixture(t).root
+  const target = join(outside, 'keep.txt')
+  fs.writeFileSync(target, 'keep')
+  const dir = join(opts.root, 'bundle/nested')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.symlinkSync(outside, join(dir, 'external'))
+  fs.symlinkSync('missing', join(dir, 'broken'))
+  fs.symlinkSync('..', join(dir, 'cycle'))
+  fs.linkSync(target, join(dir, 'hard'))
+  const item = { path: 'bundle', directory: true }
+  assert.throws(() => files.remove({ path: 'bundle/nested/external', directory: true }))
+  for (const move of [true, false])
+    assert.throws(() => files.transfer({ path: 'bundle', target: 'copy', move }), /link/i)
+  fs.writeFileSync(join(dir, 'private.studio-key'), 'protected')
+  assert.throws(() => files.remove(item), /protected/i)
+  assert(fs.lstatSync(join(dir, 'external')).isSymbolicLink())
+  fs.unlinkSync(join(dir, 'private.studio-key'))
+  files.remove(item)
+  assert(!fs.existsSync(join(opts.root, 'bundle')))
+  assert.equal(fs.readFileSync(target, 'utf8'), 'keep')
+})
+
+test('Root environment stays read-only without restricting nested markers', async (t) => {
+  const opts = fixture(t),
+    files = filesystem(opts)
+  fs.mkdirSync(join(opts.root, 'sub/.studio'), { recursive: true })
+  fs.writeFileSync(join(opts.root, 'sub/demo.txt'), 'child')
+  const project = 'sub/deeper/Demo.ai'
+  fs.mkdirSync(join(opts.root, project, '.studio'), { recursive: true })
+  for (const name of [
+    'studio.host.json',
+    'studio.lock.json',
+    'studio.json',
+    'canvas.json',
+    '.studio-board.json',
+  ]) {
+    const file = project + '/' + name
+    files.save({ path: file, text: '{}' })
+    const original = files.read(file)
+    assert.equal(original.editableText, true)
+    files.save({
+      path: file,
+      revision: original.revision,
+      text: '{"updated":true}',
+    })
+    assert.deepEqual(JSON.parse(files.read(file).text), { updated: true })
+  }
+  const path = 'sub/demo.txt'
+  const { revision, editableText } = files.read(path)
+  assert.equal(editableText, true)
+  files.save({ path, revision, text: 'edited' })
+  assert.equal(files.read(path).text, 'edited')
+  assert.throws(() => files.save({ path, revision, text: 'stale' }))
+  const locked = filesystem({ ...opts, readonly: true })
+  assert(!locked.read(path).editableText)
+  assert.throws(() => locked.save({ path, revision: files.read(path).revision, text: 'blocked' }))
+  fs.writeFileSync(join(opts.root, 'sub/studio.lock.json'), '{}')
+  files.save({
+    path: 'sub/studio.lock.json',
+    revision: hash('{}'),
+    text: 'updated',
+  })
+  files.save({ path: 'sub/.studio/settings.json', text: '{}' })
+  files.rename({ path, name: 'other.txt' })
+  assert.equal(files.list().find((i) => i.name === 'sub').readOnly, false)
+  assert.equal(files.list('sub').find((i) => i.name === '.studio').readOnly, false)
+  assert(files.read('sub/.studio/settings.json').editableText)
+  files.save({ path: 'sub/new.txt', text: 'new' })
+  files.transfer({ path: 'sub', target: 'backup' })
+  files.remove({ path: 'backup', directory: true })
+  fs.mkdirSync(opts.home)
+  fs.writeFileSync(join(opts.home, 'AGENTS.md'), 'fixture')
+  const folders = (await files.overview(true)).folders.map((item) => item.path)
+  assert(folders.includes('sub/.studio'))
+  assert(folders.includes(project + '/.studio'))
+  assert(!folders.includes('.studio'))
+  assert.deepEqual(
+    (await files.search('.studio/settings.json')).map((item) => item.path),
+    ['sub/.studio/settings.json'],
+  )
+  assert.deepEqual(await files.search('.studio/AGENTS.md'), [])
+  for (const f of [files, filesystem({ ...opts, home: join(opts.root, 'other-env') })]) {
+    const file = f.read('.studio/AGENTS.md')
+    assert.equal(file.editableText, false)
+    assert.throws(() =>
+      f.save({
+        path: '.studio/AGENTS.md',
+        revision: file.revision,
+        text: 'bad',
+      }),
+    )
+    assert.throws(() => f.remove({ path: '.studio', directory: true }))
+    assert.throws(() => f.save({ path: '.studio/new.txt', text: 'bad' }))
+  }
+  fs.mkdirSync(join(opts.root, 'sub/Demo.ai'))
+  const task = { path: 'sub/Demo.ai/tasks.json', text: '[]' }
+  assert.throws(() => locked.save(task))
+  files.save(task)
+  assert.throws(() => files.save(task))
+  assert.equal(files.read(task.path).text, '[]')
+})
+test('Directory archives apply export filters and retain empty folders', async (t) => {
+  const { directoryArchive } = await import('../../packages/services/projects.mjs')
+  const { unzipSync } = await import('fflate')
+  const opts = fixture(t),
+    files = filesystem(opts)
+  fs.mkdirSync(join(opts.root, 'docs/empty'), { recursive: true })
+  for (const file of ['note.txt', '.env', 'data.studio-ref', 'token.key'])
+    fs.writeFileSync(join(opts.root, 'docs', file), 'sample')
+  const archive = unzipSync(
+    directoryArchive(
+      {
+        ...files,
+        filter: (slot, path) => {
+          assert.equal(slot, 'file.beforeExport')
+          assert.equal(path, 'docs/note.txt')
+          return Buffer.from('masked')
+        },
+      },
+      'docs',
+    ),
+  )
+  assert.deepEqual(Object.keys(archive).sort(), ['empty/', 'note.txt'])
+  assert.equal(Buffer.from(archive['note.txt']).toString(), 'masked')
+  assert(unzipSync(directoryArchive(files, ''))['docs/note.txt'])
+  assert.throws(() => directoryArchive(files, '../'))
+  fs.symlinkSync('note.txt', join(opts.root, 'docs/link'))
+  assert.throws(() => directoryArchive(files, 'docs'))
+})
+test('Project exchange preserves assets and rejects damaged packages and collisions', async (t) => {
+  const { exchange } = await import('../../packages/services/projects.mjs')
+  const opts = fixture(t),
+    files = filesystem(opts)
+  const { template } = await import('../../plugins/interactive-document/src/model.ts')
+  const format = JSON.parse(fs.readFileSync('plugins/interactive-document/plugin.json')).portable
+  fs.mkdirSync(join(opts.root, 'Localized.ai/docs'), { recursive: true })
+  const manifest = join(opts.root, 'Localized.ai/studio.json')
+  const declare = (entry) => fs.writeFileSync(manifest, JSON.stringify({ version: 1, entry }))
+  declare('./docs/home.mdx')
+  for (const name of ['home.mdx', 'home-en.mdx', 'home-zh.mdx'])
+    fs.writeFileSync(join(opts.root, 'Localized.ai/docs', name), name)
+  const archive = Buffer.from(exchange(files, 'Localized.ai', format))
+  exchange(files, 'Languages.ai', format, archive, [
+    { identify: { anyFiles: ['index.mdx', 'index.jsx'] } },
+  ])
+  assert.equal(files.read('Languages.ai/docs/home-zh.mdx').text, 'home-zh.mdx')
+  assert.equal(JSON.parse(files.read('Languages.ai/studio.json').text).entry, './docs/home.mdx')
+  assert.throws(() =>
+    exchange(files, 'Other.ai', format, archive, [{ identify: { anyFiles: ['other.txt'] } }]),
+  )
+  declare('../docs/home.mdx')
+  assert.throws(() => exchange(files, 'Localized.ai', format))
+  const jsx = {
+    'studio.json': { version: 1, entry: './index.jsx' },
+    'index.jsx': 'export default () => null',
+  }
+  files.save({ path: 'React.ai', directory: true, text: '', template: jsx })
+  const react = Buffer.from(exchange(files, 'React.ai', format))
+  assert.throws(() => exchange(files, 'Refused.ai', { ...format, alternateEntries: [] }, react))
+  exchange(files, 'ReactCopy.ai', format, react)
+  exchange(files, 'Upper.AI', format, react)
+  assert(exchange(files, 'Upper.AI', format).length > 0)
+  assert.equal(files.read('ReactCopy.ai/index.jsx').text, jsx['index.jsx'])
+  files.save({ path: 'Demo.ai', directory: true, text: '', template })
+  fs.mkdirSync(join(opts.root, 'Demo.ai/empty'))
+  fs.writeFileSync(join(opts.root, 'Demo.ai/.env'), 'private')
+  const bytes = Buffer.from(exchange(files, 'Demo.ai', format))
+  fs.mkdirSync(join(opts.root, 'target'))
+  exchange(files, 'target/Copy.ai', format, bytes)
+  assert(fs.existsSync(join(opts.root, 'target/Copy.ai/index.mdx')))
+  assert(!fs.existsSync(join(opts.root, 'Copy.ai')))
+  exchange(files, 'Copy.ai', format, bytes)
+  assert(!fs.existsSync(join(opts.root, 'Copy.ai/.env')))
+  assert(fs.existsSync(join(opts.root, 'Copy.ai/empty')))
+  assert.notEqual(
+    JSON.parse(files.read('Demo.ai/studio.json').text).id,
+    JSON.parse(files.read('Copy.ai/studio.json').text).id,
+  )
+  assert.throws(() => exchange(files, 'Copy.ai', format, bytes))
+  bytes[70] ^= 1
+  assert.throws(() => exchange(files, 'Broken.ai', format, bytes))
+  assert(!fs.existsSync(join(opts.root, 'Broken.ai')))
+})
+test('CLI enforces single workspace selection and checks tools', async (t) => {
+  const { root } = fixture(t)
+  const { main } = await import('../../packages/cli/main.mjs')
+  const { toolsFor } = await import('../../packages/services/tools.mjs')
+  const { valid } = await import('../../packages/contracts/index.mjs')
+  const child = join(root, 'child')
+  fs.mkdirSync(child)
+  const env = environment({ root: child, home: join(child, '.studio') })
+  env.sync()
+  await assert.rejects(main(['doctor', '--child', 'child', '-w', root]), {
+    code: 'ERR_PARSE_ARGS_UNKNOWN_OPTION',
+  })
+  assert(!fs.existsSync(join(root, '.studio')))
+  fs.writeFileSync(join(root, 'example'), 'never execute', { mode: 0o700 })
+  assert.deepEqual(
+    toolsFor({ tools: ['example', 'missing'] }, root).map((t) => t.available),
+    [true, false],
+  )
+  assert.throws(() =>
+    valid(
+      {
+        id: 'demo',
+        type: 'skill',
+        apiVersion: 1,
+        version: '1.0.0',
+        tools: ['../test'],
+      },
+      'skill',
+    ),
+  )
+})
+test('ZIP operations reject traversal, collisions and read-only writes', async (t) => {
+  const { archiveOperation } = await import('../../packages/services/projects.mjs')
+  const { zipSync } = await import('fflate')
+  const opts = fixture(t),
+    files = filesystem(opts)
+  const run = (action, path, name) => archiveOperation(files, { action, path, name })
+  fs.mkdirSync(join(opts.root, 'docs/assets/empty'), { recursive: true })
+  files.save({ path: 'docs/assets/a.txt', text: 'hello'.repeat(100) })
+  const zip = run('compress', 'docs/assets', 'test.zip')
+  assert.equal(zip, 'docs/test.zip')
+  assert.throws(() => run('compress', 'docs/assets', 'test.zip'))
+  assert.throws(() => archiveOperation(files, { action: 'extract', path: zip }, true))
+  run('extractFolder', zip)
+  assert(fs.statSync(join(opts.root, 'docs/test/empty')).isDirectory())
+  assert.equal(files.read('docs/test/a.txt').text, 'hello'.repeat(100))
+  run('extract', zip)
+  assert.equal(files.read('docs/a.txt').text, 'hello'.repeat(100))
+  assert.throws(() => run('extract', zip))
+  for (const key of ['../escape', '.studio/settings', 'a.txt']) {
+    fs.writeFileSync(
+      join(opts.root, zip),
+      zipSync({ 'first.txt': Buffer.from('ok'), [key]: Buffer.from('bad') }),
+    )
+    assert.throws(() => run('extract', zip))
+    assert(!fs.existsSync(join(opts.root, 'docs/first.txt')))
+  }
+  assert.equal(files.read('docs/a.txt').text, 'hello'.repeat(100))
+})
+
+test('Official service activation and revocation preserve filters', async (t) => {
+  const { serverProviders } = await import('../../packages/services/providers.mjs')
+  const opts = fixture(t)
+  const catalog = environment(opts).official()
+  const providers = await serverProviders(catalog, opts)
+  const route = providers.routes.get('/vault')
+  assert(route && !route.active)
+  const count = providers.filters.length
+  assert(count && providers.filters.some((row) => row.slot === 'file.guard'))
+  providers.refresh([{ id: route.id, active: true, official: false }])
+  assert(!route.active)
+  const active = [{ id: route.id, active: true, official: true }]
+  providers.refresh(active)
+  assert(route.active)
+  let disposed = 0
+  const dispose = route.dispose
+  route.dispose = () => {
+    disposed++
+    dispose()
+  }
+  providers.refresh([])
+  providers.refresh([])
+  assert(!route.active)
+  assert.equal(disposed, 1)
+  providers.refresh(active)
+  assert.equal(providers.filters.length, count)
+  providers.refresh([])
+  await assert.rejects(
+    serverProviders({ missing: { id: 'missing', server: { endpoint: '/missing' } } }, opts),
+  )
+})
+
+test('Project skills require valid root markers and preserve existing text', async (t) => {
+  const opts = fixture(t)
+  const env = environment(opts)
+  env.sync()
+  const lock = fs.readFileSync(env.lock)
+  const file = join(opts.root, 'AGENTS.md')
+  const begin = '<!-- studio:begin -->',
+    end = '<!-- studio:end -->'
+  fs.mkdirSync(join(opts.root, 'child'))
+  const child = join(opts.root, 'child/AGENTS.md')
+  fs.writeFileSync(child, begin + end)
+  const app = await serve(opts, env, 0, true)
+  t.after(() => {
+    app.server.closeAllConnections()
+    app.server.close()
+  })
+  const token = (await (await fetch(app.url)).text()).match(/name="studio" content="([^"]+)"/)[1]
+  async function call(op, args) {
+    const response = await fetch(app.url + '/api', {
+      method: 'POST',
+      headers: { origin: app.url, 'x-studio': token },
+      body: JSON.stringify({ op, args }),
+    })
+    return response.json()
+  }
+  const skills = async () =>
+    (await call('bootstrap')).value.skills.filter((s) => s.active).map((s) => s.id)
+  assert.deepEqual(await skills(), [])
+  assert(
+    (
+      await call('toggle', {
+        type: 'skill',
+        id: 'studio-document',
+        enabled: false,
+      })
+    ).error,
+  )
+  assert((await call('connectSkills', {})).error)
+  assert(!fs.existsSync(file))
+  const connect = () => call('connectSkills', { confirmed: true })
+  fs.symlinkSync(child, file)
+  assert.deepEqual(await skills(), [])
+  assert((await connect()).error)
+  fs.unlinkSync(file)
+  for (const text of [begin, end, end + begin, begin + begin + end]) {
+    fs.writeFileSync(file, text)
+    assert.deepEqual(await skills(), [])
+    assert((await connect()).error)
+    assert.equal(fs.readFileSync(file, 'utf8'), text)
+  }
+  fs.writeFileSync(file, 'Project rules\r\n')
+  assert.deepEqual(await skills(), [])
+  assert((await connect()).value)
+  assert.deepEqual(await skills(), [])
+  const workbench = (await call('bootstrap')).value.skills.find((s) => s.id === 'studio-workbench')
+  assert(
+    (
+      await call('toggle', {
+        type: 'skill',
+        id: workbench.id,
+        enabled: true,
+        selectionVersion: workbench.selectionVersion,
+      })
+    ).value,
+  )
+  assert.deepEqual(await skills(), ['studio-workbench'])
+  const body = fs.readFileSync(file, 'utf8')
+  assert(body.startsWith('Project rules\r\n'))
+  await connect()
+  assert.equal(fs.readFileSync(file, 'utf8'), body)
+  assert.deepEqual(fs.readFileSync(env.lock), lock)
+})
+
+test('Development previews keep original skill sources and activation state', async (t) => {
+  const { connectSkills } = await import('../../packages/services/skill-guide.mjs')
+  const opts = fixture(t)
+  const path = join(opts.root, 'AGENTS.md')
+  fs.writeFileSync(path, 'Project rules')
+  const filters = [{ slot: 'file.beforeWrite', match: () => true, apply: () => 'Filtered' }]
+  assert.throws(() => connectSkills(filesystem({ ...opts, filters }), opts.root), /cancel/i)
+  assert.throws(() => connectSkills(filesystem({ ...opts, readonly: true }), opts.root))
+  assert.equal(fs.readFileSync(path, 'utf8'), 'Project rules')
+})
+
+test('Disabled development skills remain previewable and project setup preserves their origin and state', async (t) => {
+  const opts = { ...fixture(t), dev: true }
+  const env = environment(opts)
+  env.sync()
+  const ids = Object.keys(JSON.parse(fs.readFileSync(join(base, 'presets/skills.json'))))
+  for (const id of ids) env.toggle('skill', id, false)
+  const lock = fs.readFileSync(env.lock)
+  const app = await serve(opts, env, 0, true)
+  t.after(() => {
+    app.server.closeAllConnections()
+    app.server.close()
+  })
+  const token = (await (await fetch(app.url)).text()).match(/name="studio" content="([^"]+)"/)[1]
+  const call = async (op, args) => {
+    const response = await fetch(app.url + '/api', {
+      method: 'POST',
+      headers: { origin: app.url, 'x-studio': token },
+      body: JSON.stringify({ op, args }),
+    })
+    const result = await response.json()
+    assert(response.ok, result.error)
+    return result.value
+  }
+  for (const connected of [false, true]) {
+    if (connected) await call('connectSkills', { confirmed: true })
+    const { skills } = await call('bootstrap')
+    assert.equal(skills.length, ids.length)
+    for (const id of ids) {
+      const row = skills.find((s) => s.id === id)
+      assert.equal(row.reason, connected ? 'disabled' : 'disconnected')
+      assert.equal(row.active, false)
+      assert.equal(row.distribution, 'official')
+      assert.equal(row.installationScope, 'local')
+      for (const [language, name] of [
+        ['en', 'SKILL.md'],
+        ['zh-CN', 'SKILL.zh.md'],
+      ]) {
+        assert.equal(
+          await call('skillText', { id, language }),
+          fs.readFileSync(join(base, 'skills/official', id, name), 'utf8'),
+        )
+      }
+    }
+    assert.equal(fs.existsSync(join(opts.root, 'AGENTS.md')), connected)
+    assert(!fs.existsSync(join(opts.home, 'skills.json')))
+    assert.deepEqual(fs.readFileSync(env.lock), lock)
+  }
+})
+
+test('Skill index preserves user text and line endings across conflicts', async (t) => {
+  const { projectSkills } = await import('../../packages/services/project-skills.mjs')
+  const opts = fixture(t)
+  const target = join(opts.root, 'AGENTS.md')
+  const selection = join(opts.home, 'skills.json')
+  const index = () => fs.readFileSync(target, 'utf8')
+  const prefix = 'User guide  \r\n<!-- studio:begin -->'
+  const suffix = '<!-- studio:end -->\r\n# Keep tail  '
+  fs.writeFileSync(target, prefix + '\r\nold guide\r\n' + suffix)
+  const rows = ['one', 'two'].map((id) => ({
+    id,
+    type: 'skill',
+    active: true,
+    meta: { title: id, description: 'Read ' + id + '\n<!-- studio:end -->' + 'X'.repeat(200) },
+  }))
+  const options = { rows, language: 'zh-CN' }
+  const project = projectSkills(opts, filesystem(opts))
+  const version = () => project.describe(rows).skills[0].selectionVersion
+  const stale = version()
+  fs.writeFileSync(target, index().replace('old guide', 'new guide'))
+  assert.throws(() => project.change(rows[0], true, stale, options), /changed/)
+  assert(!fs.existsSync(selection))
+  project.change(rows[0], true, version(), { ...options, dry: true })
+  assert(index().includes('new guide'))
+  assert(!fs.existsSync(selection))
+  for (const row of rows) project.change(row, true, version(), options)
+  const both = index()
+  assert(both.startsWith(prefix))
+  assert(both.endsWith(suffix))
+  assert(!both.replaceAll('\r\n', '').includes('\n'))
+  assert.equal(both.match(/<!-- studio:end -->/g).length, 1)
+  assert.equal(both.match(/studio skill show/g).length, 2)
+  assert(!both.includes('X'.repeat(120)))
+  assert(!both.includes('skill active'))
+  const saved = fs.readFileSync(selection)
+  const filters = [{ slot: 'file.beforeWrite', match: () => true, apply: () => 'filtered' }]
+  const denied = projectSkills(opts, filesystem({ ...opts, filters }))
+  assert.throws(() => denied.change(rows[0], false, version(), options), /cancel/i)
+  assert.equal(index(), both)
+  assert.deepEqual(fs.readFileSync(selection), saved)
+  for (const flag of ['pending', 'changed', 'removed']) {
+    project.syncIndex([{ ...rows[0], [flag]: true }, rows[1]], 'zh-CN')
+    assert(!index().includes('show one'))
+    assert(index().includes('show two'))
+    project.syncIndex(rows, 'zh-CN')
+    assert.equal(index(), both)
+  }
+  for (const row of rows) project.change(row, false, version(), options)
+  assert.equal(index(), prefix + '\r\n' + suffix)
+})
+
+test('Startup refreshes valid root indexes without following links', async (t) => {
+  const opts = fixture(t)
+  const env = environment(opts)
+  env.sync()
+  const guide = join(opts.root, 'AGENTS.md')
+  const child = join(opts.root, 'child')
+  fs.mkdirSync(child)
+  const nested = join(child, 'AGENTS.md')
+  const stale = '<!-- studio:begin -->\nold\n<!-- studio:end -->'
+  fs.writeFileSync(nested, stale)
+  const start = async (flags = {}) => {
+    const app = await serve({ ...opts, ...flags }, env, 0, true)
+    try {
+      assert((await fetch(app.url + '/instance')).ok)
+    } finally {
+      app.server.closeAllConnections()
+      await new Promise((resolve) => app.server.close(resolve))
+    }
+    assert.equal(fs.readFileSync(nested, 'utf8'), stale)
+  }
+  await start()
+  assert(!fs.existsSync(guide))
+  fs.symlinkSync(nested, guide)
+  await start()
+  assert(fs.lstatSync(guide).isSymbolicLink())
+  fs.unlinkSync(guide)
+  for (const text of [
+    'user rules',
+    '<!-- studio:begin -->',
+    stale + stale,
+    '<!-- studio:end --><!-- studio:begin -->',
+  ]) {
+    fs.writeFileSync(guide, text)
+    await start()
+    assert.equal(fs.readFileSync(guide, 'utf8'), text)
+  }
+  fs.writeFileSync(guide, stale)
+  await start({ preview: true })
+  assert.equal(fs.readFileSync(guide, 'utf8'), stale)
+  const selection = join(opts.home, 'skills.json')
+  assert(!fs.existsSync(selection))
+  fs.writeFileSync(selection, '{broken')
+  const warning = t.mock.method(console, 'warn', () => {})
+  await start()
+  assert(warning.mock.calls.some(({ arguments: args }) => String(args[0]).includes('AGENTS.md')))
+  assert.equal(fs.readFileSync(guide, 'utf8'), stale)
+  assert.equal(fs.readFileSync(selection, 'utf8'), '{broken')
+})
+
+test('Idle permission probes retire without interrupting stateful plugin generations', async (t) => {
+  const host = pool()
+  t.after(() => host.close())
+  const code = 'let count=0; function execute(){return ++count}'
+  const probe = (id) => host.run(id, code, { kind: 'service' }, true)
+  await probe('temporary')
+  const old = host.children.get('temporary').child
+  await probe('stateful')
+  assert.equal(await host.run('stateful', code, { kind: 'command' }), 2)
+  assert.equal(await probe('stateful'), 3)
+  await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Idle host was not released')), 9000)
+    old.once('exit', () => {
+      clearTimeout(timer)
+      resolve()
+    })
+  })
+  assert(!host.children.has('temporary'))
+  assert.equal(await probe('temporary'), 1)
+  assert.equal(await probe('stateful'), 4)
+})
+
+test('Git browsing, custom read-only names and explicit removal of protection', async (t) => {
+  const opts = fixture(t)
+  let rules
+  const files = filesystem({ ...opts, fileRules: () => rules })
+  const dir = join(opts.root, 'repo/.git/refs')
+  fs.mkdirSync(dir, { recursive: true })
+  fs.writeFileSync(join(dir, 'branch'), 'example')
+  fs.writeFileSync(join(opts.root, 'notes'), 'text')
+  const path = 'repo/.git/refs/branch'
+  assert.equal(files.list('repo')[0].readOnly, false)
+  assert.equal(files.read(path).editableText, true)
+  files.save({ path: 'repo/.git/new', text: 'sample' })
+  assert.throws(() => files.remove({ path, directory: false }), /Deletion protected: repo\/\.git$/)
+  assert.throws(() => files.remove({ path: 'repo', directory: true }), /Deletion protected: repo\/\.git$/)
+  rules = { directories: '.git', deletionDirectories: '' }
+  const [git] = files.list('repo')
+  assert.equal(git.blocked, false)
+  assert.equal(git.readOnly, true)
+  assert.equal(files.list('repo/.git/refs')[0].readOnly, true)
+  const original = files.read(path)
+  assert.equal(original.text, 'example')
+  assert.equal(original.editableText, false)
+  assert.throws(() => files.save({ path, text: 'new', revision: original.revision }))
+  assert.throws(() => files.save({ path: 'repo/.git/new', text: '' }))
+  assert.throws(() => files.remove({ path: 'repo', directory: true }))
+  assert.throws(() => files.rename({ path: 'repo', name: 'other' }))
+  assert.throws(() => files.remove({ path: 'repo/.git', directory: true }))
+  assert.deepEqual(await files.search('branch'), [])
+  assert.equal((await files.overview()).count, 1)
+  rules = { directories: 'docs， Refs', files: 'NOTES', deletionDirectories: '' }
+  assert.throws(() => files.remove({ path: 'notes', directory: false }))
+  assert.throws(() => files.remove({ path: 'repo/.git', directory: true }))
+  rules = { directories: '', files: '', deletionDirectories: '' }
+  assert.equal(files.read(path).editableText, true)
+  assert.deepEqual(await files.search('branch'), [])
+  await assert.rejects(files.search('branch', { scope: 'repo/.git/refs' }))
+  assert.throws(() => files.locate('.env'))
+  files.remove({ path: 'repo/.git', directory: true })
+  assert.equal(fs.existsSync(dir), false)
+})
+
+test('Search and indexing exclusions have independent defaults, scopes and file types', async t => {
+  const opts = fixture(t)
+  let rules = { directories: '.git' }
+  const files = filesystem({ ...opts, fileRules: () => rules })
+  for (const name of ['.git', 'node_modules', '.studio-trash', 'out', 'temp']) {
+    fs.mkdirSync(join(opts.root, name))
+    fs.writeFileSync(join(opts.root, name, 'sample'), 'test')
+  }
+  for (const name of ['.DS_Store', 'Thumbs.db', 'one', 'two'])
+    fs.writeFileSync(join(opts.root, name), 'test')
+  const paths = async q => (await files.search(q)).map(item => item.path).sort()
+  assert.deepEqual(await paths('sample'), ['out/sample', 'temp/sample'])
+  assert.deepEqual(await paths('Thumbs'), [])
+  assert.equal((await files.overview()).count, 4)
+  rules = {
+    searchDirectories: 'OUT，temp', searchFiles: 'one',
+    indexDirectories: 'temp', indexFiles: 'two, sample',
+  }
+  assert.deepEqual(await paths('sample'), ['.git/sample', '.studio-trash/sample', 'node_modules/sample'])
+  await assert.rejects(files.search('sample', { scope: 'out' }))
+  assert.deepEqual(await paths('one'), [])
+  assert.deepEqual(await paths('two'), ['two'])
+  assert.equal((await files.overview()).count, 3)
+  assert.equal(files.read('.git/sample').editableText, true)
+  assert.equal(files.read('one').text, 'test')
+  rules = { searchDirectories: '', searchFiles: '', indexDirectories: '', indexFiles: '' }
+  assert.equal((await files.overview()).count, 9)
+  assert.equal((await paths('sample')).length, 5)
+  assert.equal((await files.search('sample', { scope: '.git' })).length, 1)
+  assert.throws(() => files.locate('.env'))
+})
+
+test('New files and folders use only the matching kind of read-only rule', t => {
+  const opts = fixture(t)
+  const files = filesystem({ ...opts, fileRules: () => ({ directories: 'out', files: 'log' }) })
+  assert.throws(() => files.save({ path: 'out', directory: true, text: '' }))
+  assert.throws(() => files.save({ path: 'log', text: '' }))
+  files.save({ path: 'out', text: 'allowed' })
+  files.save({ path: 'log', directory: true, text: '' })
+  assert.equal(files.read('out').editableText, true)
+  assert.throws(() => files.save({ path: 'log/log', text: '' }))
+  files.transfer({ path: 'out', target: 'log/out' })
+  assert.equal(files.read('log/out').text, 'allowed')
+  assert.throws(() => files.rename({ path: 'log/out', name: 'log' }))
+  assert.throws(() => files.writeTarget('new/out/file'))
+  assert.doesNotThrow(() => files.writeTarget('new/log/file'))
+})
+
+test('Search and overview skip excluded entries before reading file headers', async t => {
+  const opts = fixture(t)
+  const checked = []
+  const files = filesystem({
+    ...opts,
+    fileRules: () => ({ searchFiles: 'one', indexFiles: 'two' }),
+    filters: [{ slot: 'file.guard', match: () => true, apply(path) { checked.push(path) } }],
+  })
+  for (const name of ['one', 'two']) fs.writeFileSync(join(opts.root, name), 'text')
+  await files.search('two')
+  assert.deepEqual(checked, ['two'])
+  checked.length = 0
+  await files.overview()
+  assert(!checked.includes('two'))
+  assert(checked.includes('one'))
+})

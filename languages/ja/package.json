@@ -1,0 +1,11 @@
+{
+  "name": "studio-language-ja",
+  "version": "1.0.0",
+  "files": [
+    "plugin.json"
+  ],
+  "studio": {
+    "type": "plugin",
+    "manifest": "plugin.json"
+  }
+}

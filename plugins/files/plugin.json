@@ -1,0 +1,115 @@
+{
+  "permissions": [
+    "read",
+    "write",
+    "privacy.authorize.run",
+    "privacy.encrypt.run",
+    "privacy.decrypt.run"
+  ],
+  "consumes": [
+    "privacy.prepare-grant",
+    "privacy.approve-grant",
+    "privacy.encrypt",
+    "privacy.decrypt"
+  ],
+  "contributes": {
+    "keybindings": [
+      {
+        "id": "files.save",
+        "title": "Save file",
+        "titleEn": "Save file",
+        "keys": "Mod+S",
+        "secondary": "Leader W",
+        "scope": "view"
+      },
+      {
+        "id": "files.preview",
+        "title": "Toggle preview",
+        "titleEn": "Toggle preview",
+        "keys": "Mod+Shift+V",
+        "secondary": "Leader V",
+        "scope": "view"
+      }
+    ]
+  },
+  "id": "files",
+  "server": { "endpoint": "/office-preview", "uploadHeader": "x-office-preview", "commands": [] },
+  "title": "Files",
+  "assets": {
+    "sheet.js": { "entry": "src/sheet.worker.ts" },
+    "links.js": { "entry": "src/web-links.ts" },
+    "stats.js": {
+      "entry": "src/text-stats.worker.ts"
+    },
+    "pdf.worker.mjs": {
+      "module": "pdfjs-dist/build/pdf.worker.min.mjs"
+    }
+  },
+  "exposes": {
+    "slots": [
+      {
+        "id": "file.toolbar",
+        "title": "File toolbar",
+        "titleEn": "File toolbar",
+        "multiple": true,
+        "context": {
+          "item": "Item"
+        }
+      },
+      {
+        "id": "file.status",
+        "title": "File status",
+        "titleEn": "File status",
+        "multiple": true,
+        "context": {
+          "item": "Item"
+        }
+      },
+      {
+        "id": "file.preview",
+        "title": "File preview",
+        "titleEn": "File preview",
+        "multiple": false,
+        "context": {
+          "item": "Item"
+        }
+      }
+    ]
+  },
+  "provides": [
+    {
+      "id": "normalize-text",
+      "command": "normalize",
+      "title": "Normalize line endings",
+      "titleEn": "Normalize line endings",
+      "input": {
+        "type": "string"
+      },
+      "output": {
+        "type": "string"
+      },
+      "example": "\"Notes\""
+    }
+  ],
+  "apiVersion": 1,
+  "type": "plugin",
+  "version": "1.0.0",
+  "entry": "src/index.tsx",
+  "services": [
+    "read",
+    "download",
+    "execute",
+    "watch",
+    "save",
+    "upload",
+    "list"
+  ],
+  "host": "host.js",
+  "commands": [
+    {
+      "id": "normalize",
+      "title": "Format Markdown"
+    }
+  ],
+  "description": "Edit text, code, Markdown and mind maps. Preview images, media, PDFs, office documents and design assets."
+}

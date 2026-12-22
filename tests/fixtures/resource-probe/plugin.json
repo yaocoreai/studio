@@ -1,0 +1,91 @@
+{
+  "id": "resource-probe",
+  "title": "Resource Probe",
+  "type": "plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.tsx",
+  "viewBundle": "view.js",
+  "services": ["pluginStorage"],
+  "permissions": ["read", "write", "project.info.read", "plugin.storage.read", "plugin.storage.write", "privacy.authorize.run", "privacy.encrypt.run", "privacy.decrypt.run"],
+  "consumes": [
+    "privacy.prepare-grant", "privacy.approve-grant", "privacy.grant-status", "privacy.encrypt", "privacy.decrypt",
+    "interactive-document.list-document-languages",
+    "interactive-document.resolve-document-entry",
+    "workspace.get-create-schema",
+    "workspace.list-creators",
+    "workspace.resolve-resource",
+    "workspace.convert-resource",
+    "workspace.preview-create",
+    "workspace.create-resource",
+    "files.get-mindmap",
+    "files.create-topic",
+    "files.duplicate-topic",
+    "files.reorder-topics",
+    "files.move-topic",
+    "files.update-topic",
+    "files.search-topics",
+    "files.delete-topic",
+    "files.batch-topics",
+    "workspace.export-resource",
+    "workspace.import-resource",
+    "files.export-resource",
+    "files.import-resource"
+  ],
+  "contributes": {
+    "slots": [
+      {
+        "slot": "dashboard.widgets",
+        "id": "probe",
+        "title": "Resource Probe",
+        "span": 12,
+        "render": true
+      },
+      {
+        "slot": "resource.types",
+        "id": "note",
+        "title": "Probe note",
+        "match": {
+          "dir": false,
+          "extensions": [".ai", ".md"]
+        },
+        "create": {
+          "schema": {
+            "type": "object",
+            "required": ["title"],
+            "properties": {
+              "title": {
+                "type": "string",
+                "title": "Subject",
+                "maxLength": 40
+              },
+              "detail": {
+                "type": "boolean",
+                "title": "Details",
+                "default": false
+              },
+              "body": {
+                "type": "string",
+                "title": "Message"
+              }
+            }
+          },
+          "uiSchema": {
+            "body": {
+              "widget": "textarea",
+              "visibleWhen": {
+                "detail": true
+              },
+              "requiredWhen": {
+                "detail": true
+              }
+            }
+          },
+          "template": {
+            "$text": "# {title}\n{body}"
+          }
+        }
+      }
+    ]
+  }
+}

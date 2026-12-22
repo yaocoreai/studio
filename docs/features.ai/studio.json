@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "61a56f48-cff8-4473-9cb4-e455803e9b58",
+  "title": "Using Studio",
+  "description": "Files, interactive documents, privacy and acceptance checks",
+  "type": "document",
+  "entry": "./index.mdx",
+  "status": "todo",
+  "cover": "",
+  "views": [
+    "canvas",
+    "board"
+  ]
+}

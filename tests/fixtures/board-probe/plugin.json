@@ -1,0 +1,46 @@
+{
+  "id": "board-probe",
+  "title": "Board Probe",
+  "type": "plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "index.tsx",
+  "viewBundle": "view.js",
+  "permissions": [
+    "project.info.read",
+    "project.info.write",
+    "project.tasks.read",
+    "project.tasks.write"
+  ],
+  "consumes": [
+    "interactive-document.get-project",
+    "interactive-document.get-project-status",
+    "interactive-document.set-project-status",
+    "interactive-document.get-board",
+    "interactive-document.list-columns",
+    "interactive-document.get-board-summary",
+    "interactive-document.create-task",
+    "interactive-document.get-task",
+    "interactive-document.list-tasks",
+    "interactive-document.update-task",
+    "interactive-document.move-task",
+    "interactive-document.complete-task",
+    "interactive-document.delete-task",
+    "interactive-document.status-changed",
+    "interactive-document.project-changed",
+    "interactive-document.board-changed",
+    "interactive-document.task-changed",
+    "interactive-document.completion-changed"
+  ],
+  "contributes": {
+    "slots": [
+      {
+        "slot": "ai.toolbar",
+        "id": "board-probe",
+        "surface": "button",
+        "width": 132,
+        "render": true
+      }
+    ]
+  }
+}

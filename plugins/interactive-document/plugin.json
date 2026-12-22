@@ -1,0 +1,130 @@
+{
+  "contributes": {
+    "keybindings": [
+      {
+        "id": "interactive-document.fit",
+        "title": "Fit canvas",
+        "titleEn": "Fit canvas",
+        "keys": "Mod+0",
+        "secondary": "Leader 0",
+        "scope": "view"
+      },
+      {
+        "id": "interactive-document.save",
+        "title": "Save canvas",
+        "titleEn": "Save canvas",
+        "keys": "Mod+S",
+        "secondary": "Leader W",
+        "scope": "view"
+      },
+      {
+        "id": "interactive-document.zoomIn",
+        "title": "Zoom in",
+        "titleEn": "Zoom in",
+        "keys": "Mod+=",
+        "secondary": "Leader =",
+        "scope": "view"
+      },
+      {
+        "id": "interactive-document.zoomOut",
+        "title": "Zoom out",
+        "titleEn": "Zoom out",
+        "keys": "Mod+-",
+        "secondary": "Leader -",
+        "scope": "view"
+      }
+    ]
+  },
+  "id": "interactive-document",
+  "title": "Documents",
+  "assets": {
+    "preview.js": {
+      "entry": "src/preview.ts"
+    }
+  },
+  "exposes": {
+    "slots": [
+      {
+        "id": "ai.content",
+        "title": "Document view",
+        "titleEn": "Document view",
+        "multiple": false,
+        "context": {
+          "item": "Item"
+        }
+      },
+      {
+        "id": "ai.sidebar",
+        "title": "Document sidebar",
+        "titleEn": "Document sidebar",
+        "multiple": false,
+        "context": {
+          "item": "Item"
+        }
+      },
+      {
+        "id": "ai.toolbar",
+        "title": "Document toolbar",
+        "titleEn": "Document toolbar",
+        "multiple": true,
+        "context": {
+          "item": "Item"
+        }
+      },
+      {
+        "id": "canvas.nodes",
+        "title": "Canvas nodes",
+        "titleEn": "Canvas nodes",
+        "multiple": true,
+        "context": {
+          "item": "Item"
+        }
+      },
+      {
+        "id": "board.taskActions",
+        "title": "Board task actions",
+        "titleEn": "Board task actions",
+        "multiple": true,
+        "context": {
+          "task": "Task"
+        }
+      }
+    ]
+  },
+  "apiVersion": 1,
+  "type": "plugin",
+  "version": "1.0.0",
+  "entry": "src/index.tsx",
+  "portable": {
+    "metadata": {
+      "file": "studio.json",
+      "entryField": "entry",
+      "idField": "id",
+      "required": {
+        "version": 1
+      }
+    },
+    "includeHidden": [
+      ".studio-board.json"
+    ],
+    "extension": ".ai",
+    "entry": "index.mdx",
+    "alternateEntries": [
+      "index.jsx"
+    ],
+    "entryExtensions": [
+      ".mdx"
+    ],
+    "plugin": "ai-project"
+  },
+  "services": [
+    "pack",
+    "unpack",
+    "overview",
+    "list",
+    "watch",
+    "read",
+    "save"
+  ],
+  "description": "Open .ai projects and organize notes and tasks on the canvas and board."
+}

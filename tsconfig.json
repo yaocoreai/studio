@@ -1,0 +1,12 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "paths": { "@studio/ui": ["./packages/ui/index.tsx"], "@studio/sdk": ["./packages/sdk/index.tsx"] }
+  },
+  "include": ["packages/**/*.ts", "packages/**/*.tsx", "plugins/**/*.tsx"]
+}

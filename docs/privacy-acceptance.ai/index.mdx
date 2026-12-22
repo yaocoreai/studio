@@ -1,0 +1,27 @@
+# Privacy acceptance report
+
+[Simplified Chinese](index-zh.mdx) · [Back to Studio](../../README.md)
+
+The recorded run used macOS arm64, Node.js 24.14.1 and local Chrome with a temporary HOME, a disposable workspace, a fresh browser profile and fictional files. No real vault, system keychain or external model was accessed. Results apply only to those samples and that environment.
+
+## Requirements
+
+Install Studio with npm on Node.js 24 or newer. The required encrypted database driver was `better-sqlite3-multiple-ciphers@13.2.0`. The installation test excluded optional dependencies and install scripts. It loaded the installed service, created, closed, reopened and queried a vault, and then performed the first global sync.
+
+The inspected driver included x64 and arm64 builds for macOS, Windows, Linux glibc and Linux musl. Only macOS arm64 was exercised. Repeat the installation and privacy tests on each target platform. If the driver cannot load, vault creation and unlocking must fail.
+
+Media processing uses Canvas, Web Audio, MediaRecorder and video frame callbacks. Codec support depends on the browser. No separate FFmpeg installation is required. Rules, dictionaries and manual review work offline. Assisted review, vision and translation require a user-selected local or remote model. Studio does not download model weights or send media without confirmation.
+
+## Evidence
+
+- [Installation](../../tests/integration/npm.test.mjs) and [initialization](../../tests/integration/language.test.mjs) checked vault reopening, preservation of existing data and rejection of links and unmanaged directories.
+- [Privacy integration](../../tests/integration/privacy.test.mjs) covered password changes, one-time code enrollment and replay, recovery codes, expiration, workspace isolation, key rotation and invalidation after shutdown. It also inspected simulated model requests and mock keychain access.
+- Field protection covered saves, imports, selection, exclusions and temporary restoration. Tests inspected TXT, log, Markdown, MDX, CSV, TSV, JSON, JSX and TSX files on disk.
+- [Streaming](../../tests/integration/streams.test.mjs) and privacy tests covered binary round trips, tampering, version conflicts, read-only access, overwrite prevention, published references and archive round trips.
+- [Browser checks](../../tests/e2e/privacy.test.mjs) covered vault setup, separate tabs, unlocking, locking, a 390-pixel viewport, redacted reads during temporary restoration and removal of restored text on lock. Export checks compared text, Office ZIP entries, masked PNG pixels, muted WAV samples, WebM frames and audio, tracking loss and invalid time ranges.
+
+## Limits and reproduction
+
+The Office fixtures used minimal XML and ZIP structures. Complex layouts, comments, images, formulas and metadata still require review. Browser video callbacks sample decoded frames and cannot establish exhaustive coverage. Model accuracy, physical authenticator enrollment, real keychains and other browsers were outside this run. Some checks ran at the service layer only. This report is not an independent security audit.
+
+Install the development dependencies and use an isolated HOME and temporary workspace. Run `npm run typecheck`, `npm test` and then `npm run test:e2e`. Use Chrome or set `CHROME_BIN`. Never use real projects or credentials.

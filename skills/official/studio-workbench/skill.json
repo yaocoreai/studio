@@ -1,0 +1,8 @@
+{
+  "id": "studio-workbench",
+  "type": "skill",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "title": "Workbench operations",
+  "description": "Open files or folders in Studio when the user asks to see or review work in the workbench."
+}

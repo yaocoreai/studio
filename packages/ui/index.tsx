@@ -1,0 +1,816 @@
+export { ResourceLinks } from './resource-links'
+export { SchemaForm } from './schema-form'
+export { MermaidDiagram, useDiagrams } from './diagrams'
+export { documentStyles } from './document-styles'
+import { useLabels } from './workbench'
+import { DialogPending } from './dialog-actions'
+export * from './workbench'
+export { EmptyState, EmptyState as Empty, ErrorState, LoadingState } from './empty-state'
+export { NoticeHost, useNotice, useSaveNotice } from './notice'
+export { Toast } from 'radix-ui'
+export { Menu as DropdownMenu, FileTree as Tree }
+import React, { useState, useRef } from 'react'
+import {
+  DropdownMenu as Menu,
+  Dialog,
+  Tabs as PrimitiveTabs,
+  Tooltip,
+  Slot as PrimitiveSlot,
+  Select,
+  Popover,
+  ContextMenu,
+  Accordion,
+} from 'radix-ui'
+import {
+  GripVertical,
+  Maximize2,
+  Minimize2,
+  Ellipsis,
+  X,
+  Check,
+  ChevronRight,
+  ChevronDown,
+  Folder,
+  FolderOpen,
+  File,
+  FileText,
+  FileCode2,
+  FileImage,
+  Braces,
+  Boxes,
+  FileType2,
+} from 'lucide-react'
+import * as UI from './shadcn'
+export { UI as Shadcn }
+
+import { clsx } from 'clsx'
+import { useStudio, useTranslation, type Item } from '@studio/sdk'
+export const Tabs = {
+  ...PrimitiveTabs,
+  Trigger: UI.TabsTrigger,
+  List: UI.TabsList,
+  Content: UI.TabsContent,
+}
+export { Tooltip, Select, Popover, ContextMenu, Accordion, Dialog, Menu }
+export function ActionTooltip({
+  label,
+  children,
+}: {
+  label: string
+  children: React.ReactElement
+}) {
+  const t = useTranslation()
+  // An isolated button surface is only 38px tall. Keep the native hint inside it.
+  if (typeof document !== 'undefined' && document.documentElement.dataset.surface === 'button')
+    return <PrimitiveSlot.Root title={t(label)}>{children}</PrimitiveSlot.Root>
+  return (
+    <UI.TooltipProvider delayDuration={350} disableHoverableContent>
+      <UI.Tooltip>
+        <UI.TooltipTrigger asChild>{children}</UI.TooltipTrigger>
+        <UI.TooltipContent
+          data-action-tooltip=""
+          sideOffset={6}
+          collisionPadding={6}
+          className="pointer-events-none z-[100] max-w-[min(20rem,calc(100vw-12px))] [overflow-wrap:anywhere]"
+        >
+          {t(label)}
+        </UI.TooltipContent>
+      </UI.Tooltip>
+    </UI.TooltipProvider>
+  )
+}
+
+export function Button({
+  tooltip,
+  variant = 'ghost',
+  size,
+  className,
+  children,
+  ...p
+}: Omit<React.ComponentProps<typeof UI.Button>, 'variant'> & {
+  tooltip?: string | false
+  variant?:
+    React.ComponentProps<typeof UI.Button>['variant'] | 'primary' | 'danger' | 'icon' | 'unstyled'
+}) {
+  const t = useTranslation()
+  const withHint = (button: React.ReactElement) =>
+    tooltip ? <ActionTooltip label={tooltip}>{button}</ActionTooltip> : button
+  if (tooltip) delete p.title
+  if (variant === 'unstyled')
+    return withHint(
+      <button type="button" {...p} className={className}>
+        {children}
+      </button>,
+    )
+  const style =
+    variant === 'primary'
+      ? 'default'
+      : variant === 'danger'
+        ? 'destructive'
+        : variant === 'icon'
+          ? 'ghost'
+          : variant
+  return withHint(
+    <UI.Button
+      type="button"
+      {...p}
+      variant={style}
+      size={size ?? (variant === 'icon' ? 'icon-sm' : 'default')}
+      className={clsx(
+        'btn',
+        variant === 'outline' ? 'outline-btn' : variant,
+        tooltip && 'disabled:pointer-events-auto',
+        className,
+      )}
+    >
+      {React.Children.map(children, (child) =>
+        typeof child === 'string' ? t(child.trim()) : child,
+      )}
+    </UI.Button>,
+  )
+}
+export function IconButton({
+  label,
+  title,
+  ...props
+}: React.ComponentProps<typeof Button> & { label: string }) {
+  return <Button variant="icon" aria-label={label} tooltip={title || label} {...props} />
+}
+export { useCanvasZoom } from './canvas-zoom'
+
+export function CanvasWindowHeader({
+  title,
+  maximized,
+  onToggle,
+  closeLabel,
+  closeDisabled,
+  onClose,
+}: {
+  title: string
+  maximized: boolean
+  onToggle: () => void
+  closeLabel: string
+  closeDisabled?: boolean
+  onClose: () => void
+}) {
+  return (
+    <header>
+      <span className="window-grip" title={title}>
+        <GripVertical size={16} />
+      </span>
+      <span className="truncate" title={title}>
+        {title}
+      </span>
+      <IconButton label={maximized ? 'Restore window' : 'Maximize window'} onClick={onToggle}>
+        {maximized ? <Minimize2 /> : <Maximize2 />}
+      </IconButton>
+      <IconButton disabled={closeDisabled} label={closeLabel} onClick={onClose}>
+        <X />
+      </IconButton>
+    </header>
+  )
+}
+
+export function Switch({
+  label,
+  value,
+  onChange,
+}: {
+  label: string
+  value: boolean
+  onChange: (v: boolean) => void
+}) {
+  const t = useTranslation()
+  return <UI.Switch aria-label={t(label)} checked={value} onCheckedChange={onChange} />
+}
+export type Action = {
+  checked?: boolean
+  title: string
+  run: () => void
+  disabled?: boolean
+  children?: Action[]
+  submenu?: {
+    choices: string[]
+    current?: () => Promise<string | undefined>
+    select: (value: string) => void
+  }
+}
+function menuParts(context: boolean) {
+  return context
+    ? {
+        Sub: UI.ContextMenuSub,
+        SubTrigger: UI.ContextMenuSubTrigger,
+        SubContent: UI.ContextMenuSubContent,
+        CheckItem: UI.ContextMenuCheckboxItem,
+        Item: UI.ContextMenuItem,
+        Portal: ContextMenu.Portal,
+      }
+    : {
+        Sub: UI.DropdownMenuSub,
+        SubTrigger: UI.DropdownMenuSubTrigger,
+        SubContent: UI.DropdownMenuSubContent,
+        CheckItem: UI.DropdownMenuCheckboxItem,
+        Item: UI.DropdownMenuItem,
+        Portal: Menu.Portal,
+      }
+}
+function Submenu({ action, context }: { action: Action; context: boolean }) {
+  const { Sub, SubTrigger, SubContent, CheckItem, Portal } = menuParts(context)
+  const t = useTranslation()
+  const { notice } = useStudio()
+  const submenu = action.submenu!
+  const [value, setValue] = useState<string>()
+  const request = useRef(0)
+  return (
+    <Sub
+      onOpenChange={(open) => {
+        const id = ++request.current
+        setValue(undefined)
+        if (open)
+          submenu
+            .current?.()
+            .then((v) => {
+              if (id === request.current) setValue(v)
+            })
+            .catch((error) => {
+              if (id === request.current) notice(error.message, 'error')
+            })
+      }}
+    >
+      <SubTrigger disabled={action.disabled}>{t(action.title)}</SubTrigger>
+      <Portal>
+        <SubContent collisionPadding={10} sideOffset={4} className="z-[81]">
+          {submenu.choices.map((choice) => (
+            <CheckItem
+              key={choice}
+              checked={value === choice}
+              onSelect={() => {
+                if (choice !== value) submenu.select(choice)
+              }}
+            >
+              {t(choice)}
+            </CheckItem>
+          ))}
+        </SubContent>
+      </Portal>
+    </Sub>
+  )
+}
+/**
+ * Present the same actions in a toolbar or a context menu. Use a single element as the context trigger.
+ * @example
+ * <MoreMenu context items={actions} trigger={<Button>Open</Button>} />
+ */
+export function MoreMenu({
+  items,
+  label,
+  trigger,
+  context = false,
+  align = 'end',
+}: {
+  items: Action[]
+  label?: string
+  trigger?: React.ReactNode
+  context?: boolean
+  align?: 'start' | 'end'
+}) {
+  const t = useLabels()
+  const translate = useTranslation()
+  const { Sub, SubTrigger, SubContent, Item, CheckItem, Portal } = menuParts(context)
+  if (!items.length) return context ? <>{trigger}</> : null
+  const entries = (
+    <>
+      {items.map((a, i) =>
+        a.children?.length ? (
+          <Sub key={i}>
+            <SubTrigger disabled={a.disabled}>{translate(a.title)}</SubTrigger>
+            <Portal>
+              <SubContent collisionPadding={10} sideOffset={4} className="z-[81]">
+                {a.children.map((child, j) => (
+                  <Item key={j} disabled={child.disabled} onSelect={child.run}>
+                    {translate(child.title)}
+                  </Item>
+                ))}
+              </SubContent>
+            </Portal>
+          </Sub>
+        ) : a.submenu ? (
+          <Submenu context={context} key={i} action={a} />
+        ) : a.checked !== undefined ? (
+          <CheckItem
+            key={i}
+            checked={a.checked}
+            disabled={a.disabled}
+            onSelect={a.run}
+            className="pl-2 pr-8 [&>span:first-child]:left-auto [&>span:first-child]:right-2"
+          >
+            {translate(a.title)}
+          </CheckItem>
+        ) : (
+          <Item key={i} disabled={a.disabled} onSelect={a.run}>
+            {translate(a.title)}
+          </Item>
+        ),
+      )}
+    </>
+  )
+  if (context)
+    return (
+      <UI.ContextMenu>
+        <UI.ContextMenuTrigger asChild>{trigger}</UI.ContextMenuTrigger>
+        <UI.ContextMenuContent collisionPadding={10} className="min-w-40 z-[80]">
+          {entries}
+        </UI.ContextMenuContent>
+      </UI.ContextMenu>
+    )
+  return (
+    <Menu.Root>
+      <Menu.Trigger asChild>
+        {trigger || (
+          <IconButton label={label || t('More actions')}>
+            <Ellipsis />
+          </IconButton>
+        )}
+      </Menu.Trigger>
+
+      <UI.DropdownMenuContent
+        align={align}
+        sideOffset={5}
+        collisionPadding={10}
+        className="min-w-40 z-[80]"
+      >
+        {entries}
+      </UI.DropdownMenuContent>
+    </Menu.Root>
+  )
+}
+export function Modal({
+  title,
+  open,
+  onOpenChange,
+  children,
+  wide = false,
+}: {
+  title: string
+  open: boolean
+  onOpenChange: (b: boolean) => void
+  children: React.ReactNode
+  wide?: boolean
+}) {
+  const t = useLabels()
+  const translate = useTranslation()
+  const before = useRef<HTMLElement | null>(null)
+  const [pending, changePending] = React.useReducer(
+    (count: number, delta: number) => count + delta,
+    0,
+  )
+  const changeOpen = (next: boolean) => {
+    if (!pending || next) onOpenChange(next)
+  }
+  return (
+    <Dialog.Root open={open} onOpenChange={changeOpen}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="veil" />
+        <Dialog.Content
+          onOpenAutoFocus={(event) => {
+            before.current = document.activeElement as HTMLElement
+            const dialog = event.target as HTMLElement
+            const field =
+              dialog.querySelector<HTMLElement>('[data-autofocus]:not(:disabled)') ??
+              dialog.querySelector<HTMLElement>(
+                'input:not([type=hidden]):not(.hidden):enabled,textarea:enabled',
+              )
+            // Focusing the close button opens a tooltip which consumes the first Escape.
+            event.preventDefault()
+            ;(field ?? dialog).focus({ preventScroll: true })
+          }}
+          onCloseAutoFocus={(e) => {
+            if (before.current?.isConnected) {
+              e.preventDefault()
+              before.current.focus()
+            }
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !e.defaultPrevented) {
+              e.preventDefault()
+              changeOpen(false)
+            }
+          }}
+          className={'modal ' + (wide ? 'wide' : '')}
+          aria-describedby={undefined}
+        >
+          <header>
+            <Dialog.Title>{translate(title)}</Dialog.Title>
+            <Dialog.Close asChild>
+              <IconButton disabled={!!pending} label={t('Close')}>
+                <X />
+              </IconButton>
+            </Dialog.Close>
+          </header>
+          <DialogPending.Provider value={changePending}>{children}</DialogPending.Provider>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+export function FileIcon({
+  item,
+  open = false,
+  size = 18,
+}: {
+  item: Item
+  open?: boolean
+  size?: number
+}) {
+  const { registry } = useStudio()
+  const kind = item.project ? 'project' : item.dir ? 'folder' : 'file'
+  const Custom = registry.get(kind + '.icon', { item })[0]?.view
+  if (Custom) return <Custom size={size} item={item} />
+  const glyph = item.project
+    ? Boxes
+    : item.dir
+      ? open
+        ? FolderOpen
+        : Folder
+      : (
+          {
+            '.json': Braces,
+            '.js': FileCode2,
+            '.ts': FileCode2,
+            '.md': FileText,
+            '.txt': FileText,
+            '.png': FileImage,
+            '.jpg': FileImage,
+            '.css': FileType2,
+          } as any
+        )[item.ext] || File
+  return React.createElement(glyph, {
+    size,
+    fill: item.dir ? 'var(--yellow)' : 'none',
+    className: item.dir ? 'folder-icon' : 'file-icon',
+  })
+}
+export function Splitter({
+  label,
+  value,
+  set,
+  reverse = false,
+  min = 196,
+  max = 500,
+}: {
+  label: string
+  value: number
+  set: (v: number) => void
+  reverse?: boolean
+  min?: number
+  max?: number
+}) {
+  const start = useRef(0),
+    update = (v: number) => set(Math.max(min, Math.min(max, v)))
+  return (
+    <div
+      className={'splitter ' + (reverse ? 'reverse' : '')}
+      role="separator"
+      aria-label={label}
+      aria-orientation="vertical"
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuenow={value}
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (['ArrowLeft', 'ArrowRight'].includes(e.key))
+          update(value + (reverse ? -1 : 1) * (e.key === 'ArrowLeft' ? -12 : 12))
+      }}
+      onPointerDown={(e) => {
+        start.current = e.clientX
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }}
+      onPointerMove={(e) => {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          update(value + (reverse ? -1 : 1) * (e.clientX - start.current))
+          start.current = e.clientX
+        }
+      }}
+    />
+  )
+}
+export function FileTree({
+  items,
+  expanded,
+  active,
+  select,
+  toggle,
+  actions,
+  dragFile,
+  depth = 0,
+  compactRootFiles = false,
+}: {
+  items: Item[]
+  expanded: Record<string, Item[]>
+  active: string
+  select: (i: Item) => void
+  toggle: (i: Item) => void
+  actions: (i: Item) => Action[]
+  dragFile?: (item: Item, transfer: DataTransfer) => void
+  depth?: number
+  compactRootFiles?: boolean
+}) {
+  const t = useLabels()
+  const expandable = (item: Item) => item.dir && (!item.project || item.presentation === 'folder')
+  const reserveToggle = !compactRootFiles || items.some(expandable)
+  return (
+    <div aria-label={depth ? undefined : t('File tree')} role={depth ? 'group' : 'tree'}>
+      {items.map((i) => {
+        const folder = expandable(i),
+          shown = Object.hasOwn(expanded, i.path) && !!expanded[i.path],
+          menu = actions(i)
+        return (
+          <React.Fragment key={i.path}>
+            <div
+              className="tree-row"
+              data-selected={active === i.path}
+              style={{ paddingLeft: depth * 13 + 3 }}
+              role="treeitem"
+              aria-level={depth + 1}
+              aria-label={i.name}
+              aria-selected={active === i.path}
+              aria-expanded={folder ? shown : undefined}
+            >
+              {folder ? (
+                <IconButton
+                  label={(shown ? t('Collapse ') : t('Expand ')) + i.name}
+                  className="twist"
+                  onClick={() => toggle(i)}
+                >
+                  <ChevronRight size={14} className={shown ? 'rotate-90' : ''} />
+                </IconButton>
+              ) : reserveToggle ? (
+                <span className="w-5 shrink-0" />
+              ) : null}
+              <MoreMenu
+                context
+                items={menu}
+                trigger={
+                  <button
+                    className="tree-name"
+                    data-tree-path={i.path}
+                    draggable={!!dragFile && !i.dir && !i.blocked}
+                    onDragStart={(e) => dragFile?.(i, e.dataTransfer)}
+                    title={i.name}
+                    onKeyDown={(e) => {
+                      const nodes = Array.from(
+                        e.currentTarget
+                          .closest('[role=tree]')!
+                          .querySelectorAll<HTMLElement>('.tree-name'),
+                      )
+                      const idx = nodes.indexOf(e.currentTarget)
+                      const targets: Record<string, number> = {
+                        ArrowDown: idx + 1,
+                        ArrowUp: idx - 1,
+                        Home: 0,
+                        End: nodes.length - 1,
+                      }
+                      if (Object.hasOwn(targets, e.key)) {
+                        e.preventDefault()
+                        nodes[targets[e.key]]?.focus()
+                      }
+                      if (e.key === 'ArrowRight' && shown) nodes[idx + 1]?.focus()
+                      if (e.key === 'ArrowLeft' && !shown && depth)
+                        nodes
+                          .slice(0, idx)
+                          .reverse()
+                          .find(
+                            (n) =>
+                              n.closest('[role=treeitem]')?.getAttribute('aria-level') ===
+                              String(depth),
+                          )
+                          ?.focus()
+                      if (
+                        folder &&
+                        ((!shown && e.key === 'ArrowRight') || (shown && e.key === 'ArrowLeft'))
+                      )
+                        toggle(i)
+                    }}
+                    onClick={() => select(i)}
+                  >
+                    <FileIcon item={i} open={shown} />
+                    <span className="truncate">{i.name}</span>
+                  </button>
+                }
+              />
+              <MoreMenu label={i.name + t(' actions')} items={menu} />
+            </div>
+            {folder && shown && (
+              <FileTree
+                {...{
+                  items: expanded[i.path],
+                  expanded,
+                  active,
+                  select,
+                  toggle,
+                  actions,
+                  dragFile,
+                  depth: depth + 1,
+                }}
+              />
+            )}
+          </React.Fragment>
+        )
+      })}
+    </div>
+  )
+}
+export const Input = (p: React.ComponentProps<'input'>) => (
+  <UI.Input {...p} className={clsx('input', p.className)} />
+)
+export const Toolbar = (p: React.ComponentProps<'div'>) => (
+  <div
+    role="toolbar"
+    onKeyDown={(e) => {
+      if (!['ArrowLeft', 'ArrowRight'].includes(e.key) || e.target instanceof HTMLInputElement)
+        return
+      const buttons = Array.from(
+        e.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled)'),
+      )
+      if (!buttons.length) return
+      e.preventDefault()
+      buttons[
+        (buttons.indexOf(e.target as HTMLElement) +
+          (e.key === 'ArrowLeft' ? -1 : 1) +
+          buttons.length) %
+          buttons.length
+      ].focus()
+    }}
+    {...p}
+    className={clsx('flex items-center gap-1', p.className)}
+  />
+)
+export const Badge = (props: React.ComponentProps<typeof UI.Badge>) => (
+  <UI.Badge variant="secondary" {...props} />
+)
+
+export * from './controls'
+export * from './fields'
+export {
+  HoverCard,
+  Collapsible,
+  AlertDialog,
+  ScrollArea,
+  Menubar,
+  NavigationMenu,
+  Direction,
+  AspectRatio,
+  Separator,
+  Toggle as ToggleButton,
+} from 'radix-ui'
+
+export function PreferenceGroup({
+  title,
+  children,
+  card = true,
+}: React.PropsWithChildren<{ title: string; card?: boolean }>) {
+  const t = useTranslation()
+  return (
+    <div className="preference-group min-w-0">
+      <h4 className="mb-3 text-sm font-semibold">{t(title)}</h4>
+      <div
+        className={
+          card ? 'preference-card rounded-md border border-border bg-background px-3' : 'space-y-3'
+        }
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export function PreferenceSwitch({ label, value, onChange }: React.ComponentProps<typeof Switch>) {
+  const t = useTranslation()
+  return (
+    <div className="setting">
+      <span>{t(label)}</span>
+      <Switch label={label} value={value} onChange={onChange} />
+    </div>
+  )
+}
+
+type OrderedEntry = { id: string; title?: string }
+export function ordered<T extends OrderedEntry>(
+  items: T[],
+  layout?: { order?: string[]; hidden?: string[] },
+  includeHidden = false,
+) {
+  const order = Array.isArray(layout?.order) ? layout.order : []
+  const rank = (item: T) => (order.includes(item.id) ? order.indexOf(item.id) : order.length)
+  return items
+    .filter((i) => includeHidden || !Array.isArray(layout?.hidden) || !layout.hidden.includes(i.id))
+    .sort((a, b) => rank(a) - rank(b))
+}
+export function OrderSettings({
+  items,
+  configKey,
+  keepOne = false,
+  showReset = true,
+}: {
+  items: OrderedEntry[]
+  configKey: string
+  keepOne?: boolean
+  showReset?: boolean
+}) {
+  const { config, configure } = useStudio()
+  const t = useTranslation()
+  const layout = config[configKey] || {}
+  const visible = ordered(items, layout)
+  const rows = ordered(items, layout, true)
+  function move(index: number, step: number) {
+    const order = rows.map((i) => i.id)
+    order.splice(index + step, 0, ...order.splice(index, 1))
+    configure(configKey, { ...layout, order })
+  }
+  return (
+    <div>
+      {rows.map((row, i) => (
+        <div className="setting flex-wrap gap-2" key={row.id}>
+          <label className="ui-choice min-w-20 flex-1">
+            <UI.Checkbox
+              checked={visible.includes(row)}
+              disabled={keepOne && visible.length === 1 && visible.includes(row)}
+              onCheckedChange={(checked) =>
+                configure(configKey, {
+                  ...layout,
+                  hidden:
+                    checked === true
+                      ? (layout.hidden || []).filter((key: string) => key !== row.id)
+                      : [...(layout.hidden || []), row.id],
+                })
+              }
+            />
+            <span className="whitespace-normal wrap-anywhere">{t(row.title || row.id)}</span>
+          </label>
+          <Button disabled={!i} onClick={() => move(i, -1)}>
+            Move up
+          </Button>
+          <Button disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
+            Move down
+          </Button>
+        </div>
+      ))}
+      {showReset && (
+        <Button className="mt-2" onClick={() => configure(configKey, {})}>
+          Reset layout
+        </Button>
+      )}
+    </div>
+  )
+}
+export { CodeEditor, preloadCodeEditor } from './code-editor'
+
+export function SiteneraLogo({ label }: { label?: string }) {
+  return (
+    <span
+      className="sitenera-logo"
+      role={label ? 'img' : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    />
+  )
+}
+export { ProjectCover } from './project-cover'
+
+export function Disclosure({
+  title,
+  children,
+  defaultOpen = false,
+}: React.PropsWithChildren<{ title: React.ReactNode; defaultOpen?: boolean }>) {
+  return (
+    <UI.Collapsible
+      defaultOpen={defaultOpen}
+      className="w-full min-w-0 rounded-md border border-border bg-background"
+    >
+      <UI.CollapsibleTrigger
+        type="button"
+        className="flex min-h-10 w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-start text-sm font-medium transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[state=open]:rounded-b-none data-[state=open]:bg-muted/40 [&[data-state=open]>svg]:rotate-180"
+      >
+        <span>{title}</span>
+        <ChevronDown
+          aria-hidden
+          className="size-4 shrink-0 text-muted-foreground transition-transform duration-200 motion-reduce:transition-none"
+        />
+      </UI.CollapsibleTrigger>
+      <UI.CollapsibleContent
+        forceMount
+        className="min-w-0 border-t border-border p-4 data-[state=closed]:hidden"
+      >
+        {children}
+      </UI.CollapsibleContent>
+    </UI.Collapsible>
+  )
+}
+
+export { GlobalPrompt, PromptHost } from './global-prompt'
+export { ConfirmDialog, DialogActions, DialogForm } from './dialog-actions'
+export { ViewerSwitcher } from './viewer-switcher'
+export { QuickList, ShortcutBadge } from './quick-list'
+
+export { useCanvasElements } from './canvas-elements'
+export { readCanvasLines, resolveLines, lineBounds, type CanvasLine } from './canvas-lines'

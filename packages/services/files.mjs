@@ -1,0 +1,734 @@
+import fs from 'node:fs'
+import { homedir } from 'node:os'
+import { join, resolve, relative, sep, dirname, basename, extname } from 'node:path'
+import { randomUUID, createHash } from 'node:crypto'
+import { decodePreview, textPreviewRange } from '../contracts/text-preview.mjs'
+import { check } from '../contracts/index.mjs'
+// Resolve OS aliases such as /var -> /private/var, never the .studio directory itself.
+export const userStudioHome = (base = homedir()) => join(fs.realpathSync(base), '.studio')
+export const streamRevision = (s) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join('-')
+export const hash = (x) => createHash('sha256').update(x).digest('hex')
+export const exists = (p) => !!fs.lstatSync(p, { throwIfNoEntry: false })
+export const mkdir = (p) => fs.mkdirSync(p, { recursive: true, mode: 0o700 })
+export function json(p, fallback) {
+  if (!exists(p)) return fallback
+  const stat = fs.lstatSync(p)
+  check(stat.isFile() && stat.nlink === 1 && fs.realpathSync(p) === resolve(p), "Linked configuration rejected")
+  return JSON.parse(fs.readFileSync(p, 'utf8'))
+}
+export function atomic(p, data) {
+  mkdir(join(p, '..'))
+  check(fs.realpathSync(join(p, '..')) === resolve(p, '..'), "Linked path rejected")
+  const tmp = p + '.studio-' + randomUUID()
+  fs.writeFileSync(tmp, typeof data === 'string' ? data : JSON.stringify(data, null, 2) + '\n', {
+    flag: 'wx',
+    mode: 0o600,
+  })
+  fs.renameSync(tmp, p)
+}
+export const inside = (base, p) => {
+  const rel = relative(base, p)
+  return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !rel.startsWith(sep))
+}
+const privateName =
+  /^(?:\.studio|\.studio-plugin-storage|\.studio-trust|\.protected|\.privacy|\.git|\.ssh|\.aws|\.env(?:\..*)?|id_rsa|id_ed25519|\.npmrc|\.gnupg)$|\.(?:secret|pem|key|studio-key|studio-ref)(?:[.-]|$)/i
+const gitName = (name) => name.toLowerCase() === '.git'
+export const reservedName = (name) => privateName.test(name)
+export function filesystem({ root, home, readonly, dev, base, filters = [], fileRules }) {
+  // CLI operations use the same environment defaults as the running server.
+  if (!fileRules) {
+    const saved = home && json(join(home, 'config.json'), {}).fileRules
+    fileRules = () => saved
+  }
+  let previous, directories, filenames, deletionDirectories, deletionFiles, searchNames, indexNames
+  function refreshRules() {
+    const rules = fileRules()
+    if (rules !== previous || !directories) {
+      const names = (text, fallback = '') => new Set(
+        (typeof text === 'string' ? text : fallback).toLowerCase().split(/[,，]/).map(s => s.trim()),
+      )
+      directories = names(rules?.directories)
+      filenames = names(rules?.files)
+      deletionDirectories = names(rules?.deletionDirectories, '.git')
+      deletionFiles = names(rules?.deletionFiles)
+      const exclusions = (folders, files) => ({
+        directories: names(folders, '.git, node_modules, .studio-trash'),
+        files: names(files, '.DS_Store, Thumbs.db'),
+      })
+      searchNames = exclusions(rules?.searchDirectories, rules?.searchFiles)
+      indexNames = exclusions(rules?.indexDirectories, rules?.indexFiles)
+      previous = rules
+    }
+  }
+  function excluded(name, directory, search = false) {
+    refreshRules()
+    const sets = search ? searchNames : indexNames
+    return (directory ? sets.directories : sets.files).has(name.toLowerCase())
+  }
+  function indexRulesKey() {
+    const rules = fileRules()
+    return JSON.stringify([rules?.indexDirectories, rules?.indexFiles])
+  }
+  function protectedName(name, directory) {
+    refreshRules()
+    const key = name.toLowerCase()
+    return (directory !== false && directories.has(key)) || (directory !== true && filenames.has(key))
+  }
+  function checkDeletion(path, directory) {
+    refreshRules()
+    const parts = path.split('/')
+    const match = parts.findIndex((name, i) =>
+      (directory || i < parts.length - 1 ? deletionDirectories : deletionFiles).has(name.toLowerCase())
+    )
+    if (match !== -1) {
+      const folder = directory || match < parts.length - 1
+      throw Error((folder ? "Deletion protected: " : "Deletion protected file: ") + parts.slice(0, match + 1).join('/'))
+    }
+  }
+  function header(p) {
+    const stat = fs.lstatSync(p, { throwIfNoEntry: false })
+    return {
+      stat,
+      prefix(size) {
+        check(stat?.isFile() && stat.nlink === 1 && size <= 4096)
+        const fd = fs.openSync(
+          p,
+          fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+        )
+        try {
+          const bytes = Buffer.alloc(size)
+          return bytes.subarray(0, fs.readSync(fd, bytes, 0, size, 0))
+        } finally {
+          fs.closeSync(fd)
+        }
+      },
+    }
+  }
+  const hooks = filters.slice().sort((a, b) => (a.order || 0) - (b.order || 0))
+  const referenceType = (path) => hooks.find((f) => f.slot === 'file.reference' && f.match(path))
+  function applies(slot, path) {
+    return hooks.some((f) => f.slot === slot && f.match(path))
+  }
+  function filter(slot, path, value, context) {
+    for (const f of hooks)
+      if (f.slot === slot && f.match(path)) value = f.apply(path, value, context)
+    return value
+  }
+  function exportChunks(path) {
+    const active = hooks.filter((f) => f.slot === 'file.beforeExport' && f.match(path))
+    check(
+      active.every((f) => f.chunkSafe === true),
+      "Export filter cannot process chunks",
+    )
+    return (bytes) => {
+      for (const f of active) {
+        const result = f.apply(path, bytes)
+        check(Buffer.isBuffer(result) && result.length === bytes.length, "Export chunk length changed")
+        bytes = result
+      }
+      return bytes
+    }
+  }
+  const links = new Map()
+  if (dev && inside(root, home)) {
+    for (const [name, source] of [
+      ['plugins', 'plugins'],
+      ['skills/official', 'skills/official'],
+    ]) {
+      for (const id of fs.readdirSync(join(base, source)))
+        links.set(join(home, name, id), join(base, source, id))
+    }
+  }
+  const localEnvironment = join(root, '.studio')
+  const userEnvironment = userStudioHome()
+  const environmentRoots = [...new Set([home, userEnvironment])].filter((p) => inside(root, p))
+  check(!root.split(sep).some((part) => part.toLowerCase() === '.studio-plugin-storage'), "Protected environment data")
+  check(!inside(userEnvironment, root), "The user environment cannot be a workspace")
+  // Only the current runtime's directories are managed. Descendant workspace
+  // markers never change permissions for the directory that contains them.
+  const managedDirectory = (p) => p === localEnvironment || environmentRoots.includes(p)
+  function locate(path, write = false, allowGuarded = false, newDirectory = undefined) {
+    check(
+      typeof path === 'string' &&
+        !/[\\\0]/.test(path) &&
+        (!path || path.split('/').every((n) => n && n !== '.' && n !== '..')),
+      "Invalid path",
+    )
+    if (write) check(!readonly && path, "Read-only workspace")
+    let p = root,
+      protectedPath = false,
+      managed = false
+    const parts = path ? path.split('/') : []
+    for (const [index, name] of parts.entries()) {
+      p = join(p, name)
+      const inHome = environmentRoots.find((base) => inside(base, p))
+      if (managedDirectory(p) || inHome) {
+        check(!write, "Read-only environment")
+        managed = true
+      }
+      if (inHome) {
+        const rel = relative(inHome, p).split(sep)
+        check(
+          [
+            '',
+            'plugins',
+            'skills',
+            'themes',
+            'icons',
+            'languages',
+            'templates',
+            'AGENTS.md',
+          ].includes(rel[0]),
+          "Protected environment data",
+        )
+      }
+      const st = fs.lstatSync(p, { throwIfNoEntry: false })
+      if (gitName(name)) {
+        check(!managed && st?.isDirectory(), "Protected path")
+      }
+      check(
+        !name.startsWith('.studio-transfer-') &&
+          (name === '.studio' || gitName(name) || !privateName.test(name)) &&
+          !referenceType(name),
+        "Protected path",
+      )
+      // Missing parents must be directories. Only the final component can be a new file.
+      const directory = st ? st.isDirectory() : index < parts.length - 1 ? true : newDirectory
+      protectedPath ||= protectedName(name, directory)
+      if (write && protectedPath) throw Error((directory ? "Read-only protected: " : "Read-only protected file: ") + relative(root, p))
+      if (st?.isSymbolicLink()) {
+        check(!write && links.has(p) && fs.realpathSync(p) === links.get(p), "External links are not followed")
+        p = links.get(p)
+      }
+      if (st?.isFile()) check(st.nlink === 1, "Hard links are unsupported")
+    }
+    const guard = path && !managed && filter('file.guard', path, null, header(p))
+    check(!guard || allowGuarded, "File encrypted")
+    return { p, managed, guard, protectedPath }
+  }
+  function writeTarget(path, directory = false) {
+    return locate(path, true, false, directory).p
+  }
+  function list(path = '', skip = undefined) {
+    const { p, managed, protectedPath } = locate(path)
+    const out = []
+    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+      const name = e.name,
+        child = join(p, name)
+      if (skip?.(name, e.isDirectory() || links.has(child))) continue
+      if (name.startsWith('.studio-transfer-') || name.toLowerCase() === '.studio-plugin-storage') continue
+      if (
+        managed &&
+        environmentRoots.includes(p) &&
+        !['plugins', 'skills', 'themes', 'icons', 'languages', 'templates', 'AGENTS.md'].includes(
+          name,
+        )
+      )
+        continue
+      if (/^(?:\.protected|\.privacy)$|\.secret/i.test(name)) continue
+      if (referenceType(name) && e.isFile() && !managed) {
+        const refPath = path ? path + '/' + name : name
+        let valid = false
+        try {
+          valid = !!publicView(refPath)
+        } catch {
+          // Malformed references must not expose either file action.
+        }
+        out.push({
+          name,
+          path: refPath,
+          dir: false,
+          blocked: !valid,
+          readOnly: true,
+          guarded: valid,
+          ext: referenceType(name).suffix,
+        })
+        continue
+      }
+      const gitDirectory = !managed && gitName(name) && e.isDirectory()
+      const protectedItem = !gitDirectory &&
+        (privateName.test(name) || !!referenceType(name)) && name !== '.studio' && child !== home
+      const dir = e.isDirectory() || links.has(child)
+      const blocked =
+        protectedItem || (e.isSymbolicLink() && !links.has(child)) || (!dir && !e.isFile())
+      const relativePath = path ? path + '/' + name : name
+      let guard
+      if (!blocked && !managed && e.isFile()) {
+        try {
+          guard = filter('file.guard', relativePath, null, header(child))
+        } catch {
+          out.push({
+            name,
+            path: relativePath,
+            dir: false,
+            blocked: true,
+            readOnly: true,
+            ext: extname(name),
+          })
+          continue
+        }
+      }
+      out.push({
+        ...(guard ? { guarded: true, exportable: guard.exportable === true } : {}),
+        name,
+        path: path ? path + '/' + name : name,
+        dir,
+        blocked,
+        readOnly: readonly || protectedPath || protectedName(name, dir) || managed || managedDirectory(child) || blocked || !!guard,
+        ext: extname(name).toLowerCase(),
+      })
+    }
+    return out.sort(
+      (a, b) =>
+        Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, 'en', { numeric: true }),
+    )
+  }
+  // A prefix is only a read-only preview. Every matching filter must support partial input.
+  async function readPreview(path, step, expected) {
+    const { p, managed, protectedPath } = locate(path)
+    const flags = fs.constants
+    check(fs.lstatSync(p).isFile(), "Regular files only")
+    const handle = await fs.promises.open(p, flags.O_RDONLY | flags.O_NOFOLLOW | flags.O_NONBLOCK)
+    try {
+      const stat = await handle.stat()
+      check(stat.isFile() && stat.nlink === 1, "Invalid file")
+      const preview = textPreviewRange(stat.size, step)
+      const version = streamRevision(stat)
+      const revision = 'preview:' + version
+      check(
+        (step === 1 && expected === undefined) || expected === revision,
+        "File changed. Reload it.",
+      )
+      const length = preview?.loaded ?? stat.size
+      const body = Buffer.alloc(length)
+      for (let offset = 0; offset < body.length;) {
+        const { bytesRead } = await handle.read(body, offset, length - offset, offset)
+        check(bytesRead > 0, "File changed. Reload it.")
+        offset += bytesRead
+      }
+      check(
+        locate(path).p === p &&
+          streamRevision(fs.lstatSync(p)) === version &&
+          streamRevision(await handle.stat()) === version,
+        "File changed. Reload it.",
+      )
+      // A trailing incomplete UTF-8 character is deferred until the next prefix.
+      const text = decodePreview(body, !!preview)
+      if (!preview)
+        return filter('file.afterRead', path, {
+          text,
+          revision: hash(body),
+          editableText: !readonly && !managed && !protectedPath,
+        })
+      const active = hooks.filter((f) => f.slot === 'file.afterRead' && f.match(path))
+      check(
+        active.some((f) => f.guardsPartial === true) && active.every((f) => f.partial === true),
+        "Missing partial read filter",
+      )
+      // Dispatch the verified set exactly once, in the registered order.
+      const result = active.reduce((value, f) => f.apply(path, value, { partial: true }), {
+        text,
+        revision,
+        editableText: false,
+      })
+      check(typeof result?.text === 'string', "Partial processing failed")
+      return {
+        text: result.text,
+        ...(typeof result.readOnlyReason === 'string'
+          ? { readOnlyReason: result.readOnlyReason }
+          : {}),
+        revision,
+        editableText: false,
+        preview,
+      }
+    } finally {
+      await handle.close()
+    }
+  }
+  function read(path) {
+    const { p, managed, protectedPath } = locate(path)
+    const stat = fs.statSync(p)
+    check(stat.isFile() && stat.size <= 4 * 1024 * 1024, "Text previews are limited to 4 MB")
+    const body = fs.readFileSync(p)
+    check(!body.includes(0), "Binary file")
+    return filter('file.afterRead', path, {
+      text: new TextDecoder('utf-8', { fatal: true }).decode(body),
+      revision: hash(body),
+      editableText: !readonly && !managed && !protectedPath,
+    })
+  }
+  function save({ path, text, revision, directory = false, template, returnRead }, context) {
+    const p = writeTarget(path, !!directory)
+    check(typeof text === 'string' && Buffer.byteLength(text) <= 4 * 1024 * 1024, "Content too large")
+    const previous = !directory && revision ? read(path) : null
+    if (previous) check(previous.revision === revision, "File modified elsewhere. Reopen it.")
+    const initial = text
+    if (!directory) {
+      const verify = context?.verifyFilteredText
+      text = filter('file.beforeWrite', path, text, context)
+      if (verify) check(verify(text) === true, "Filtering would change the content. Write canceled.")
+      check(!context?.requireUnchangedText || text === initial, "Filtering would change the content. Write canceled.")
+      check(Buffer.byteLength(text) <= 4 * 1024 * 1024, "Processed text too large")
+    }
+    const result = { revision: hash(text) }
+    if (returnRead === true && !directory) {
+      const filtered = filter('file.afterRead', path, {
+        text,
+        revision: result.revision,
+        editableText: true,
+      })
+      if (filtered.text !== initial) result.text = filtered.text
+      result.protectedFields = !!filtered.protectedFields
+    } else if (text !== initial) result.text = text
+    if (directory && template) {
+      check(
+        !exists(p) && typeof template === 'object' && Object.keys(template).length <= 32,
+        "Folder exists or invalid template",
+      )
+      const tmp = fs.mkdtempSync(join(p, '..', '.studio-transfer-'))
+      try {
+        const id = randomUUID(),
+          title = basename(p, extname(p))
+        for (const [file, body] of Object.entries(template)) {
+          check(
+            /^[a-z0-9_.-]+$/i.test(file) &&
+              file !== '.' &&
+              file !== '..' &&
+              !privateName.test(file) &&
+              !protectedName(file, false) &&
+              !referenceType(file),
+            "Invalid template path",
+          )
+          const value =
+            typeof body === 'string'
+              ? body
+              : JSON.stringify(body, (_, v) => (v === '$title' ? title : v === '$id' ? id : v), 2)
+          check(Buffer.byteLength(value) <= 1024 * 1024, "Template file too large")
+          const filtered = filter('file.beforeWrite', path + '/' + file, value, context)
+          check(
+            !context?.requireUnchangedText || filtered === value,
+            "Filtering would change the content. Write canceled.",
+          )
+          fs.writeFileSync(join(tmp, file), filtered, {
+            flag: 'wx',
+          })
+        }
+        check(!exists(p), "Folder already exists")
+        fs.renameSync(tmp, p)
+      } finally {
+        fs.rmSync(tmp, { recursive: true, force: true })
+      }
+    } else if (directory) fs.mkdirSync(p)
+    else if (revision) {
+      check(read(path).revision === revision, "File modified elsewhere. Reopen it.")
+      atomic(p, text)
+    } else fs.writeFileSync(p, text, { flag: 'wx' })
+    return result
+  }
+  function rename({ path, name }) {
+    check(typeof name === 'string' && name && !/[\\/]/.test(name), "Invalid filename")
+    const { p } = locate(path, true)
+    const target = path.slice(0, path.lastIndexOf('/') + 1) + name
+    const directory = fs.lstatSync(p).isDirectory()
+    const dest = writeTarget(target, directory)
+    check(!exists(dest), "Destination already exists")
+    if (directory) inspect(p, 'rename')
+    else checkDeletion(path, false)
+    fs.renameSync(p, dest)
+    return target
+  }
+  function inspect(source, operation) {
+    check(!managedDirectory(source), "Cannot modify environment directory")
+    const info = fs.lstatSync(source)
+    const name = basename(source)
+    if (operation !== 'copy') checkDeletion(relative(root, source), info.isDirectory())
+    // Removing a parent never reads its credentials. Keep runtime storage and references protected.
+    const removableChild = operation === 'remove' &&
+      !/^(?:\.studio-plugin-storage|\.studio-trust)$|\.studio-(?:key|ref)(?:[.-]|$)/i.test(name)
+    check(!protectedName(name, info.isDirectory()),
+      (info.isDirectory() ? "Read-only protected: " : "Read-only protected file: ") + relative(root, source))
+    check(
+      (name === '.studio' || removableChild || (gitName(name) && info.isDirectory()) || !privateName.test(name)) &&
+        !referenceType(name),
+      "Folder contains protected files: " + relative(root, source),
+    )
+    // Recursive removal unlinks these entries without opening their targets.
+    // Copy and move must still reject links anywhere in the source tree.
+    if (operation === 'remove' && (info.isSymbolicLink() || info.isFile())) return
+    check(
+      !info.isSymbolicLink() && (info.isDirectory() || (info.isFile() && info.nlink === 1)),
+      "Unsupported link or special file: " + relative(root, source),
+    )
+    if (info.isDirectory()) {
+      for (const child of fs.readdirSync(source)) inspect(join(source, child), operation)
+    }
+  }
+  function remove({ path, directory }) {
+    const { p } = locate(path, true)
+    check(p !== root && fs.lstatSync(p).isDirectory() === directory, "Resource type changed. Refresh and try again.")
+    inspect(p, 'remove')
+    fs.rmSync(p, { recursive: directory })
+  }
+  function transfer({ path, target, move = false }) {
+    const { p: source } = locate(path, true)
+    const destination = writeTarget(target, fs.lstatSync(source).isDirectory())
+    check(!exists(destination) && !inside(source, destination), "Invalid or existing destination")
+    inspect(source, move ? 'move' : 'copy')
+    if (move) fs.renameSync(source, destination)
+    else {
+      const temporary = join(join(destination, '..'), '.studio-transfer-' + randomUUID())
+      try {
+        fs.cpSync(source, temporary, {
+          recursive: true,
+          errorOnExist: true,
+          force: false,
+        })
+        check(!exists(destination), "Destination already exists")
+        fs.renameSync(temporary, destination)
+      } finally {
+        fs.rmSync(temporary, { recursive: true, force: true })
+      }
+    }
+    return target
+  }
+  async function search(
+    q,
+    { scope = '', kind = '', suffix = '', details = false, mode = 'resource' } = {},
+    identify = (item) => item,
+  ) {
+    check(mode === 'resource' || mode === 'filesystem', "Invalid search mode")
+    check(typeof q === 'string' && q.trim(), "Enter a keyword")
+    const term = q.trim().toLowerCase().replaceAll('\\', '/')
+    const ext = suffix.trim().toLowerCase().replace(/^\./, '')
+    const rank = (f) =>
+      f.name.toLowerCase() === term || f.path.toLowerCase() === term
+        ? 0
+        : f.name.toLowerCase().startsWith(term)
+          ? 1
+          : 2
+    const out = [],
+      queue = [scope]
+    let partial = false,
+      n = 0,
+      total = 0
+    if (scope) {
+      const { managed } = locate(scope)
+      check(!managed && !scope.split('/').some(name => excluded(name, true, true)), "Cannot search environment directories")
+    }
+    for (; n < queue.length && n < 1000; n++) {
+      const dir = queue[n]
+      let items
+      try {
+        items = list(dir, (name, directory) => excluded(name, directory, true))
+      } catch {
+        partial = true
+        continue
+      }
+      for (const f of items) {
+        if (
+          f.blocked ||
+          managedDirectory(join(root, f.path))
+        )
+          continue
+        const item = f.dir ? identify(f) : f
+        const bundled = item.project && item.presentation === 'package'
+        if (f.dir && (mode === 'filesystem' || !bundled) && queue.length < 1001)
+          queue.push(f.path)
+        if (
+          (kind === 'file' && f.dir) ||
+          (kind === 'openable' && f.dir && !item.project) ||
+          (kind === 'directory' && (!f.dir || (mode === 'resource' && item.project))) ||
+          (kind === 'project' && !item.project)
+        )
+          continue
+        if (ext && f.ext !== '.' + ext) continue
+        if (!f.path.toLowerCase().includes(term)) continue
+        total++
+        if (out.length < 100 || rank(f) < rank(out.at(-1))) {
+          out.push(item)
+          out.sort((a, b) => rank(a) - rank(b))
+          if (out.length > 100) out.pop()
+        }
+      }
+      if (n % 10 === 0) await new Promise((r) => setImmediate(r))
+    }
+    return details ? { items: out, partial: partial || queue.length > n, total } : out
+  }
+  // Bound metadata work on large trees and yield between batches.
+  async function overview(foldersOnly = false, identify = (item) => item) {
+    const dirs = [''],
+      folders = []
+    let count = 0,
+      bytes = 0,
+      partial = false
+    for (let n = 0; n < dirs.length; n++) {
+      let items
+      try {
+        items = list(dirs[n], excluded)
+      } catch {
+        partial = true
+        continue
+      }
+      for (const item of items) {
+        if (
+          item.guarded ||
+          item.blocked ||
+          managedDirectory(join(root, item.path))
+        )
+          continue
+        if (item.dir) {
+          if (folders.length >= 999) {
+            partial = true
+            continue
+          }
+          const folder = identify(item)
+          folders.push(folder)
+          if (!foldersOnly || folder.presentation !== 'package') dirs.push(item.path)
+        } else if (!foldersOnly) {
+          try {
+            const st = fs.lstatSync(locate(item.path).p)
+            if (!st.isFile()) continue
+            bytes += st.size
+            count++
+          } catch {
+            partial = true
+          }
+          if (count >= 50000) return { count, bytes, folders, partial: true }
+          if (count % 250 === 0) await new Promise((done) => setImmediate(done))
+        }
+      }
+      if (n % 10 === 0) await new Promise((done) => setImmediate(done))
+    }
+    return { count, bytes, folders, partial }
+  }
+  // References are public metadata only. File APIs never resolve them as ordinary files.
+  function reference(path, write = false) {
+    const type = typeof path === 'string' && referenceType(path)
+    check(type && path.endsWith(type.suffix), "Invalid protected file")
+    const name = basename(path)
+    const { p, managed, protectedPath } = locate(dirname(path) === '.' ? '' : dirname(path))
+    check(
+      !managed &&
+        (!write || (!protectedPath && !protectedName(name, false))) &&
+        name !== type.suffix &&
+        !name.includes('\\') &&
+        !name.includes('\0') &&
+        !name.startsWith('.studio-transfer-') &&
+        path === (dirname(path) === '.' ? name : dirname(path) + '/' + name) &&
+        !privateName.test(name.slice(0, -type.suffix.length)),
+      "Invalid protected path",
+    )
+    return join(p, name)
+  }
+  function publicView(path) {
+    const type = referenceType(path)
+    if (!type) {
+      const { guard } = locate(path, false, true)
+      check(guard, "Not a protected file")
+      return guard
+    }
+    const p = reference(path)
+    check(fs.lstatSync(p).size <= type.limit, "Preview file too large")
+    return type.decode(json(p))
+  }
+  function publish(args) {
+    const { path, confirmed } = args
+    check(!readonly && confirmed === true, "Confirm publication scope")
+    const p = reference(path, true)
+    const type = referenceType(path)
+    const body = type.encode(args)
+    check(Buffer.byteLength(body) <= type.limit, "Preview file too large")
+    check(!exists(p), "Destination exists. Choose a new path.")
+    fs.writeFileSync(p, body, { flag: 'wx', mode: 0o600, flush: true })
+    return { path }
+  }
+  // Only trusted server callbacks receive these methods, never RPC callers.
+  function snapshot(path, limit, guarded = false, write = true) {
+    const { p, guard, managed } = locate(path, write, guarded)
+    check(!managed && (!guarded || guard), "File unavailable")
+    const fd = fs.openSync(
+      p,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK,
+    )
+    try {
+      const stat = fs.fstatSync(fd)
+      check(stat.isFile() && stat.nlink === 1 && stat.size <= limit, "Unsupported file type or size")
+      const bytes = Buffer.alloc(stat.size)
+      check(
+        fs.readSync(fd, bytes, 0, bytes.length, 0) === bytes.length &&
+          streamRevision(fs.fstatSync(fd)) === streamRevision(stat),
+        "File changed. Try again.",
+      )
+      const revision = hash(bytes)
+      return {
+        bytes,
+        revision,
+        guard,
+        replace(data, verify) {
+          check(write && !readonly, "Read-only workspace")
+          const tmp = join(dirname(p), '.studio-transfer-' + randomUUID())
+          const stagedFile = fs.openSync(tmp, 'wx', 0o600)
+          try {
+            fs.writeFileSync(stagedFile, data)
+            fs.fsyncSync(stagedFile)
+            const staged = fs.readFileSync(tmp)
+            check(staged.equals(data), "Write verification failed. Original kept.")
+            verify?.(staged)
+            const latest = locate(path, true, guarded)
+            check(
+              latest.p === p &&
+                streamRevision(fs.lstatSync(p)) === streamRevision(stat) &&
+                hash(fs.readFileSync(p)) === revision,
+              "File changed. Try again.",
+            )
+            fs.renameSync(tmp, p)
+          } finally {
+            fs.closeSync(stagedFile)
+            fs.rmSync(tmp, { force: true })
+          }
+        },
+      }
+    } finally {
+      fs.closeSync(fd)
+    }
+  }
+  function createExclusive(path, bytes) {
+    const p = writeTarget(path)
+    check(!exists(p), "Destination already exists")
+    if (bytes === undefined) return
+    fs.writeFileSync(p, bytes, { flag: 'wx', mode: 0o600, flush: true })
+    check(hash(fs.readFileSync(p)) === hash(bytes), "Write verification failed")
+  }
+  function removeReference(path, id) {
+    check(!readonly && publicView(path).id === id, "Reference changed and was kept")
+    checkDeletion(path, false)
+    fs.unlinkSync(reference(path, true))
+  }
+  return {
+    stamp(path) {
+      return streamRevision(fs.lstatSync(locate(path).p))
+    },
+    snapshot,
+    createExclusive,
+    writeTarget,
+    removeReference,
+    filter,
+    applies,
+    exportChunks,
+    list,
+    read,
+    readPreview,
+    save,
+    rename,
+    search,
+    locate,
+    transfer,
+    remove,
+    overview,
+    indexExcluded: excluded,
+    indexRulesKey,
+    reference,
+    publicView,
+    publish,
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "name": "studio-plugin-project-pulse",
+  "version": "1.0.0",
+  "studio": {
+    "type": "plugin",
+    "manifest": "plugin.json"
+  },
+  "files": [
+    "plugin.json",
+    "view.js"
+  ],
+  "scripts": {
+    "build": "studio plugin build",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "react": "^19",
+    "react-dom": "^19",
+    "@types/react": "^19",
+    "@types/react-dom": "^19"
+  }
+}

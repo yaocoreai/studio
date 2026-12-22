@@ -1,0 +1,75 @@
+:where(label:has(> [data-slot='checkbox'])),
+.ui-choice,
+.ui-options {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--studio-font);
+  gap: 8px;
+}
+.ui-choice {
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.25;
+}
+.ui-choice:has(:disabled) {
+  cursor: default;
+  color: var(--muted);
+}
+.ui-options {
+  gap: 18px;
+  flex-wrap: wrap;
+}
+.ui-field {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+  font-size: var(--studio-font);
+  font-weight: 500;
+}
+.ui-field small {
+  font-weight: 400;
+  color: var(--muted);
+}
+.ui-field [role='alert'],
+.ui-range [role='alert'] {
+  color: hsl(var(--destructive));
+}
+.ui-range {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  flex-wrap: wrap;
+}
+.ui-range > :not(span, small) {
+  flex: 1;
+  min-width: 0;
+}
+.ui-range small {
+  width: 100%;
+}
+
+/* The floating wrapper must also let pointer events reach the controls below it. */
+[data-radix-popper-content-wrapper]:has(> [data-action-tooltip]) {
+  pointer-events: none;
+}
+
+.modal:has(> [data-dialog-form]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+[data-dialog-form] .ui-field {
+  min-width: 0;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+[data-dialog-form] fieldset {
+  padding: 0;
+  border: 0;
+  margin: 0;
+  min-width: 0;
+}
+[data-dialog-form] [data-slot='select-trigger'] {
+  width: 100%;
+}

@@ -1,0 +1,9 @@
+{
+  "id": "hello",
+  "title": "あいさつ",
+  "version": "1.0.0",
+  "type": "plugin",
+  "apiVersion": 1,
+  "host": "host.js",
+  "commands": [{ "id": "hello", "slot": "file.menu", "title": "あいさつを表示", "ext": ".txt" }]
+}

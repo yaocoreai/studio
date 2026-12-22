@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "9fb2ee92-209f-4a58-98f3-75c3c5d73990",
+  "title": "Privacy acceptance report",
+  "description": "Test environment, coverage, evidence and limitations",
+  "type": "document",
+  "entry": "./index.mdx",
+  "status": "todo",
+  "cover": "",
+  "views": [
+    "canvas",
+    "board"
+  ]
+}

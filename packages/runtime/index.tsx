@@ -1,0 +1,1113 @@
+import { interfaceLanguage } from '../contracts/configuration.mjs'
+import {
+  allowedInInput,
+  passwordTarget,
+  resolveBindings,
+  accelerators,
+  shortcutOptions,
+  shortcutStroke,
+} from '../contracts/keybindings.mjs'
+import { matches } from '../contracts/matches.mjs'
+import { actionTarget } from './action-target'
+import { currentText, setCurrentLanguage } from '@studio/sdk'
+import { prepare, register, send, embedded, shell, useOverlay, type Model } from './frames'
+import { Guest } from './guest'
+import React, { useEffect, useState, useMemo, useCallback } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  ContextAPI,
+  Slot,
+  type Snapshot,
+  type NoticeTone,
+  type ShellEvent,
+  type Contribution,
+  type Meta,
+  useStudio,
+} from '@studio/sdk'
+import chinese from '../../languages/zh-CN/messages.json'
+import japanese from '../../languages/ja/plugin.json'
+import korean from '../../languages/ko/plugin.json'
+import german from '../../languages/de/plugin.json'
+import { Registry } from '../core'
+
+const token = document.querySelector<HTMLMetaElement>('meta[name=studio]')!.content
+async function api(op: string, args?: unknown, signal?: AbortSignal) {
+  if (embedded && op === 'manageSpaces') {
+    const listing = (args as { action?: string })?.action === 'list'
+    const requestId = crypto.randomUUID()
+    return new Promise((resolve, reject) => {
+      let acknowledged = false
+      const timer = setTimeout(() => {
+        cleanup()
+        reject(Error(acknowledged ? 'Workspace service timed out' : 'Studio window did not respond'))
+      }, listing ? 5000 : 120000)
+      function cleanup() {
+        clearTimeout(timer)
+        window.removeEventListener('message', receive)
+        window.removeEventListener('pagehide', cleanup)
+      }
+      function receive(event: MessageEvent) {
+        if (event.source !== window.top || event.origin !== shell) return
+        const reply = event.data
+        if (reply?.type !== 'spaceReply' || reply.requestId !== requestId) return
+        if (reply.pending) {
+          acknowledged = true
+          return
+        }
+        cleanup()
+        if (reply.error) reject(Error(reply.error))
+        else resolve(reply.value)
+      }
+      window.addEventListener('message', receive)
+      window.addEventListener('pagehide', cleanup)
+      try {
+        send('manageSpaces', { requestId, request: args })
+      } catch (error) {
+        cleanup()
+        reject(error)
+      }
+    })
+  }
+  const r = await fetch('/api', {
+    method: 'POST',
+    signal,
+    headers: { 'Content-Type': 'application/json', 'X-Studio': token },
+    body: JSON.stringify({ op, args }),
+  })
+  const obj = await r.json()
+  if (!r.ok) throw Error(obj.error)
+  return obj.value
+}
+function guest(meta: Meta, reg: Registry) {
+  for (const row of meta.viewBundle ? [] : meta.contributions || []) {
+    if (row.slot === 'settings.content' && row.id !== meta.id) continue
+    const View = ({ item, details }: any) => (
+      <Guest
+        key={item?.path}
+        meta={meta}
+        item={item}
+        slot={row.slot}
+        details={details}
+        width={row.surface === 'button' ? row.width || 34 : undefined}
+      />
+    )
+    reg.add({ ...row, owner: meta.id, view: row.render ? View : undefined })
+  }
+  for (const c of meta.commands || []) {
+    const id = meta.id + '.' + c.id
+    reg.command(id, async (payload: any) =>
+      api('execute', {
+        id: meta.id,
+        command: c.id,
+        path: payload?.dir ? undefined : payload?.path,
+        payload,
+        version: meta.version,
+      }),
+    )
+  }
+}
+export function start(own = '', local: Contribution[] = []) {
+  const index = Number(location.hash.slice(1))
+  let surface = local[index]?.surface
+  const tab = crypto.randomUUID()
+  const mode = new URLSearchParams(location.search).get('studioApp')
+  const appMode = mode === 'window' ? 'window' : 'browser'
+  let session = ''
+  let desktop = false
+  async function connectApp() {
+    if (mode !== '1' && mode !== 'window') return
+    const key = 'studio.app.' + appMode
+    const ticket = /^#launch=([a-f0-9-]{36})$/.exec(location.hash)?.[1]
+    if (ticket) {
+      history.replaceState(null, '', location.pathname + location.search)
+      session = await api('appClaim', { ticket, mode: appMode })
+      try {
+        sessionStorage.setItem(key, session)
+      } catch {}
+    } else if (
+      performance
+        .getEntriesByType('navigation')
+        .some((e) => (e as PerformanceNavigationTiming).type === 'reload')
+    ) {
+      session = sessionStorage.getItem(key) || ''
+    }
+    desktop = !!session
+  }
+  let prompted = false
+  let switching = false
+  let pending = 0
+  const connections = new Map<
+    Window,
+    {
+      origin: string
+      commands: Set<string>
+      resourcePath?: string
+      activity?: boolean
+    }
+  >()
+  const listeners = new Set<() => void>()
+  const onUserActivity = (listener: () => void) => {
+    listeners.add(listener)
+    if (embedded && listeners.size === 1) send('watchActivity', { enabled: true })
+    return () => {
+      listeners.delete(listener)
+      if (embedded && !listeners.size) send('watchActivity', { enabled: false })
+    }
+  }
+  let initialProps: any
+  function Runtime({ initial }: { initial: Model }) {
+    const [data, update] = useState(initial),
+      [event, dispatch] = useState<ShellEvent>(),
+      [props, change] = useState(initialProps),
+      [hash, route] = useState(embedded ? (initial as any).page : location.hash.slice(1))
+    const sequence = React.useRef(0)
+    const notice = useCallback((message: string, tone?: NoticeTone, automatic?: boolean) => {
+      dispatch({
+        kind: 'notice',
+        id: ++sequence.current,
+        message,
+        tone,
+        automatic,
+      })
+    }, [])
+    const page = hash || initial.config.startPage || initial.state.route
+    const registry = useMemo(() => {
+      const reg = new Registry()
+      reg.add({
+        slot: 'ui.languages',
+        id: 'zh-CN',
+        title: chinese['Simplified Chinese'],
+        messages: chinese,
+      })
+      for (const catalog of [japanese, korean, german])
+        for (const row of catalog.contributes.slots) reg.add(row)
+      for (const p of data.catalog ?? [])
+        if (p.active) for (const slot of p.exposedSlots) reg.define(slot)
+      register(reg, data, own, local)
+      for (const p of data.plugins.filter((x) => x.active && !x.official)) guest(p, reg)
+      return reg
+    }, [data.revision])
+    const reload = useCallback(async () => {
+      if (embedded) {
+        send('reload')
+        return
+      }
+      const fresh = await prepare(await api('bootstrap'), api)
+      update((old) => ({ ...fresh, state: { ...fresh.state, ...old.state } }))
+    }, [])
+    const packs = registry.get('ui.languages').filter((row) => row.id === data.config.language)
+    const language = interfaceLanguage(data.config.language, packs)
+    setCurrentLanguage(language, Object.assign({}, ...packs.map((row) => row.messages || {})))
+    const editorKeys = JSON.stringify(
+      Object.keys(data.state).filter((k) => k.startsWith('dirty:') && data.state[k]),
+    )
+    const dirty = editorKeys !== '[]'
+    const unsaved = React.useRef(dirty)
+    unsaved.current = dirty
+    useEffect(() => {
+      if (!data.styles) return
+      const link = document.querySelector<HTMLLinkElement>(
+        'link[rel="stylesheet"][href^="/style.css"]',
+      )
+      if (link) link.href = '/style.css?v=' + data.styles
+    }, [data.styles])
+    const configTimer = React.useRef<number | undefined>(undefined)
+    const configFailed = React.useRef(false)
+    useEffect(() => () => clearTimeout(configTimer.current), [event?.id])
+    const confirmedWrites = React.useRef(Promise.resolve())
+    const persist = useCallback((kind: 'state' | 'config', key: string, value: any) => {
+      if (embedded) {
+        send('persist', { kind, key, value })
+        return
+      }
+      // Keep the current permissions visible until the server confirms the new rules.
+      const confirmed = kind === 'config' && (key === 'slotAssociations' || key === 'fileRules')
+      if (!confirmed)
+        update((prev) => ({
+          ...prev,
+          [kind]: { ...prev[kind], [key]: value },
+        }))
+      if (!key.startsWith('dirty:')) {
+        if (kind === 'config') {
+          clearTimeout(configTimer.current)
+          if (!pending) configFailed.current = false
+          pending++
+        }
+        const write = () => api(kind, { key, value })
+        const request = confirmed ? confirmedWrites.current.then(write) : write()
+        if (confirmed)
+          confirmedWrites.current = request.then(
+            () => {},
+            () => {},
+          )
+        request
+          .then((result) => {
+            if (confirmed)
+              update((prev) => ({
+                ...prev,
+                config: { ...prev.config, [key]: result },
+              }))
+            if (kind === 'config' && key === 'language' && result?.temporary) {
+              configFailed.current = true
+              notice(
+                currentText(
+                  'Language preference could not be saved. This change lasts until the server stops.',
+                ),
+                'warning',
+              )
+            }
+          })
+          .catch((e) => {
+            if (kind === 'config') configFailed.current = true
+            dispatch({
+              kind: 'saveFailed',
+              id: ++sequence.current,
+              message: e.message,
+            })
+          })
+          .finally(() => {
+            if (kind !== 'config') return
+            pending--
+            if (!pending && !configFailed.current && !initial.readonly) {
+              configTimer.current = window.setTimeout(
+                () => dispatch({ kind: 'configSaved', id: ++sequence.current }),
+                650,
+              )
+            }
+          })
+      }
+    }, [])
+    const run = useCallback(
+      (id: string, payload?: any) => {
+        if (registry.commands.has(id))
+          return Promise.resolve(registry.run(id, payload))
+            .then((r) => {
+              if (r?.message) embedded ? send('notice', { message: r.message }) : notice(r.message)
+              return r
+            })
+            .catch((e) =>
+              embedded
+                ? send('notice', { message: e.message, tone: 'error' })
+                : notice(e.message, 'error'),
+            )
+        if (embedded) {
+          send('run', { id, payload })
+          return
+        }
+        for (const [win, c] of connections)
+          if (!win.closed && c.commands.has(id)) {
+            win.postMessage({ type: 'invoke', id, payload }, c.origin)
+            return
+          }
+      },
+      [registry],
+    )
+    const current = React.useRef({ data, page, run, registry })
+    current.current = { data, page, run, registry }
+    const delivery = React.useRef<{
+      id: string
+      owner: string
+      command: string
+      items: unknown[]
+      page: string
+      sent?: Window
+      expires: number
+    } | null>(null)
+    function deliver() {
+      const job = delivery.current
+      if (!job || job.sent || Date.now() > job.expires || current.current.page !== job.page) return
+      const owner = current.current.data.plugins.find(
+        (p) => p.active && p.official && p.id === job.owner,
+      )
+      for (const [win, c] of connections) {
+        if (!win.closed && owner?.origin === c.origin && c.commands.has(job.command)) {
+          job.sent = win
+          win.postMessage(
+            {
+              type: 'deliver',
+              id: job.id,
+              command: job.command,
+              items: job.items,
+            },
+            c.origin,
+          )
+          return
+        }
+      }
+    }
+    const available = () =>
+      current.current.data.plugins.flatMap((p) =>
+        p.active
+          ? (p.contributes?.keybindings || [])
+              .filter(
+                (b) =>
+                  b.scope === 'global' &&
+                  [...connections].some(
+                    ([w, c]) =>
+                      !w.closed && p.origin === c.origin && c.commands.has('@key/' + b.id),
+                  ),
+              )
+              .map((b) => b.id)
+          : [],
+      )
+    function hints(ids: string[]) {
+      if (embedded) return send('shortcutHints', { ids })
+      for (const [w, c] of connections) {
+        if (
+          c.commands.has('@shortcutHints') &&
+          current.current.data.plugins.some((p) => p.official && p.active && p.origin === c.origin)
+        )
+          w.postMessage({ type: 'shortcutHints', ids }, c.origin)
+      }
+    }
+    function publishBindings() {
+      const ids = available()
+      update((prev) =>
+        JSON.stringify(prev.availableBindings) === JSON.stringify(ids)
+          ? prev
+          : { ...prev, availableBindings: ids },
+      )
+    }
+    const paletteSource = React.useRef<
+      { owner: Window; target: Window; ids: string[] } | undefined
+    >(undefined)
+    function invokeBinding(id: string, source?: Meta, from?: Window) {
+      const saved = paletteSource.current
+      if (saved && saved.owner === from && saved.ids.includes(id)) {
+        paletteSource.current = undefined
+        const c = connections.get(saved.target)
+        const provider = current.current.data.plugins.find(
+          (p) => p.active && p.origin === c?.origin,
+        )
+        if (
+          c &&
+          !saved.target.closed &&
+          c.commands.has('@key/' + id) &&
+          provider?.contributes?.keybindings?.some((b) => b.id === id && b.scope === 'view')
+        )
+          saved.target.postMessage({ type: 'binding', id }, c.origin)
+        return
+      }
+      if (embedded) {
+        send('binding', { id })
+        return
+      }
+      const model = current.current.data
+      const target = model.plugins.find(
+        (p) =>
+          p.active && p.contributes?.keybindings?.some((b) => b.id === id && b.scope === 'global'),
+      )
+      if (!target) return
+      const binding = target.contributes?.keybindings?.find((b) => b.id === id)
+      // Untrusted frames can only launch their own handlers or explicitly public, argument-free launchers.
+      if (
+        source &&
+        !source.official &&
+        source.id !== target.id &&
+        !(target.official && binding?.publicLauncher)
+      )
+        return
+      for (const [w, c] of connections) {
+        if (!w.closed && c.origin === target.origin && c.commands.has('@key/' + id)) {
+          const viewCommands =
+            from && source && target.official && binding?.palette
+              ? (source.contributes?.keybindings || [])
+                  .filter(
+                    (b) =>
+                      b.scope === 'view' &&
+                      !('when' in b) &&
+                      connections.get(from)?.commands.has('@key/' + b.id),
+                  )
+                  .map((b) => b.id)
+              : []
+          paletteSource.current =
+            from && viewCommands.length ? { owner: w, target: from, ids: viewCommands } : undefined
+          w.postMessage({ type: 'binding', id, viewCommands }, c.origin)
+          return
+        }
+      }
+    }
+    const sync = (win: Window, origin: string) => {
+      const model = current.current.data
+      const target = model.plugins.find((p) => p.origin === origin)
+      const scoped = target?.official
+        ? model
+        : {
+            ...model,
+            root: '',
+            home: '',
+            state: Object.fromEntries(
+              Object.entries(model.state).filter(
+                ([key]) => key === 'keybindings' || key.startsWith(target?.id + '.'),
+              ),
+            ),
+            config: Object.fromEntries(
+              Object.entries(model.config).filter(
+                ([key]) =>
+                  [
+                    'keybindings',
+                    'language',
+                    'theme',
+                    'fontSize',
+                    'compact',
+                    'reduceMotion',
+                    'slotAssociations',
+                  ].includes(key) || key.startsWith(target?.id + '.'),
+              ),
+            ),
+          }
+      win.postMessage(
+        {
+          type: 'state',
+          data: { ...scoped, page: current.current.page },
+        },
+        origin,
+      )
+    }
+    useEffect(() => {
+      if (embedded) return
+      for (const [win, c] of connections) {
+        if (win.closed || !data.plugins.some((p) => p.active && p.origin === c.origin))
+          connections.delete(win)
+        else sync(win, c.origin)
+      }
+      publishBindings()
+      deliver()
+    }, [data, page])
+    useEffect(() => {
+      const handler = (e: MessageEvent) => {
+        const m = e.data
+        if (!m || !e.source) return
+        if (embedded) {
+          if (
+            e.source === parent &&
+            m.type === 'props' &&
+            (e.origin === shell || current.current.data.plugins.some((p) => p.origin === e.origin))
+          )
+            change(m.props)
+          if (e.source !== window.top || e.origin !== shell) return
+          if (m.type === 'state') {
+            if (!m.data.plugins.some((p: Meta) => p.id === own && p.active)) {
+              change(null)
+              return
+            }
+            update(m.data)
+            route(m.data.page)
+          }
+          if (m.type === 'activity') listeners.forEach((listener) => listener())
+          if (m.type === 'deliver') {
+            Promise.resolve(current.current.run(m.command, m.items)).then((results) =>
+              send('delivered', { id: m.id, results }),
+            )
+          }
+          if (m.type === 'public-action' && e.ports[0]) {
+            const port = e.ports[0]
+            const cancel = new AbortController()
+            port.onmessage = () => cancel.abort()
+            Promise.resolve()
+              .then(() =>
+                current.current.registry.run(m.id, {
+                  ...m.payload,
+                  signal: cancel.signal,
+                }),
+              )
+              .then(
+                (v) =>
+                  port.postMessage(
+                    m.output.type === 'object'
+                      ? matches(m.output, v)
+                        ? { value: v }
+                        : { error: 'INVALID_OUTPUT' }
+                      : m.output.type === 'string'
+                        ? typeof v === 'string'
+                          ? { value: v }
+                          : { error: 'USER_CANCELLED' }
+                        : { value: v !== false },
+                  ),
+                (error) =>
+                  port.postMessage({
+                    error:
+                      error instanceof Error &&
+                      [
+                        'USER_CANCELLED',
+                        'VIEW_BUSY',
+                        'VIEW_UNAVAILABLE',
+                        'PERMISSION_DENIED',
+                      ].includes(error.message)
+                        ? error.message
+                        : 'ACTION_FAILED',
+                  }),
+              )
+              .finally(() => port.close())
+          }
+          if (m.type === 'shortcutHints' && registry.commands.has('@shortcutHints'))
+            current.current.run('@shortcutHints', m.ids)
+          if (m.type === 'binding' && current.current.registry.commands.has('@key/' + m.id))
+            current.current.run('@key/' + m.id, {
+              viewCommands: m.viewCommands,
+            })
+          if (m.type === 'invoke' && !String(m.id).startsWith('@'))
+            current.current.run(m.id, m.payload)
+          return
+        }
+        const win = e.source as Window
+        const p = current.current.data.plugins.find(
+          (x) => x.active && (x.official || x.viewBundle) && x.origin === e.origin,
+        )
+        if (!p) return
+        if (m.type === 'connect') {
+          connections.set(win, { origin: e.origin, commands: new Set() })
+          sync(win, e.origin)
+          return
+        }
+        const conn = connections.get(win)
+        if (!conn || conn.origin !== e.origin) return
+        switch (m.type) {
+          case 'manageSpaces': {
+            const { requestId } = m
+            if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
+            const reply = (result: object) => {
+              if (connections.get(win) === conn && !win.closed)
+                win.postMessage({ type: 'spaceReply', requestId, ...result }, conn.origin)
+            }
+            if (!p.official || !p.services?.includes('manageSpaces')) {
+              reply({ error: 'Access denied' })
+              break
+            }
+            reply({pending:true})
+            const request = m.request
+            const changing = ['switch', 'choose'].includes(request?.action)
+            const handle = async () => {
+              if (!desktop) return { url: location.origin }
+              if (changing && (unsaved.current || pending || switching))
+                throw Error('Save changes before switching workspaces.')
+              if (changing) switching = true
+              try {
+                const result = await api('appSpaces', {
+                  session,
+                  tab,
+                  mode: appMode,
+                  origin: e.origin,
+                  request,
+                })
+                if (!connections.has(win)) throw Error('Studio app unavailable')
+                if (!result.destination) return { ...result, url: location.origin }
+                if (!changing || unsaved.current || pending)
+                  throw Error('Save changes before switching workspaces.')
+                const { destination, ticket } = result
+                if (
+                  !Number.isInteger(destination) ||
+                  destination < 1 ||
+                  destination > 65535 ||
+                  !/^[a-f0-9-]{36}$/.test(ticket)
+                )
+                  throw Error('Studio app unavailable')
+                location.replace(
+                  'http://127.0.0.1:' + destination + '/?studioApp=' + mode + '#launch=' + ticket,
+                )
+                return { switching: true }
+              } finally {
+                if (changing) switching = false
+              }
+            }
+            void handle().then(
+              (value) => reply({ value }),
+              (err) => reply({ error: err.message }),
+            )
+            break
+          }
+          case 'watchActivity':
+            conn.activity = p.official && m.enabled === true
+            break
+          case 'activity':
+            if (p.official) {
+              for (const [target, receiver] of connections) {
+                if (target.closed) connections.delete(target)
+                else if (
+                  receiver.activity &&
+                  current.current.data.plugins.some(
+                    (plugin) =>
+                      plugin.active && plugin.official && plugin.origin === receiver.origin,
+                  )
+                )
+                  target.postMessage({ type: 'activity' }, receiver.origin)
+              }
+            }
+            break
+          case 'delivered':
+            if (p.official && delivery.current?.sent === win && delivery.current.id === m.id)
+              void api('controlAck', {
+                tab,
+                id: m.id,
+                results: m.results,
+              }).catch(() => {})
+            break
+          case 'shortcutHints':
+            if (
+              Array.isArray(m.ids) &&
+              m.ids.length <= 512 &&
+              m.ids.every((id: unknown) => typeof id === 'string' && id.length <= 160)
+            )
+              hints(
+                m.ids.filter((slot: string) => {
+                  const id = slot.replace(/^\$/, '')
+                  return current.current.data.plugins.some(
+                    (owner) =>
+                      owner.active &&
+                      owner.contributes?.keybindings?.some(
+                        (binding) =>
+                          binding.id === id &&
+                          (binding.scope === 'view'
+                            ? owner.id === p.id && conn.commands.has('@key/' + id)
+                            : p.official ||
+                              owner.id === p.id ||
+                              (owner.official && binding.publicLauncher)),
+                      ),
+                  )
+                }),
+              )
+            break
+          case 'binding':
+            if (typeof m.id === 'string') invokeBinding(m.id, p, win)
+            break
+          case 'commands':
+            if (!Array.isArray(m.ids)) break
+            conn.commands = new Set(m.ids)
+            publishBindings()
+            conn.resourcePath = m.resourcePath
+            deliver()
+            break
+          case 'disconnect':
+            connections.delete(win)
+            publishBindings()
+            break
+          case 'persist':
+            if (typeof m.key !== 'string') break
+            if (
+              !p.official &&
+              !m.key.startsWith(p.id + '.') &&
+              !(m.kind === 'state' && m.key.startsWith('dirty:') && typeof m.value === 'boolean')
+            )
+              break
+            if (m.kind === 'config' || m.kind === 'state') persist(m.kind, m.key, m.value)
+            break
+          case 'navigate':
+            location.hash = m.id
+            break
+          case 'notice':
+            notice(m.message, m.tone, m.automatic)
+            break
+          case 'reload':
+            void reload()
+            break
+          case 'extension-action': {
+            const port = e.ports[0]
+            if (!port) break
+            void api('authorizeAction', {
+              origin: e.origin,
+              id: m.id,
+              payload: m.payload,
+              version: m.version,
+            })
+              .then(({ origin, command, caller, input, output }) => {
+                const id = '@action/' + command
+                if (!connections.has(win)) throw Error('VIEW_UNAVAILABLE')
+                const target = actionTarget(connections, origin, id, input.path)
+                target.postMessage(
+                  {
+                    type: 'public-action',
+                    id,
+                    output,
+                    payload: { input, caller },
+                  },
+                  origin,
+                  [port],
+                )
+              })
+              .catch((err) => {
+                port.postMessage({ error: err.message })
+                port.close()
+              })
+            break
+          }
+          case 'run':
+            if (!p.official || String(m.id).startsWith('@')) break
+            current.current.run(m.id, m.payload)
+            break
+        }
+      }
+      window.addEventListener('message', handler)
+      return () => window.removeEventListener('message', handler)
+    }, [])
+    useEffect(() => {
+      if (!embedded) return
+      const emit = () =>
+        send('commands', {
+          ids: [...registry.commands.keys()],
+          resourcePath: local[index]?.slot === 'resource.views' ? props?.item?.path : undefined,
+        })
+      registry.changed = emit
+      emit()
+      const disconnect = () => send('disconnect')
+      window.addEventListener('pagehide', disconnect)
+      return () => window.removeEventListener('pagehide', disconnect)
+    }, [registry, props?.item?.path])
+    useEffect(() => {
+      if (!embedded || !initial.plugins.some((p) => p.id === own && p.official)) return
+      let pending: number | undefined
+      const signal = (event: Event) => {
+        if (!event.isTrusted || document.hidden || pending !== undefined) return
+        pending = window.setTimeout(() => {
+          pending = undefined
+          send('activity')
+        }, 150)
+      }
+      const events = ['pointermove', 'pointerdown', 'keydown', 'wheel']
+      for (const name of events)
+        window.addEventListener(name, signal, { capture: true, passive: true })
+      return () => {
+        clearTimeout(pending)
+        for (const name of events) window.removeEventListener(name, signal, true)
+      }
+    }, [])
+    useEffect(() => {
+      let timer: number | undefined
+      let target: EventTarget | null = null
+      let pendingChoices = new Map<string, string>()
+      function cancel() {
+        if (timer === undefined) return
+        clearTimeout(timer)
+        timer = undefined
+        target = null
+        pendingChoices = new Map()
+        hints([])
+      }
+      const keys = (e: KeyboardEvent) => {
+        if (
+          !e.isTrusted ||
+          e.defaultPrevented ||
+          e.repeat ||
+          surface === 'settings' ||
+          document.hidden ||
+          document.querySelector(
+            '[role="dialog"]:not([data-state="closed"]),[role="alertdialog"]:not([data-state="closed"])',
+          )
+        )
+          return
+        if (['Meta', 'Shift', 'Control', 'Alt'].includes(e.key)) return
+        const previous = pendingChoices
+        const waiting = timer !== undefined && target === e.target
+        cancel()
+        if (waiting && e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+        const { key, continuation: pending } = shortcutStroke(e, waiting)
+        if (!key || passwordTarget(e)) return
+        const model = current.current.data
+        const options = shortcutOptions(model.config.keybindings, model.state.keybindings)
+        const input = e
+          .composedPath()
+          .some(
+            (node) =>
+              node instanceof HTMLElement &&
+              (node.matches('input,textarea,[role=textbox],[role=searchbox]') ||
+                node.isContentEditable),
+          )
+        if (input && !pending && !allowedInInput(key)) return
+        const prefix = !pending && key === options.leader
+        const source = model.plugins.find((p) => p.id === own)
+        const rows = accelerators(
+          resolveBindings(model.plugins, model.config.keybindings, model.state.keybindings),
+        )
+          .filter((b) => {
+            if (
+              b.keys !== (pending ? 'Leader ' + key : key) &&
+              !(prefix && b.keys.startsWith('Leader '))
+            )
+              return false
+            if (b.scope === 'view')
+              return (
+                b.owner === own &&
+                (!b.when ||
+                  (e.target instanceof Element &&
+                    e.target.closest('[role=treeitem] .tree-name'))) &&
+                registry.commands.has('@key/' + b.id)
+              )
+            return (
+              model.availableBindings?.includes(b.id) &&
+              (!embedded ||
+                source?.official ||
+                b.owner === own ||
+                model.plugins.some(
+                  (p) =>
+                    p.active &&
+                    p.official &&
+                    p.id === b.owner &&
+                    p.contributes?.keybindings?.some((r) => r.id === b.id && r.publicLauncher),
+                ))
+            )
+          })
+          .sort((a, b) => Number(b.scope === 'view') - Number(a.scope === 'view'))
+        if (prefix) {
+          const choices = new Map<string, string>()
+          for (const b of rows)
+            if (b.keys.startsWith('Leader ') && !choices.has(b.keys))
+              choices.set(b.keys, (b.column === 'secondary' ? '$' : '') + b.id)
+          if (choices.size) {
+            e.preventDefault()
+            e.stopPropagation()
+            pendingChoices = choices
+            target = e.target
+            timer = window.setTimeout(cancel, options.delay)
+            hints([...choices.values()])
+            return
+          }
+        }
+        const binding = rows[0]
+        if (!binding || (!pending && key === 'Delete' && !binding.when)) return
+        // A remount or configuration change must not redirect a pending sequence.
+        if (
+          pending &&
+          previous.get(binding.keys) !== (binding.column === 'secondary' ? '$' : '') + binding.id
+        )
+          return
+        e.preventDefault()
+        e.stopPropagation()
+        if (binding.scope === 'view') current.current.run('@key/' + binding.id)
+        else invokeBinding(binding.id)
+      }
+      window.addEventListener('keydown', keys, true)
+      const events = ['blur', 'pointerdown', 'compositionstart', 'focusin', 'visibilitychange']
+      events.forEach((name) => window.addEventListener(name, cancel, true))
+      return () => {
+        cancel()
+        window.removeEventListener('keydown', keys, true)
+        events.forEach((name) => window.removeEventListener(name, cancel, true))
+      }
+    }, [registry])
+    useEffect(() => {
+      if (!embedded || surface !== 'settings') return
+      const root = document.getElementById('root')!
+      const origin = new URL(document.referrer).origin
+      const observer = new ResizeObserver(() => {
+        parent.postMessage(
+          {
+            type: 'settings-height',
+            height: root.getBoundingClientRect().height,
+          },
+          origin,
+        )
+      })
+      observer.observe(root)
+      return () => observer.disconnect()
+    }, [])
+    useOverlay(embedded && surface === 'overlay')
+    useEffect(() => {
+      if (!dirty || embedded) return
+      const ask = (e: BeforeUnloadEvent) => {
+        e.preventDefault()
+        e.returnValue = ''
+      }
+      window.addEventListener('beforeunload', ask)
+      return () => window.removeEventListener('beforeunload', ask)
+    }, [dirty])
+    useEffect(() => {
+      if (embedded) return
+      const onHash = () => {
+        route(location.hash.slice(1))
+        persist('state', 'route', location.hash.slice(1))
+      }
+      window.addEventListener('hashchange', onHash)
+      let live = true
+      const poll = async () => {
+        if (switching) return
+        try {
+          const current = JSON.stringify(data.config)
+          const v = await api('poll', {
+            current,
+            tab,
+            dirty,
+            editors: JSON.parse(editorKeys),
+            app: desktop,
+            session,
+            windowMode: mode === 'window',
+            visible: !document.hidden,
+            focused: document.hasFocus(),
+          })
+          if (!live) return
+          if (v.missingDefault === false) prompted = false
+          if (
+            desktop &&
+            v.missingDefault &&
+            !prompted &&
+            !switching &&
+            !unsaved.current &&
+            !pending
+          ) {
+            prompted = switching = true
+            try {
+              const { destination, ticket } = await api('appRepair', {
+                session,
+                mode: appMode,
+                tab,
+              })
+              if (live && destination && !unsaved.current && !pending)
+                location.replace(
+                  'http://127.0.0.1:' + destination + '/?studioApp=' + mode + '#launch=' + ticket,
+                )
+            } catch {
+              prompted = false
+            } finally {
+              switching = false
+            }
+          }
+          if (
+            v.control &&
+            v.control.expires > Date.now() &&
+            v.control.id !== delivery.current?.id
+          ) {
+            delivery.current = v.control
+            location.hash = v.control.page
+            deliver()
+          }
+          if (v.config && !pending)
+            update((old) =>
+              JSON.stringify(old.config) === current ? { ...old, config: v.config } : old,
+            )
+          if (!dirty) {
+            if (v.build !== data.build) location.reload()
+            else if (v.revision !== data.revision || v.skillStamp !== data.skillStamp)
+              await reload()
+          }
+        } catch {
+          if (!data.devSession || dirty || !live) return
+          try {
+            const response = await fetch('/instance', {
+              cache: 'no-store',
+              redirect: 'error',
+            })
+            const next = await response.json()
+            if (live && next.devSession && next.devSession !== data.devSession) location.reload()
+          } catch {}
+        }
+      }
+      const controller = new AbortController()
+      async function listen() {
+        while (live && !switching) {
+          try {
+            const res = await fetch('/api', {
+              method: 'POST',
+              signal: controller.signal,
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Studio': token,
+              },
+              body: JSON.stringify({ op: 'controlWait', args: { tab } }),
+            })
+            if (res.status !== 204 || !live) return
+            await poll()
+          } catch {
+            // The ordinary poll remains active if the notification connection drops.
+            return
+          }
+        }
+      }
+      void poll()
+      if (desktop) void listen()
+      window.addEventListener('focus', poll)
+      const timer = setInterval(poll, 1800)
+      return () => {
+        live = false
+        controller.abort()
+        window.removeEventListener('focus', poll)
+        clearInterval(timer)
+        window.removeEventListener('hashchange', onHash)
+      }
+    }, [data.revision, data.skillStamp, editorKeys, data.config])
+    useEffect(() => {
+      const html = document.documentElement
+      html.lang = language
+      html.dataset.theme = data.config.theme || 'light'
+      html.style.fontSize = (data.config.fontSize || 16) + 'px'
+      html.dataset.motion = data.config.reduceMotion ? 'reduced' : 'normal'
+      html.dataset.density = data.config.compact === true ? 'compact' : 'regular'
+      document.title =
+        (mode === 'window' && dirty ? '● ' : '') +
+        (currentText(data.plugins.find((p) => p.id === own)?.title || '') || data.name) +
+        ' · Studio'
+    }, [data.config, language, registry, dirty])
+    const value = {
+      ...data,
+      invokeBinding,
+      officialView: data.plugins.some((plugin) => plugin.id === own && plugin.official),
+      config: language === data.config.language ? data.config : { ...data.config, language },
+      registry,
+      notice: embedded
+        ? (message: string, tone?: NoticeTone, automatic?: boolean) =>
+            send('notice', { message, tone, automatic })
+        : notice,
+      api,
+      onUserActivity,
+      reload,
+      run,
+      page,
+      navigate: (id: string) => {
+        if (embedded) send('navigate', { id })
+        else location.hash = id
+      },
+      set: (k: string, v: any) => persist('state', k, v),
+      configure: (k: string, v: any) => persist('config', k, v),
+    }
+    if (embedded) {
+      const row = local[index]
+      if (!row?.view || !props) return null
+      return (
+        <ContextAPI.Provider value={value}>
+          <Slot {...props} name={row.slot} select={row.id} selectOwner={own} first />
+        </ContextAPI.Provider>
+      )
+    }
+    const roots = registry.get('shell.root')
+    if (!roots.length) return null
+    const selected = roots.find((r) => r.id === data.config.layout) || roots[0]
+    return (
+      <ContextAPI.Provider value={value}>
+        <Slot name="shell.root" first select={selected.id} event={event} />
+      </ContextAPI.Provider>
+    )
+  }
+  const mount = (initial: Model) =>
+    createRoot(document.getElementById('root')!).render(<Runtime initial={initial} />)
+  if (!embedded) {
+    connectApp()
+      .catch(() => {})
+      .then(() => api('bootstrap'))
+      .then((data) => prepare(data, api))
+      .then(mount)
+    return
+  }
+  let first: Model | undefined,
+    source = ''
+  const ready = (e: MessageEvent) => {
+    if (e.source === parent && e.data?.type === 'props') {
+      initialProps = e.data.props
+      source = e.origin
+    }
+    if (e.source === window.top && e.origin === shell && e.data?.type === 'state')
+      first = e.data.data
+    if (
+      first &&
+      initialProps &&
+      (source === shell || first.plugins.some((p) => p.origin === source))
+    ) {
+      window.removeEventListener('message', ready)
+      surface = first.bundled[own]?.[index]?.surface ?? surface
+      document.documentElement.dataset.surface = surface || 'page'
+      mount(first)
+    }
+  }
+  window.addEventListener('message', ready)
+  send('connect')
+}

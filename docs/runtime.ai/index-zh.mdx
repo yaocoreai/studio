@@ -1,0 +1,761 @@
+# Studio 运行时与验证
+
+[English](index.mdx)
+
+空间在标签栏下提供两个单视图插槽，均不传参数或文件内容。workspace.canvas 无贡献时由空间排列已有标签编辑器。文件插件向 workspace.difference 贡献 files.difference，按文件服务权限读取已保存版本，拒绝时显示错误。无差异视图时隐藏该选项并回到标签模式。替代视图需自行声明权限和服务。空间和交互文档复用 @studio/ui 的 CanvasWindowHeader 和 useCanvasZoom，关闭、布局、状态保留和权限检查由各自插件负责。CodeEditor 的 original 参数启用只读差异视图，initialScrollTop 和 onScrollTop 用于恢复滚动位置。
+
+两种画布都使用 `@studio/ui` 的 `useCanvasElements`。菜单和 SVG 图层提供绘制交互，宿主传入视口与窗口边界并负责保存。`readCanvasLines` 校验数据，`resolveLines` 解析吸附端点，`lineBounds` 计算范围。交互文档在节点之外用可选的 `studioLines` 数组记录线条，吸附信息包括节点 ID、边和沿边的相对位置。
+
+在 Markdown、MDX 和 HTML 预览中，点击 `#章节` 可在当前页定位。点击 `./指南.md#章节` 这样的相对链接并确认后，空间会打开或激活对应标签页。在交互文档工程中，工程内文件会在当前画布打开，已有窗口会置前并居中，工程外文件交给空间打开。
+
+文档导航仅供官方视图内部使用。容器核对来源、窗口和用户激活状态，用挂载时绑定的文件路径解析相对链接，拒绝越出工作空间。确认后通过文件服务查询目标目录，拒绝缺失、受阻或受保护的条目。临时解密 Blob 不发起导航。HTML 的隔离预览只允许带随机 nonce 的内置监听脚本运行，页面自带脚本仍被禁止。HTTP 和 HTTPS 链接确认后在浏览器中另开。
+
+## 开发模式
+
+`npm run dev` 使用开发进程管理构建和服务进程。输入限于仓库的 packages、plugins、skills、presets、tools 和构建配置，不扫描工作空间寻找插件。首次启动和依赖、构建配置变化执行完整构建。开发缓存记录在 node_modules/.cache/studio，校验输入和产物的路径、大小及时间戳。缺失或失效时重新构建。`npm run build` 和打包始终完整构建。
+
+- 单插件变动只打包该插件。公共前端模块按 esbuild 导入关系选择受影响的入口。无法确定依赖时重建全部前端入口。TSX 改动同时生成 Tailwind 样式。编译失败保留上次成功的产物，修改后重试。
+- 开发服务通过原有快照和轮询传递贡献版本与样式版本。宿主撤销旧代的授权和监听，视图注册表按代替换对应 iframe。更新布局会重挂其子视图，更新公共启动脚本会刷新页面。重挂视图的组件局部状态会重置。
+- 只有主窗口经认证的轮询可上报临时标签页标识和未保存标志。收到未保存标志后暂缓发布和自动重启，直至保存、放弃编辑或标签页停止报告超过 90 秒。该信号不携带正文、不会续期。未接入工作台未保存标志的临时输入请先保存。
+- 服务端和服务提供方变更自动重启，复用原端口，不重复打开浏览器。主窗口检测到服务实例变化后重新加载，不重放旧请求。原会话失效，隐私内容需重新解锁。修改开发进程自身的启动与监听逻辑后需重新执行 `npm run dev`。
+
+## 本地插件预览与部署
+
+`studio plugin dev` 只处理显式选择的源码目录或所选环境中 `development/plugins/<id>` 的源码。临时构建使用现有第三方视图和宿主协议。预览实例在枚举时用内存中的开发记录替代同 ID 安装记录，不写入扩展锁。工作空间、配置和其他插件仍属于选定环境。源码目录和清单拒绝链接。预演校验清单、必需插件和声明的入口文件，不加载构建依赖。已安装的插件目录不能作为同一环境的开发源码。预览构建和部署会检查宿主及 HTML 视图脚本语法，语法错误时保留上一版。
+
+每 500 毫秒检查源码变化，跳过隐藏项、链接和 node_modules。构建失败或权限、服务等授权声明改变时保留上一版。已报告的未保存编辑阻止切换，失联标签页 90 秒后过期。成功时更换贡献代次，服务端撤销旧授权，浏览器重挂视图。退出时清理临时构建和监听。修改依赖后重启预览。
+
+`studio plugin deploy` 单独构建，暂存包描述、清单、声明的宿主、视图和预览脚本。它复用安装事务、完整性检查、环境授权和回退快照。已部署版本由 localBuild 标识，批量 npm 更新跳过它。只有导入构建产物或明确声明的文件会随包交付，勿在源码中嵌入凭据。详见[使用流程](../guide.ai/index-zh.mdx#个人插件与项目插件)。
+
+## 官方插件
+
+工作台级弹窗通过 `layout.overlay` 挂载，在插槽中使用 `@studio/ui` 的 `Modal`。简单确认、单行输入和可选下拉使用 `GlobalPrompt`，由布局插件的 `PromptHost` 展示。提交和权限校验归来源插件。跨视图只传表单描述和必要的目标信息，不传密钥、令牌或受保护正文。
+
+嵌套查看器内的遮罩只覆盖当前 iframe。查看器需要整窗确认时使用 `GlobalPrompt`，由布局按到达顺序展示。通过 `preview` 传入由 `label`、`before` 和 `after` 组成的变更片段列表，由来源视图保管草稿并校验版本。只传允许展示的差异，禁止传受保护原文。复杂交互使用 `layout.overlay`，不要跨帧操作 DOM。
+
+第三方插件须在 `consumes` 声明 `layout.show-prompt`，在 `permissions` 申请 `layout.prompts.run`。也可用 `@studio/sdk` 的 `useExtensionActions().run` 调用 `layout.show-prompt`。在组件顶层取得 actions，点击后调用 run。结果包含 `confirmed`、`value` 和 `choice`。取消时 confirmed 为 false，未授权时拒绝请求。确认不授予写入权限。每个插件同时只能有一个请求，默认 60 秒超时。不要传递密码、令牌或受保护原文。用 `studio docs action layout.show-prompt --json` 查看契约。
+
+条件字段、联动校验和多步骤编辑使用插件自己的 `layout.overlay`。在清单里给浮层贡献设置 `surface: "overlay"` 和 `render: true`。在 `provides` 声明 `kind: "action"`、`runtime: "view"`、`visibility: "private"`，让 `id` 和 `command` 同名，并声明对象类型的 `input`、`output`。
+
+深层视图通过 `useOverlayLauncher` 发起请求。浮层视图以同一完整 ID 调用 `useOverlayForm`，有请求时渲染 `@studio/ui` 的 `Modal` 与 `DialogActions`。校验失败保留草稿，成功后调用 `request.submit(result)`。取消或关闭时调用 `request.cancel()`，发起方收到 `null`。异步任务监听 `request.signal`。
+
+**保存自定义表单**
+
+- **插件配置**。在 `exposes.settings` 声明 `profile` 为 `string`、`readwrite`，默认空串。用 `const prefs = usePluginSettings('probe')` 和 `await prefs.snapshot('profile')` 读取值和版本。将原始 `revision` 随表单输入传给浮层，用 `await prefs.set('profile', JSON.stringify(value), revision)` 一次保存所有字段。配置按工作空间隔离，属于公开设置，其他插件需声明相应的 `consumesSettings` 才能访问。只存小型非敏感数据。
+- **工作空间文件**。示例声明 `services` 中的 `list`、`read`、`save` 和 `permissions` 中的 `read`、`write`。通过 `workspaceFiles(useStudio())` 获取文件接口。新建用 `files.write(path, text)`，更新传入打开时 `files.read(path)` 返回的版本作为第三个参数。保存后重新读取过滤后的文件，校验版本和字段。读取失败时不要当作空文件覆盖。
+
+每次打开都重新读取。保存期间禁用重复提交，确认成功后再调用 `request.submit(result)`。只读、拒绝或版本冲突时保留草稿并提示用户，避免自动覆盖。超时不会撤销已落盘的写入。
+
+同插件私有操作无需 `consumes` 或 `layout.prompts.run`。其他插件即使声明消费也会被拒绝。默认超时 60 秒，按表单需要传入 `{ timeout: 300000 }`。处理 `VIEW_BUSY`、`VIEW_UNAVAILABLE`、`TIMEOUT` 和 `ABORTED`。提交只回传数据，写入仍需单独授权及版本检查。禁止传递受保护原文和凭据。
+
+需要用户决定的操作使用 `ConfirmDialog`，跨视图用 `GlobalPrompt`。不可撤销的操作设置 `destructive`，说明目标和后果，默认聚焦取消。自定义表单用 `DialogActions` 提供取消和提交，提交期间同步禁用关闭与重复提交。表单错误留在原处，不把敏感输入发送给布局。
+
+短时反馈使用 `useStudio().notice(message, tone)`。原有单参数形式显示普通提示，第二个参数可选 `info`、`success`、`warning` 或 `error`，宿主将通知和配置写入结果作为带序号的 `ShellEvent` 发送给当前 `shell.root`，布局在 `layout.overlay` 中渲染 `NoticeHost`，决定配置保存提示。没有布局时不渲染通知。只传可公开的简短说明，禁止发送正文或凭据。提示不替代确认、权限检查或持续错误状态。
+
+当前工作空间根部的 `.studio` 及其内容只读。子目录中的同名目录和工作台标记文件不改变目录权限。工作空间只读模式、隐私数据保护、链接限制和保存版本检查仍然生效。
+
+第三方视图用相同的插槽名和贡献 ID 替换官方视图，插件 ID 必须独立。注册表先匹配官方贡献，再按 `order` 从小到大选取首个符合条件的替代视图，保留原插槽位置。没有匹配项时使用原视图。替代视图使用自身站点和权限，不能接管 `file.afterRead`、`settings.content` 和受保护的 Blob。
+
+`plugin.json` 的 `services` 列出插件用到的服务。工作空间浏览使用 `list`，监听使用 `watch`，二进制传输使用 `download` 和 `upload`。`execute` 只分发到当前插件的宿主。停用插件时释放视图、监听、传输信号和子进程。
+
+官方插件的动态导入由构建工具拆分为带内容哈希的 JavaScript 模块。宿主仅从当前启用的官方插件目录返回匹配构建命名规则的模块。
+
+官方插件优先使用构建时生成的贡献声明，服务授权和宿主命令按需启动独立 Node 子进程。构建时分别输出 `activation.js` 和 `view.js`。注册阶段只构造贡献描述，React 钩子和浏览器 API 留在视图函数中。子进程限制文件访问、执行时间和堆大小，进程退出后下次调用会重新创建。
+
+每次启动服务会生成一组随机的本地站点。宿主仅监听 `127.0.0.1`，每个官方插件对应一个独立的 `<随机前缀>-<插件 ID>.localhost` 站点。Chrome 开启 Site Isolation 时，跨站 iframe 使用独立渲染进程和主线程。同一插件的多个入口可以使用同一站点。其他浏览器或关闭站点隔离的环境不能保证进程分离。
+
+每个视图在本地文档内启动自己的 React 根节点。跨站插槽仅传递可序列化属性。用 `match.dir` 和 `match.extensions` 声明资源匹配条件，用 `glyph` 指定公共图标。自定义渲染函数和实例回调保留在所属插件。宿主通过校验消息来源的通信通道同步配置、页面、命令和通知。各插件请求携带各自站点的凭据，服务端对照激活状态与 `services` 授权。切换插件时保持其他已挂载的文档，停用后移除对应文档。
+
+## 文件 SDK
+
+空间的目录行、侧栏加号、目录页与工作目录标题菜单共用目录操作。标题菜单始终操作根目录，不提供重命名、剪切或删除等针对子项的操作。目录创建、导入和打包统一贡献到 `folder.menu`，文件与工程分别使用 `file.menu` 和 `project.menu`。工程内部目录也解析同一组贡献。命令收到目标对象，`path` 为相对路径，根目录用空字符串。可使用 `condition` 匹配 `item.type` 和 `item.ext`，例如 `{"item.type":"project","item.ext":".ai"}`。目录和工程命令只传目标元数据，不把目录当文本读取。已声明 `archive` 服务的官方插件可用 `directoryArchive(path)` 下载普通 ZIP。按工程导出的过滤规则处理，跳过受管理目录，限制 2048 项和 128 MiB。普通 ZIP 不含工程交换清单。
+
+资源菜单可通过 `actions` 数组声明多个独立的二级命令。每项声明 `title`、`command` 和可选的 `condition`，条件可使用 `item.guarded`、`item.readOnly` 和 `readonly`。条件不满足时禁用该项，服务端执行时重新验证权限和文件状态。
+
+资源菜单贡献可声明 `choices` 字符串数组，展开后显示二级选项。空间的工程菜单可用 `field` 指定工程卡片数据中的当前值字段，展开时读取并勾选匹配项。选中后命令收到目标对象和 `value`，由提供命令的插件校验、保存和处理冲突。服务端仍需检查写权限。
+
+```json
+{ "slot": "project.menu", "id": "document.status", "title": "设置状态", "command": "project.setStatus", "condition": { "item.ext": ".ai" }, "requiresWrite": true, "field": "status", "choices": ["待处理", "进行中", "已完成"] }
+```
+
+```ts
+import { watchFiles, readStream, writeStream } from '@studio/sdk'
+
+const stop = watchFiles(events => {
+  for (const event of events) console.log(event.type, event.path)
+})
+const controller = new AbortController()
+const part = await readStream('samples/a.bin', {
+  start: 0, end: 16, signal: controller.signal
+})
+await writeStream('sample-head.bin', part.stream, '', controller.signal)
+stop()
+```
+
+- 所有路径以工作空间为根。同一工作空间下同一插件来源的视图通过 Web Locks 选出一个文档请求 `/watch`，用 BroadcastChannel 分发路径和事件类型。各站点仍独立校验 `watch` 权限，不转发凭据或正文。持锁文档关闭时其余订阅会接管，最后一处退订释放连接。浏览器缺少这些能力时只在单个文档内复用。初始订阅、重连、积压或大批事件可能收到 `reset`，应重新读取当前数据。新建、修改、删除分别为 `create`、`change`、`delete`。重命名表现为旧路径删除和新路径创建。通知按最终状态合并，无法用作审计日志。
+- 每个工作空间最多保留 128 个原生目录监听器。监听器不跟随外部链接，跳过运行环境和受保护数据。目录变化触发扫描，定时核对弥补遗漏。最后一个订阅结束后释放监听器。
+- `readStream` 返回字节流、完整文件大小 `size` 和版本 `revision`。区间采用左闭右开。`writeStream` 接受 Blob、File 或 ReadableStream，返回新版本和 SHA-256。未提供版本只允许新建，覆盖前必须使用目标文件最近一次流式读取的版本。
+- 本地 HTTP/1 服务接收 Blob 或 File 时直接流式写入。浏览器生成的 ReadableStream 在内存中收集后发送，取消时中断读取，不将过滤前的数据写入浏览器私有文件。大文件应直接传入 File 或 Blob。服务端同目录暂存，提交时再次检查版本。取消用 `controller.abort()`，已提交的写入不能撤销。
+
+## 插件私有存储
+
+编译视图通过 `@studio/sdk` 的 `pluginStorage(useStudio(), area)` 访问宿主分配的用户存储。每个插件独享 `config`（偏好）、`cache`（可重建的缓存）和 `data`（持久数据）。在清单的 `services` 声明 `pluginStorage`，在 `permissions` 声明 `plugin.storage.read`，写入与删除另需 `plugin.storage.write`。这些权限不提供工作空间文件访问。调用方无法指定插件 ID 或文件路径。
+
+默认位置为 `~/.studio/plugin-storage/`。可在启动 Studio 前用 `STUDIO_PLUGIN_STORAGE_DIR` 指定现有磁盘目录，也可分别用 `STUDIO_PLUGIN_CONFIG_DIR`、`STUDIO_PLUGIN_CACHE_DIR`、`STUDIO_PLUGIN_DATA_DIR` 覆盖。使用工作空间和用户环境以外、没有符号链接的绝对目录。宿主在其下管理 `.studio-plugin-storage/<区域>/`。修改后重启服务，旧数据不会自动搬迁。详见 `studio docs sdk pluginStorage --json`。
+
+```json
+{"services":["pluginStorage"],"permissions":["plugin.storage.read","plugin.storage.write"]}
+```
+
+```tsx
+import { pluginStorage, useStudio } from '@studio/sdk'
+
+function useViewPreferences() {
+  const prefs = pluginStorage(useStudio(), 'config')
+  return async (compact: boolean) => {
+    const old = await prefs.read('view')
+    return prefs.write('view', { compact }, old?.revision ?? null)
+  }
+}
+```
+
+宿主根据请求所属的插件站点、会话和有效安装记录确定命名空间。全局安装在各工作空间共享自己的数据。项目安装、自定义环境、不同包来源和同名全局安装分开。插件停用时撤销访问，重新启用同一安装可继续使用。更新和卸载不清理存储。插件预览不能读写正式存储。只读或预演运行不写入。存储值不进入共享快照、公开设置或项目导出。存储未加密，禁止用于密钥、令牌或还原后的敏感内容。隔离范围是工作台接口，具备同账户磁盘访问权的进程仍可能读取数据。
+
+`list()` 返回本区键名，`read(key)` 返回 `{ value, revision }`，缺失时返回 `null`。`write(key, value, revision)` 返回新版本，创建传 `null`，更新和 `remove(key, revision)` 传上次读取的版本。遇到 `STORAGE_CONFLICT` 重新读取并由调用方处理差异。并发占用返回 `STORAGE_BUSY`。位置失效时拒绝操作，不向其他区域回退。读取不会创建目录。
+
+键名为 1 至 96 个 ASCII 字符，首字符为字母或数字，后续还允许点、连字符和下划线。值为 JSON 或 `Uint8Array`，每项最多 1 MiB，每插件每区最多 1024 项、64 MiB（含编码和记录元数据）。用户可停止 Studio 后单独清理缓存区，插件须容忍缓存缺失。
+
+## 独立开发工程插件
+
+安装包含本接口的 Studio CLI 后，在空的开发目录中执行以下命令。创建命令只新建指定目录，已有目录会被拒绝。使用独立的测试工作空间和虚构内容。
+
+```sh
+studio plugin create outline
+cd outline
+npm install
+npm run typecheck
+npm run build
+npm pack
+mkdir ../demo
+cd ../demo
+studio plugin install ../outline/studio-plugin-outline-1.0.0.tgz --local --dry-run
+# 核对来源、版本和读写权限后再安装
+studio plugin install ../outline/studio-plugin-outline-1.0.0.tgz --local --yes
+studio --local
+```
+
+在「空间 → 新建文件」的文件类型中选择 outline。打开生成的 `.outline` 目录后，修改 `index.md` 并保存。修改插件后重新构建、打包并安装。开发依赖由项目提供，`studio plugin build [目录]` 从安装的 Studio 加载浏览器运行时、`@studio/sdk` 和 `@studio/ui`。创建时复制同版本类型到 `types/`，无需克隆源码。构建会运行项目的 esbuild，仅对可信源码使用。
+
+空间插件读取同 ID 的 `project.templates`（名称与后缀）和 `project.types`（匹配条件与初始文件），通过文件服务创建工程。模板最多 32 个顶层文件，每个最多 1 MiB，JSON 值可用 `$id` 和 `$title`。打开目录时按 `resource.views` 调度。清单和入口贡献顺序必须一致，模板直接映射清单以保持顺序。停用后贡献撤销，工程文件保留。没有空间插件时不提供这些工作台入口。
+
+独立插件可直接使用 `@studio/ui` 的 `Button` 处理双击和拖放。事件参数沿用 React 的原生按钮类型，无需额外安装宿主样式库。拖放事件本身不授予文件访问权限。
+
+```tsx
+import { projectFiles, useStudio, type Item } from '@studio/sdk'
+
+function useProject(item: Item) {
+  const studio = useStudio()
+  return projectFiles(studio, item.path)
+}
+```
+
+<table>
+  <thead>
+    <tr><th>方法</th><th>services</th><th>permissions</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>`create(template)` 新建目录及初始文件</td><td>save</td><td>write</td></tr>
+    <tr><td>`list(folder?, signal?)`、`read(name, signal?)`</td><td>list、read</td><td>read</td></tr>
+    <tr><td>`save(name, text, revision?)`</td><td>save</td><td>write</td></tr>
+    <tr><td>`watch(listener)` 返回取消订阅函数</td><td>watch</td><td>read</td></tr>
+    <tr><td>`pack(signal?)` 返回 ZIP Blob</td><td>pack</td><td>read</td></tr>
+    <tr><td>`unpack(blob, signal?)` 导入到尚不存在的工程路径</td><td>unpack</td><td>write</td></tr>
+  </tbody>
+</table>
+
+工程路径相对工作空间，文件名相对工程。监听事件包含工作空间相对路径及 reset 事件，组件卸载时取消监听。覆盖文件必须传最近读取的 revision。保存成功后使用返回的新版本，若响应包含 text，采用过滤后的文本作为保存基线。发生冲突时保留本地编辑。每个文件独立校验版本，多文件保存不具备事务性。二进制附件使用 `readStream`、`writeStream` 并声明 download、upload。编辑器通过 `studio.set('dirty:' + item.path, boolean)` 报告未保存状态，仅传布尔值。
+
+普通文本 RPC 无法处理工程 ZIP。使用 `"portable":{"extension":".outline","entry":"index.md"}` 声明交换格式，可加 alternateEntries 和 metadata。服务端绑定当前插件 ID 和授权，第三方不能指定其他插件身份或 includeHidden。导入、导出经过文件过滤器，拒绝覆盖、越界和无效工程包。停用或授权变化后旧会话失效。项目路径只用于组织数据，读取和写入权限的范围是工作空间。
+
+编辑器工具均从 `@studio/sdk` 导入。用 `{x,y,z}` 表示画布平移量与正缩放倍数。`canvasPoint(view, point)` 把容器内坐标转换为文档坐标，`zoomAt(view, point, z)` 以光标为中心计算新视口。`boxSelection(items, start, end)` 选中和框相交的矩形，输入坐标须在同一坐标系。`editHistory(initial, limit)` 用不可变快照支持 commit、undo、redo，默认保留 100 步，随视图释放。用 `dragFile(transfer, path)`、`droppedFile(transfer)` 交换路径，接收方仍须核对所属工程并通过文件服务读取。
+
+`copyText` 受浏览器剪贴板权限约束。第三方编译视图不能直接写剪贴板。在 `resource.views` 中点击复制时调用 `copyResourcePath()`，由官方父视图核对来源、窗口、焦点、用户激活状态及资源边界，只复制父视图绑定的工作空间相对路径，不接收调用方提供的文本。受保护资源、临时 Blob、无授权、浏览器拒绝或超时均失败，调用方可选中路径供手动复制。
+
+独立预览脚本在 `assets` 中声明，例如 `{"preview.js":{"entry":"src/preview.ts"}}`，将输出文件名加入 npm 的 files。构建后仅所属视图站点可加载声明的包根脚本。调用 `previewAsset('preview.js')` 获取脚本供隔离预览使用。不要在插件主视图执行用户脚本。画布、看板、布局算法及工程格式由插件实现，可用 `Slot` 公开子视图位置。
+
+## 第三方交互式视图
+
+npm 包的 `package.json` 声明 `"studio":{"type":"plugin","manifest":"plugin.json"}`。入口文件在包根，版本与 npm 版本一致。例如以下文件实现用户点击后转换当前文档。
+
+```json
+{
+  "id": "demo-transform",
+  "title": "文本转换",
+  "version": "1.0.0",
+  "type": "plugin",
+  "apiVersion": 1,
+  "ext": ".demo",
+  "permissions": ["read", "write"],
+  "view": "view.html",
+  "viewScript": "client.js",
+  "host": "host.js",
+  "commands": [{ "id": "upper", "title": "转大写" }]
+}
+```
+
+`view.html`
+
+```html
+<button type="button">转大写</button><output></output>
+```
+
+`client.js`
+
+```js
+const status = document.querySelector('output')
+studio.onChange(({ theme, language, resource }) => {
+  document.documentElement.lang = language
+  document.documentElement.dataset.theme = theme
+  status.textContent = resource || ''
+})
+document.querySelector('button').onclick = async () => {
+  try {
+    status.textContent = (await studio.execute('upper')).message
+  } catch (error) {
+    status.textContent = error.message
+  }
+}
+```
+
+`host.js`
+
+```js
+function execute({ command, resource }) {
+  if (command !== 'upper' || !resource) throw Error()
+  return { write: resource.text.toUpperCase(), message: '已保存' }
+}
+```
+
+视图使用不授予同源权限的沙箱。未声明 `viewScript` 时禁用脚本。声明时框架经 MessageChannel 提供 `studio.execute(command, payload)` 和返回取消订阅函数的 `studio.onChange(fn)`。只允许调用该包声明的命令。框架绑定当前打开的资源，忽略载荷中的路径。宿主仅在获准读取时收到文本和版本。写回要求同时拥有读写权限，遵守只读模式与版本检查。此文本桥接保留 4 MiB 上限，不向第三方开放任意文件流。
+
+## 验证入口
+
+`npm run typecheck`、`npm test` 依次执行。
+
+<table>
+  <thead>
+    <tr><th>文件</th><th>核对结果</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>`tests/integration/streams.test.mjs`</td><td>跨块分段、二进制摘要、并发覆盖、取消清理、路径边界、只读、多个订阅、重命名</td></tr>
+  </tbody>
+</table>
+
+组件示例使用 `useLabels()` 选择中英文文本。插件提供的业务文案由提供方翻译。
+
+## 声明式扩展协议
+
+第三方插件可通过 `contributes.slots` 声明任意已公开的插槽。贡献包含 `slot`、`id`、`title`、`order`、`group`、`condition`、`command` 和可选的 `render`。条件采用上下文属性路径与值的映射，数组表示允许的多个值。命令标识在注册时加上插件 ID 前缀。
+
+React 插件可以声明 `entry` 与 `viewBundle`，使用 `studio plugin build <插件目录>` 生成隔离视图。清单贡献的顺序必须与入口导出的贡献数组一致。第三方编译视图使用独立站点，服务端按安装权限限制文件服务。原 HTML 视图协议仍可使用。
+
+目前配置控件支持布尔值、字符串、数字与枚举。配置声明中的类型、选项和数值范围在服务端校验已登记的清单贡献。
+
+### 服务与工具包
+
+插件清单通过 `provides: [{id, command, title}]` 注册进程服务，通过 `consumes: ["provider.service"]` 声明消费权限。视图使用 SDK 的 `useExtensionServices().call(id, payload)` 访问服务。宿主的 `lifecycle.activate` 和 `lifecycle.deactivate` 可指定生命周期命令。独立发行包构建产物位于 `dist/releases/<id>`，由发行维护者审阅后自行发布。
+
+工具包支持本地 JSON 清单，包含 `id`、`version` 和 `members`（每个成员提供 `type`、`id`、`package`、确切 `version`）。使用 `studio toolkit install ./toolkit.json --dry-run` 预检，确认后添加 `--yes`。成员先暂存再统一应用，工具包归属写入环境锁，支持 list、info、update、uninstall 和 rollback。
+
+语言资源可贡献到 `ui.languages`，字段为语言 ID、名称及 messages 映射。公共组件通过 SDK 翻译接口消费语言资源。业务文案可逐步使用相同接口。
+
+### 扩展更新与语言资源
+
+工具包成员以类型和 ID 共同标识，按所有工具包引用检查确切版本与包名。共享成员在原所有者卸载后转移归属，最后一个工具包移除时方可清理托管成员。独立安装的成员保留。工具包更新移除不再引用的旧成员，预检和快照复用环境管理事务。
+
+宿主恢复按插件代码代际串行化激活，进程退出后下一次服务或命令重新激活。失败的修改操作不会自动重复执行。独立发行视图使用版本化加载地址，并通过明确安装权限取得相应服务。
+
+官方插件构建将 JSX 中的静态业务文案和常用控件属性接入 SDK 翻译资源。用户文件名称及业务数据保持原值；语言切换时在渲染阶段解析文案。
+
+## 文件内容过滤
+
+文件服务按优先级执行匹配的过滤器。普通保存用 `file.beforeWrite`，上传和工程导入用 `file.beforeImport`，工程导出用 `file.beforeExport`。普通读取经 `file.afterRead` 标记可还原字段，返回磁盘脱敏文本。普通下载对磁盘字节按顺序执行同一组导出过滤器。区间下载和完整下载都要求匹配的过滤器声明 `chunkSafe: true`，可独立处理任意分段并保持字节长度，否则拒绝传输。任何通用调用都不能用角色参数或解锁状态请求原文。
+
+隐私设置默认只执行本地正则和已配置的词库。关键词脱敏按行保存字面词条，可用 `姓名::示例姓名` 指定标识。文件菜单的字段脱敏与编辑器选区共用逐处复核列表。确认时校验文件版本与候选摘要，仅加密保留项。本次移除的内容仍是明文，后续自动保存和导入仍执行已配置规则。解锁后可编辑标识和提取正则，保存到当前加密库。删除规则会影响后续匹配，已有脱敏引用和结构化凭据字段的保护不变。模型地址和提示词独立于开关，必须手动开启 AI 脱敏，并在每次发送前确认。关闭后文本、文档与视觉请求均被拒绝。
+
+SDK 在分派 `resource.views` 前选择首个匹配的 `file.afterRead` 视图。普通文件沿用原查看器。用户明确请求还原字段时，隐私视图验证当前会话和文件版本后单独展示只读原文。编辑器只处理脱敏源文。
+
+隐私插件通过 `file.guard` 识别原位加密文件的格式头，通过 `file.reference` 声明 `.studio-ref` 的后缀、大小限制、解析和序列化。宿主执行路径、只读、链接及排他创建检查。每次发布必须确认并选择新路径，同一引用也不能覆盖已有文件。未加载处理器时保留路径拒绝策略。文件保护插槽只接受宿主标记的官方贡献，第三方使用不同 ID 或更高优先级也不能参与。原位加解密在原路径替换文件，隐私库保留加密副本。普通下载只返回落盘的脱敏源文或整文件密文。隐私库内可以单独下载人工复核后的副本。锁定时只读取引用的公开字段，原文查看器尚未挂载。解锁后由隐私插件验证会话并将只读 Blob 交给官方文件查看器。会话只在隐私插件来源的当前标签页内使用，服务端对每次访问检查会话和空闲截止时间。默认空闲 30 分钟锁定，设置为 0 仅取消当前及后续会话的空闲超时，手动锁定和服务重启仍会撤销授权。
+
+官方视图通过 SDK 的 `onUserActivity` 订阅当前标签页内官方视图的可信输入。普通命令和文件请求无法区分人工操作与后台任务，因此宿主校验连接与来源后仅发送无载荷信号。隐私浮层仅在内存中记录最后一次操作，连续操作结束或即将到期时，通过专用接口携带有效会话续期。轮询和第三方消息不能续期，已过期的会话必须重新解锁。原文和令牌不进入工作台标签、最近访问、偏好或跨插件共享状态。
+
+插槽负责界面分派，文件服务另行执行访问控制。普通读写、下载和工程打包不能解析隐私引用或访问加密对象。工作空间不会把受保护引用自动当作普通文件打开。官方插件不可停用。隐私视图不可用或服务关闭时撤销授权，文件保护检查继续生效。
+
+欢迎页的隐私卡片只在临时解锁期间通过隐私插件专用的 `/vault` 请求 `statistics`。服务端在查询 SQLite 前、分批扫描时和返回前校验会话。响应仅包含计数和是否为部分结果。加密文件按库内验证过的密文对象计数，脱敏文件按当前工作空间含有效字段引用或已发布非空脱敏预览的文件计数，脱敏参数按有效引用 ID 去重。扫描跳过当前环境目录、依赖目录和回收站。最多扫描 1000 个目录，文本扫描预算 128 MiB，达到限制或文件不可读时提示部分结果。锁定或到期后停止扫描。卡片可通过 `cachedStatistics` 读取当前工作空间最近一次完整统计的计数和时间，不向共享状态写入计数。
+
+## 文件工具栏和状态栏
+
+文本编辑时，`file.toolbar` 的 `editor` 提供磁盘版本和选区起止偏移（UTF-16，换行按 LF 计，终点不含）。有未保存的修改时不提供选区。插件不得通过插槽传递选区正文。隐私插件在自己的授权窗口按版本读取选区，统计本地规则及选中的模型候选项合并后的命中次数。确认时重新校验版本和数量。解密预检只返回标记数，确认后仅在隐私窗口临时显示，关闭后仍保留磁盘引用。
+
+手动加密沿用同一选区契约。隐私插件按文件版本校验选区，拒绝与已有引用重叠或跨越结构化字段的范围。确认后通过写前过滤器将选区整体加密为一条记录，不调用模型，也不新增匹配规则。
+
+内部文件服务允许受信任的单文件保存调用方通过 `verifyFilteredText` 检查全部写前过滤器处理后的文本，只有明确返回 true 才能写入。已复核的脱敏和手动加密用它核对处理结果，过滤器缺失、结果被改动或会话过期时取消写入。
+
+### 操作提示
+
+在文件工具栏、工程工具栏和菜单触发器上使用 `@studio/ui` 的 `IconButton`。本地化的 `label` 同时提供无障碍名称和悬停、键盘聚焦提示，`MoreMenu` 的默认触发器也遵循这一规则。普通 `Button` 可传 `tooltip` 说明点击效果，例如点击缩放比例恢复原始大小。其他能转发事件和 ref 的单个控件可用 `ActionTooltip` 包裹并传入已翻译的 `label`。避免嵌套提示或同时设置原生标题。提示只描述操作，不传递文件正文。
+
+提示在当前视图内通过 Portal 显示，按 Escape 关闭。`surface: "button"` 的独立视图高度有限，使用浏览器原生标题以免浮层被裁切。提示不参与插槽分派，操作仍由原插件执行并检查权限。
+
+### 查看器插槽
+
+文件插件通过 `resource.views` 选中具体查看器，在自身的 `FileFrame` 内提供顶部 `file.toolbar` 和底部 `file.status` 两个多贡献插槽。工作区标签和交互文档的画布文件窗口统一使用 SDK 的 `ResourceView`，沿用同一套查看器选择和隐私处理逻辑。画布只管理窗口位置、尺寸和窗口操作。文件窗口内部的工具栏、内容和状态栏随文件类型切换，扩展无需为画布重复注册。便签和运行中的自定义组件仍由工程自行渲染。停用扩展后，其工具和状态随视图移除。
+
+官方文件页通过 `resolveViewer` 应用「通用 → 文件类型映射」。文件树和内容导航栏不提供查看器菜单。缺少标题时显示贡献 ID，同名选项附带插件和贡献 ID。切换器仅在有多个候选项时出现。`openWith` 可限制菜单和默认关联的可选类型，不限制直接打开未知文本时的兜底读取。扩展名使用带点的小写形式，空字符串仅用于匹配无扩展名的菜单项。
+
+支持合并窗口标题栏的 `resource.views` 贡献声明 `inlineToolbar: true`。宿主可通过 `item.toolbarInsets` 指定工具栏左右两侧为拖动和窗口操作预留的像素宽度。文件名和文件操作仍由查看器统一渲染。该提示不影响读写权限。受保护文件、经读取过滤器处理的文件及未声明支持的查看器保留独立窗口栏。
+
+### 独占插槽与类型映射
+
+提供方在 `exposes.slots` 声明单选模式，`mapping.keys` 指向上下文中的类型字段。空间插件使用下面的声明，其他插件可以改用自己的上下文字段。
+
+```json
+{"id":"resource.views","mode":"single","selectable":true,"mapping":{"keys":["item.dir","item.ext"]}}
+```
+
+独立工程由 `project.types` 识别，`presentation` 默认是 `package`。空间将它显示为一个资源，快速打开可选中工程，普通搜索不进入内部。需要显示子项的工程声明 `folder`。两者都保留 `dir: true`。右键「以文件夹方式打开」只改变当前标签页。未识别的目录仍可浏览，受保护资源仍受文件服务限制。
+
+空间通过 `resource.views` 提供基础文本编辑器和目录浏览器。用 `condition` 仅限定 `item.dir` 来注册通用视图。用 `match.dir` 和 `match.extensions` 注册指定后缀。临时选择、后缀默认项、匹配后缀的自动视图、通用默认项、通用自动视图依次生效。同一范围内按角色和顺序选择，空间使用 `fallback`。设置 → 通用 → 文件类型映射中的「所有文件」「所有目录」分别保留通用默认项。
+
+`workspaceFiles(s).search(query, options)` 默认按资源查询。选择 `kind: "openable"` 查询文件和工程，`kind: "directory"` 只返回普通目录。传入 `mode: "filesystem"` 可递归查询工程内部，此时目录包含工程。指定 `scope` 可从工程内部开始。查询模式不增加权限。目录创建和磁盘统计仍使用物理路径。
+
+组合映射按声明顺序保留布尔值、数值和非空字符串。单字段可用 `mapping.key`，与 `mapping.keys` 二选一。每个维度由 match 或 condition 提供，openWith 限定最后一维。资源类型用 `resourceKind(studio, item)` 判定。普通文件声明 `match.dir: false`，工程目录声明 `match.dir: true` 并贡献 `project.types`。仅有后缀的旧关联不推断为文件或目录，需重新选择。
+
+`registry.get` 保留全部匹配项。`registry.resolve(slot, context, preferences, request)` 返回可选项、自动选择、用户偏好和当前贡献。单选 Slot 只挂载一次，多贡献插槽及文件过滤链继续按原顺序运行。贡献通过 match.extensions、condition 中的映射字段或 openWith 列出支持的类型。role 为 primary、alternative、editor 或 fallback，省略时按 primary 处理。同一自动匹配范围内按官方主视图、扩展主视图、编辑器、兜底视图排序，同级沿用 order。alternative 只参与手动选择和已保存的关联。官方同 ID 替换保持原位置，不继承权限。
+
+布局通过 useSlotMappings 读取声明、设置或重置单项关联。偏好以插槽与类型为键，保存插件和贡献 ID。宿主拒绝第三方持久化此配置，服务端校验贡献可用性。停用时保留偏好并回退，恢复后重新生效。ResourceView 和 resolveViewer 共用上述规则。ViewerSwitcher 通过 requestViewer 请求当前父窗口切换，父窗口检查来源、焦点、用户激活、匹配项和编辑状态。临时切换只影响当前标签或嵌入窗口。受保护内容始终先执行访问检查，解密来源不参与类型映射。
+
+第三方插件可以在 `contributes.slots` 中加入下列可选查看器。入口按相同顺序提供视图。通过 `studio docs sdk resolveViewer --json` 查询实际签名，通过 `studio docs ui ViewerSwitcher --json` 查询导航栏用法。查询关联时使用 `useSlotMappings().rows`。官方设置页调用 `set(row.token, { owner, id })` 保存单项，调用 `set(row.token)` 重置。运行时按类型合并修改，保存成功后更新界面。只读模式的调整仅在当前服务运行期间生效。
+
+```json
+{"slot":"resource.views","id":"outline.markdown","title":"Outline","role":"alternative","render":true,"match":{"dir":false,"extensions":[".md",".markdown"]}}
+```
+
+官方文件树和内容导航栏不提供查看器菜单。用一个按钮在预览和编辑之间切换，预览时禁止修改和写入。切换模式不改变类型映射。默认映射更新时，未指定查看器的已打开资源会跟随更新。草稿保存前保留当前视图。用虚构文件验证保存后切换、刷新后保留和重置默认值。
+
+`useResourceProviders(item)` 枚举原始匹配项。使用 `resolveViewer(studio, item)` 取得 `choices`、`current` 和 `label`。自定义切换只在用户操作时调用 `requestViewer(owner, id)`。为 `ResourceView` 提供 `onViewerChange` 可由宿主管理临时选择。需要直接指定同名贡献时，同时传入 `Slot` 的 `select` 和 `selectOwner`。
+
+例如在插件清单的 `contributes.slots` 中声明以下贡献，并提供视图入口。
+
+```json
+[
+  { "slot": "file.toolbar", "id": "example.format", "condition": { "item.ext": ".txt" }, "render": true, "surface": "button", "width": 80 },
+  { "slot": "file.status", "id": "example.count", "condition": { "kind": "text" }, "render": true, "surface": "button", "width": 100 }
+]
+```
+
+视图可从属性读取 `item.path`、`kind` 和 `details`。HTML 扩展使用 `studio.onChange` 读取事件中的 `slot`、`resource` 和 `details`。`details.kind` 表示当前视图类型，例如源码为 `text`，Markdown 预览为 `markdown`。文本的 `details.characters` 按非空白 Unicode 码点计数，`details.bytes` 为当前文本的 UTF-8 字节数，随草稿变化。二进制预览只提供字节数。插槽不传递正文和草稿，解密 Blob 不加载这两个扩展插槽。读取和写入文件仍走原有授权服务。
+
+### 工程包入口
+
+单个固定入口无法同时校验 MDX 和 JSX 工程。官方工程插件在 `portable.entry` 声明默认入口，可用 `portable.alternateEntries` 列出其他允许的入口。导出按工程元数据选择，未指定时按声明顺序查找。导入要求包清单中的入口已声明、存在且与随包提供的工程元数据一致。仍由宿主校验工程交换权限并执行文件过滤。入口声明不授予脚本执行权限。
+
+MDX 入口与普通 MDX 文件统一走 `ResourceView`。文件插件负责 Markdown 查看器、`FileFrame`、切换源码和保存保护。它在 `file.preview` 插槽传递文件元数据 `item` 和版本 `revision`，使用首个匹配的视图。文档插件通过 SDK 读取脱敏源文，在无同源权限的沙箱中自动渲染 MDX。相对模块只能在当前 .ai 工程内解析。整文件解密后的 Blob 不进入此插槽，不执行脚本。缺少渲染器或编译失败时仍可查看源码。自定义画布节点独立运行，仍需手动启动。
+
+Markdown 使用文件视图主题。MDX 和手动运行的 React 预览也跟随当前主题，切换时原地更新沙箱的 `data-theme` 和样式，不重新挂载组件。沙箱仅接收公开的显示变量 `--surface`、`--ink`、`--line`、`--muted`、`--hover`、`--link`、`--studio-font`。文档可以通过 CSS 显式覆盖默认样式。
+
+MD 和 MDX 正文共用 `@studio/ui` 的 `documentStyles`。标题层级、段落、列表、引用、代码块和页面边距使用同一套规则，按预览窗口宽度调整边距。配色由主题变量提供。工程样式可覆盖默认规则。
+
+### 图表渲染
+
+文件插件和文档插件通过 `@studio/ui` 复用 Mermaid 渲染和查看器。MD 读取过滤后的正文，MDX 的代码块通过专用 MessagePort 请求渲染。文档插件校验预览窗口来源，只传回图像，下载必须在外层查看器中点击。渲染器在无同源和网络权限的沙箱中运行本地 Mermaid，使用严格模式，禁用 HTML 标签和图表配置指令。生成的 SVG 经过清理并以图片展示。单图最多 5 万字符、500 条边，MDX 每个预览会话最多 64 个图表请求、总计 50 万字符。卸载时关闭端口并移除渲染沙箱。
+
+### 文本限量预览
+
+文件查看器沿用 `ResourceView`、`file.afterRead` 和 `resource.views` 的现有调度。普通下载返回磁盘字节，不能用于需要读后过滤的文本预览。声明了 `read` 服务的查看器通过 `@studio/sdk` 的 `readTextPreview(api, item, {signal})` 请求文本预览。返回值含 `preview` 时仅展示片段，后续调用传入 `{step: preview.step + 1, version: revision, signal}`。请求经原有的 `read` 授权和版本检查，可通过 AbortSignal 取消。普通全文读取、工程解析和二进制流仍使用各自的契约，不会自动截断。第三方查看器需要主动接入文本预览接口。
+
+已授权的整文件只读 Blob 只在查看器本地按同一上限切片和解码，不发送到普通读取接口。上游授权与整文件解密继续由提供方负责。
+
+不超过 1 MiB 时返回完整文本和原有编辑权限。超过时只读取前 64 KiB，返回只读文本、文件版本及 `preview: {step, size, loaded, more}`。后续请求须附带首次返回的 `version: revision`，步数 1 至 4，每步增加 64 KiB。版本变化、缺少声明 `guardsPartial: true` 的宿主保护过滤器、任一匹配的读后过滤器未声明 `partial: true` 或处理失败时拒绝预览。过滤器从上下文 `partial` 识别前缀。片段版本独立于全文保存和流式覆盖的版本，不能用于两者。
+
+隐私插件通过 `file.guard` 识别整文件保护，授权后提供只读内容。普通文本通过 `file.afterRead` 识别脱敏引用。提供方可以返回 `readOnlyReason` 说明处理结果，该字段不授予任何权限。未命中规则时查看器只标注片段预览。隐私插件对每次已加载的前缀重新执行本地规则，保留末尾缓冲，避免展示截断的匹配。自定义规则不可用时拒绝预览。规则只覆盖已读取的范围，不能保证发现依赖后文的任意正则。临时遮去的内容不写入隐私库，不发送模型，不改变磁盘、普通读取和下载的数据。需要长期保护时仍须显式执行脱敏或整文件加密。
+
+编辑器可在 save 时传 `returnRead: true` 获得写前转换、读后过滤后的文本差异和字段标记。保存仍校验完整文件版本。公共 CodeEditor 的可选 onEdit 提供变更范围和按需读取当前模型的函数，只在该编辑器挂载期间有效。轻量模式关闭自动高亮、折叠、缩略图等功能。
+
+### 工作区 ZIP 操作
+
+空间插件通过已有的官方 `archive` 服务调用 `compress`、`extract`、`extractFolder`。压缩在目录同级创建命名 ZIP，根目录压缩结果保存在根目录。打包沿用目录导出过滤。解压只接受受限 ZIP32，最多 2048 项、解压后总计 128 MB。按目标路径执行导入过滤，拒绝越界、链接、受保护路径、同名覆盖和只读写入。文件插件只通过 `file.menu` 提供解压命令。ZIP 和无法解析的文件统一居中展示图标、名称、大小。二级菜单标题中的 `{stem}` 由 SDK 替换为文件名去掉最后一个扩展名后的部分。
+
+## 编辑器内存与复测
+
+空间插件通过 `workspace.content` 打开 `resource.views`。只有文件查看器完成读取和过滤后才知道是否可复用，空间插件无法从文件名判断。SDK 的 `useViewRetention` 只发送布尔意愿。运行时核对来源、窗口和官方身份，拒绝受保护资源与临时 Blob，并通过 `ViewRetention` 通知容器。缺少意愿、插件失效或视图卸载时撤销复用。容器只在内存里维护路径顺序。
+
+- 文件插件只允许不超过 65,536 个 UTF-16 代码单元的小文本和简单 Markdown 参与复用。临时还原、含脱敏字段、加密文件、分段预览和有过编辑的文本模型不参与。新打开的文本编辑器按需并行加载 Monaco。文件监听首次响应与首次读取合并，等待最多 24 毫秒，迟到的重置信号仍会触发重新检查。
+- 空间插件按最近使用顺序最多保留两个后台查看器。不可见且无草稿 12 秒、关闭标签、收到对应文件变更或监听重置时释放后台视图。隐藏的普通编辑器在 1.5 秒后释放编辑界面和统计线程。未保存草稿单独保留，不受复用上限影响。
+- 浏览器仅对程序静态资源按 ETag 复用，带内容哈希的模块可长期私有缓存。入口 HTML、宿主 API、普通文件内容、文件流和隐私服务仍禁止 HTTP 缓存。
+
+文件插件在未保存的文本编辑器离开可见区域时保留内存中的文本模型、撤销历史、视图位置和保存流程，释放 Monaco 界面、工具栏与统计线程。再次显示时从草稿恢复统计。图片和音视频直接使用 Blob 地址，同一文件插件来源在支持 Web Locks 的浏览器中串行读取二进制预览，单个预览输入上限为 256 MiB。解析和渲染还会使用额外内存。
+
+## 官方服务与资源声明
+
+原有视图进程不能持有服务端凭据，也不能执行强制文件过滤。通用 JSON 调用无法处理独立服务的二进制请求与响应。视图通过 SDK 的 `requestProvider` 向同源服务提交请求，`previewAsset` 只读取同源脚本文件，两者都拒绝重定向，服务端插件声明请求与上传大小上限并解析业务参数。插件失效或换代时，宿主撤销该视图的请求令牌并关闭传输和监听。官方清单的 `server` 声明专属路径、上传请求头及离线命令。构建时将服务入口单独打包到程序的 `dist/providers`。宿主只从随程序分发的官方目录加载服务，不执行工作空间或 npm 包提供的服务端代码。服务加载失败时拒绝启动文件服务。请求须通过来源、请求令牌、当前官方身份与服务所有权校验。授权由插件继续验证。视图失效和服务关闭会撤销授权，过滤器在文件服务整个生命周期内按优先级执行。
+
+服务端插件通过 `@studio/sdk/server.mjs` 使用私有存储。工作空间的 `snapshot` 按路径、权限、文件类型及大小取版本快照。替换时先回读暂存内容，由插件核验转换结果，再由文件服务复查源版本。另存使用排他创建。这些操作不向普通 RPC、第三方视图和模型开放。
+
+官方插件用 `assets` 声明浏览器脚本，键为文件名，值用 `entry` 指向插件内入口或用 `module` 指向已安装依赖。资源仅在所属插件站点分发。布局和空间通过 `viewDefaults` 分别声明页面和资源的默认贡献，显式渲染贡献优先。工程搜索匹配启用的 `project.types` 的声明式条件。欢迎卡片统一参与排序、隐藏和占列计算，`frame: "bare"` 表示由卡片绘制标题和外框。
+
+普通视图清单无法描述工程元数据的文件名、字段和格式版本。官方插件可在 `portable.metadata` 声明 `file`、`entryField`、`idField` 及 `required`，由宿主检查入口一致性和必填值，并在导入时生成新标识。`portable.includeHidden` 明确允许工程包和目录 ZIP 携带的隐藏文件，不能放行保留路径。格式不符时不提交工程。
+
+插件停用、移除、安装内容改变或服务关闭时，宿主撤销旧贡献并用已加载的代码调用退出命令。退出失败或超时也会终止旧进程。再次激活等待退出结束。视图按安装内容、版本和贡献描述复用，每次重建注册表都清除已失效的缓存。
+
+### 项目技能接入
+
+工作台初始化和刷新设置快照时，服务端通过文件服务检查工作空间根目录的 `AGENTS.md`。缺失、不可读、链接或 Studio 起止标记不唯一、顺序错误时，技能元数据为 `projectDisconnected: true`、`active: false`。不读取父目录、子目录或环境指引来决定接入状态。该判断不改变扩展安装、信任、环境配置或插件加载。切换技能前服务端再次核对接入状态。
+
+布局通过已声明的 `connectSkills` 服务提交用户确认。该操作只能在当前根目录的固定文件创建或刷新托管区块，不接受调用者提供的路径和正文。只读、标记异常、版本冲突或过滤器要求改变原文时拒绝写入。与 `studio init` 共用读写逻辑。第三方视图不能通过管理扩展权限调用此服务。
+
+普通文件流默认拒绝受保护文件。只有 `file.guard` 明确返回 `exportable: true` 时，目录项才允许下载受保护的磁盘内容。空间插件通过 `readStream(path, { guarded: true })` 要求文件仍受保护，避免旧菜单下载已被解密替换的文件。服务端对路径和打开的文件描述符分别核验保护状态，未命中、缺少授权或检查失败即拒绝。下载仍经过 `file.beforeExport`，不使用解锁会话，也不开放写入。
+
+### 用户界面语言
+
+工作台内置英语（默认）、简体中文、日语、韩语和德语。运行时先将 `zh-CN`、`ja`、`ko`、`de` 词典注册到 `ui.languages`，再加载插件贡献。布局在「设置 → 外观」通过 SDK 的 `configure` 保存选择。服务端只将 `language` 作为跨环境偏好，读写用户 `~/.studio/config.json`，保留同文件的其他配置。局部配置不会覆盖用户语言。只读服务只保留内存选择。保存语言遇到权限拒绝或只读文件系统时，提示用户并在当前服务内临时生效，下次保存成功后清除临时选择。尚未初始化全局环境时允许先保存语言，后续首次全局同步只对仅含有效语言偏好的配置文件放行，不接管其他未托管内容。
+
+启动快照、配置轮询和官方视图共用有效语言。官方静态文案在构建时接入翻译函数，变量文案在渲染时翻译。扩展可贡献 `ui.languages` 资源。保留文件名、用户正文、协议值、规则及模型提示词原文。新增文案需同步核对中英文显示和控件的无障碍名称。
+
+技能详情使用 `skillText` 读取当前环境中已校验的技能。日语、韩语、德语分别读取 `SKILL.ja.md`、`SKILL.ko.md`、`SKILL.de.md`，中文界面读取 `SKILL.zh.md`，缺失时回退到英文 `SKILL.md`。所有版本都检查文件类型、链接数量和大小。翻译版引用的示例和模板随技能一同打包。
+
+在「新建文件」中选择仅提供工程模板的类型时，空间插件优先使用 `project.types` 贡献中与当前语言匹配的 `templatesByLanguage[language]`，没有对应版本时使用 `template`。语言切换不会重写已有工程、技能指引或用户内容。
+
+### 独立语言包
+
+其他语言包通过 `studio plugin install` 安装。参见[日语语言包](../../languages/ja/plugin.json)。在 `contributes.slots` 声明 `ui.languages`、语言 ID、显示名称和非空的 `messages` 字符串映射。内置 `en` 和 `zh-CN` 保留。纯资源包不需要宿主脚本、文件权限或视图。只安装可信来源的语言包。
+
+同一语言可由多个插件补充，按注册表顺序合并，后面的同名词条覆盖前面的词条。缺词回退英文。非内置语言停用或卸载所有对应语言包后，当前工作空间显示英文，原始用户偏好保持不变。
+
+## 从 CLI 展示资源
+
+`studio status` 和 `studio open` 按解析后的工作空间根目录匹配本机实例。用户临时目录中的私有记录按根、端口和实例隔离，服务退出时删除。指定环境或端口时仅匹配该环境或端口。多个匹配要求明确端口。浏览器站点令牌不具备 CLI 控制权限，控制请求通过独立密钥签名并检查时效和重复提交。预览实例不参与发现。
+
+现有跨视图命令不能向调用方确认执行结果。官方清单通过 `externalOpen` 声明目标页面和命令。服务端只接受相对路径列表，通过文件服务验证目录项，拒绝受保护目标。主窗口轮询按可见性和最近焦点选定单个标签页，再向匹配的官方视图投递。视图缺失或未回执时请求在 12 秒内到期，不转交第三方视图。浏览器后台节流可能导致超时。
+
+空间插件合并标签、展开父目录并激活最后一个有效目标，保留草稿。opened 和 focused 分别确认标签已新增或复用，conflict 表示有未保存内容，blocked 和 failed 表示受限或找不到，unconfirmed 表示没有确认。回执不含文件正文，也不授予隐私权限或续期。没有运行实例或浏览器时默认返回 offline 或 no-client。显式传入 `--start` 允许启动后台服务或打开浏览器。
+
+## 公开接口目录
+
+`studio docs sdk [名称]` 和 `studio docs ui [名称]` 读取构建时解析 TypeScript 发布声明生成的离线索引。布局通过 `reference` 读取相同文件。帮助中的运行时条目和插件详情使用 `useExtensionCatalog()`。用 `plugins()`、`plugin(id)`、`slots()`、`services()`、`commands()` 和 `settings()` 查看声明。CLI 对应 `studio plugin interfaces|slots|services|commands|settings [ID] --json`。目录不会执行插件，停用项仅供查阅。条件、可见性与授权仍在运行时检查。
+
+下例为清单片段。入口用 `<Slot name="outline.actions" item={item} />` 渲染。其他插件在 `contributes.slots` 声明相同 slot。context 是公开参数的类型说明，不能传受保护内容。
+
+```json
+{
+  "exposes": {
+    "slots": [{"id":"outline.actions","context":{"item":"Item"},"multiple":true}],
+    "settings": [{"key":"showTitle","type":"boolean","default":true,"access":"readwrite"}]
+  },
+  "consumes": ["workspace.validate-name"],
+  "consumesSettings": ["other.theme:read", "other.theme:write"]
+}
+```
+
+服务由 `provides` 指向 host 的命令，宿主调用 `execute({kind,command,payload})`，kind 为 `service-call`。用 `useExtensionServices().describe(id)` 查声明，`list()` 枚举活跃项，`call(id,payload)` 调用。声明为普通命令的操作也有独立的命令入口，专用服务处理程序不要同时注册为通用命令。
+
+```json
+{"provides":[{"id":"echo","command":"echo","input":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"output":{"type":"string"}}]}
+```
+
+input/output 使用受限 Schema，支持 string、number、integer、boolean、null、带 items 的 array、带 properties 和 required 的封闭 object。标量可加 enum。接口发布者应声明两端类型，未声明的一端没有结构校验。调用者须处理停用、版本变化、拒绝和超时。
+
+公开配置仅接受有默认值的非敏感标量。读写分别要求声明 owner.key:read 与 owner.key:write，插件自身无需声明依赖。read 为只读，readwrite 允许写入。调用 `usePluginSettings(owner)` 的 get 后 set 可检测冲突。subscribe 立即读取初值，之后每 1.5 秒检测变化，返回取消函数。配置存放在当前环境 `workspaces/<id>/public-settings.json`，独立于共享快照。禁止在清单或公开配置中存凭据。
+
+在根目录 `AGENTS.md` 直接按名称和描述匹配任务，匹配后才运行 `studio skill show <id>`。每条描述最多 120 个字符。只把可公开的用途写入技能元数据。索引不含技能正文、安装路径或插件接口清单。`studio skill active --json` 保留作诊断，日常无需预查。
+
+项目选择和取消、技能启停、更新、回退、卸载会重建当前工作目录的有效技能索引。全部停用后保留空标记。请把个人指引写在标记外，区块内部由 Studio 管理。全局环境变更不扫描其他项目。其他已接入项目在下次可写启动时自动刷新已有索引，无需再次执行 `studio init`。未接入、只读、预演和插件预览不写入。内容未变时保留文件时间戳，卸载只移除索引条目，保留项目选择记录。使用显式环境时，刷新和读取应使用相同的环境参数。
+
+项目选择由根目录 .studio/skills.json 保存，只有 ID 和来源匹配、环境启用、完整性与信任通过才进入 `skill active --json`。新接入默认不选，`skill show` 每次重新检查。设置按版本提交，冲突刷新后重试。移除接入区块会停止生效并保留选择，重新接入可恢复。仅技能选择文件不会切换默认环境。用户指定其他环境时，查询应使用同样的 --global、--local 或 --home 参数。
+
+## 工程识别与查看器能力
+
+同一份清单只读取一次，各候选按自己的版本和入口声明校验。多个有效候选由用户选择，使用 `owner:id` 区分不同插件的同名类型。所选插件停用后按文件夹浏览，保留选择直到恢复或重置。单个文件仍按文件查看器规则回退。插件提供多个同后缀工程类型时，在各查看器显式填写 `projectType`，避免误用另一种工程的视图。
+
+在 `project.types` 声明目录后缀和 `identify`。`allFiles`、`anyFiles`、`allDirectories` 分别要求全部文件、任一文件和全部目录，只检查直接子项。使用 `list` 返回的 `item.projectState` 和 `item.projectType`，不要按后缀推断工程。`resource.views` 用 `projectType` 限定工程，并声明 `viewerCapabilities`。`resolveViewer` 返回 `reason` 和 `diagnostics`。使用 `ViewerSwitcher` 的插件在 `consumes` 声明 `layout.open-settings`。能力不授予权限。
+
+```json
+[
+  {"slot":"project.types","id":"book","match":{"dir":true,"extensions":[".book"]},"identify":{"allFiles":["index.json"]}},
+  {"slot":"resource.views","id":"book","match":{"dir":true,"extensions":[".book"]},"projectType":"demo:book","viewerCapabilities":{"preview":true,"edit":false,"convert":true,"export":true},"render":true}
+]
+```
+
+## 公开能力调用
+
+- 用 studio docs 查询 services、actions、events、contexts 或 settings，或按单个完整 ID 查询。构建从各插件 capabilities.mjs 生成清单、dist/capabilities.json 和脚手架类型。新增第三方契约时在 plugin.json 的 provides 数组填写 id、command、kind、输入输出 Schema 与 version。kind 默认为 service。
+- host 在隔离宿主执行，view 操作用 usePublicAction('owner.action', handler) 注册。当前标签内必须恰有一个匹配视图。普通操作返回是否接受请求，用户是否完成操作需要另行核对。pick-file 和 pick-folder 返回用户选中的相对路径，不授予读写权。取消时返回 USER_CANCELLED。内置 server 仅加载 Studio 随包构建的提供方。
+- consumes 精确列出完整 ID，包括事件和上下文。permissions 取声明列出的最小集合。安装、更新和开发预览需核对授权。has 查询激活状态，canCall 异步核对当前授权，实际调用重新检查。服务默认 10 秒，操作默认 60 秒。超时或取消只保证调用方停止等待，写入结果需重新读取。
+- useExtensionContext 订阅最新值。useExtensionEvent(id, refresh, onError, input) 每 1.5 秒比较一次变化标记，初次读取建立基准，可能合并中间变化。先查询初值，变化后重读。卸载会停止订阅。事件不含原文。依赖不可用时停止并通知 onError。
+- 文档服务仅接受识别为 interactive-document:ai 的工程。project.tasks.read 和 project.tasks.write 独立于文件读写。写操作使用对应看板、画布或工程版本。新看板使用接口返回的 new。扩展值按调用方 ID 隔离，限 8192 字符。只读、冲突或过滤器改变原文会中止写入。查看器仍由 resolveViewer 决定。
+- privacy.redact-text 只在调用方输入上应用内置规则，最多 65536 个 UTF-16 代码单元。它不会访问私有词库、模型、令牌、解锁会话或脱敏映射，也不能替代文件过滤器。files.preview-patch 在已打开的文本编辑器中展示修改，确认后进入正常编辑保存流程。
+
+### .ai 工程与任务状态
+
+工程状态只写入 `studio.json` 的 `status`，新建、设置和卡片共用这一值。固定三列的任务状态由 `column` 单独记录。移动任务不改变工程状态。
+
+`todo` · `in-progress` · `done`
+
+看板以固定列 ID 为准，列名和完成标记不会覆盖它。工程状态无法识别时，卡片和 SDK 读取返回默认状态，不改写文件。保存工程设置前须明确选择有效状态。
+
+读取 `interactive-document.get-board` 需要同时声明 `project.tasks.read` 和 `project.info.read`。返回的 status 是工程状态，revision 只用于看板写入。修改工程状态应使用 get-project-status 返回的版本。
+
+只查任务时用 `list-tasks` 或 `get-board-summary`，仅需 `project.tasks.read`。写任务另需 `project.tasks.write`，改工程状态需要 `project.info.read` 和 `project.info.write`。先读初值，再分别订阅工程和看板变化，收到通知后重读。删除时在当前看板请求确认，返回 true 只表示已受理。取消不会删除，确认后用 `get-task` 核对。
+
+```tsx
+useExtensionEvent('interactive-document.status-changed', refreshStatus, onError, { project })
+useExtensionEvent('interactive-document.board-changed', refreshTasks, onError, { project })
+const actions = useExtensionActions()
+const requestDelete = () => actions.run('interactive-document.delete-task', {
+  path: project, id, expectedRevision: board.revision,
+})
+```
+
+## 思维导图查看器接口
+
+文件插件提供三个查看器。工程目录使用 mindmap，XMind、FreeMind 和 OPML 使用 mindmap.exchange，Markdown 可选 mindmap.markdown。查询目录声明时传入 dir 为 true。打开前检查实际工程类型和访问权限。
+
+在 `consumes` 中只声明实际调用的接口。`files.list-formats`、`files.list-viewers`、`files.detect-format` 和事件 `files.viewers-changed` 默认查单个文件，传 `{ "dir": true }` 查目录。后缀只提供候选。`workspace.list-projects` 需要 `workspace.projects.read`，确认 `projectType` 为 `files:mindmap`，入口是 `map.json`。单个同后缀文件和空目录都不算工程。使用 `files.get-capabilities` 查询声明，能力不授予权限。仅在用户操作时调用 `workspace.open-with`，声明 `workspace.tabs.run` 和 `read`。外部格式先转换为副本再编辑。不要把 `mindmap` 当作插件 ID，也不要直接写类型映射。
+
+```json
+{
+  "consumes": ["files.detect-format", "files.get-capabilities", "workspace.open-with"],
+  "permissions": ["workspace.tabs.run", "read"]
+}
+```
+
+```tsx
+const services = useExtensionServices()
+const actions = useExtensionActions()
+const inspectFolder = () => services.call('files.detect-format', { name: 'Trip.mindmap', dir: true })
+const inspectViewer = () => services.call('files.get-capabilities', { owner: 'files', id: 'mindmap' })
+const openOutline = () => actions.run('workspace.open-with', {
+  path: 'Trip.md', owner: 'files', id: 'mindmap.markdown'
+})
+```
+
+## 资源创建与转换
+
+声明 resource.types 的 match、create.schema、uiSchema 和 template。工程另用 project.types 校验结构。通过 workspace.preview-create 预演，再用 workspace.create-resource 创建。脑图用 files.get-mindmap 获取节点和版本，写入必须带 expectedRevision。 在 consumes 逐项声明调用并申请 read 和 write。创建时用 owner:id 指定 type，或以 dir 和路径选取默认项。values 为 JSON 对象字符串。转换须同时声明入口和转换器服务。旧图由用户确认后再调用 files.upgrade-mindmap，传 confirm 和版本。冲突后重新读取，禁止自动覆盖。
+
+查询现有路径时，`workspace.resolve-resource` 与界面共用声明式匹配规则，检查查看器条件、工程身份和当前启用的提供方。创建范围与查看范围分别验证。只声明 `projectType` 的阅读器可以查看该类型的工程，不能成为所有目录的默认项。「以文件夹方式打开」期间，`workspace.get-current-folder` 返回当前工程目录。
+
+在 `workspace.list-resource-types` 和 `workspace.resolve-resource` 中，`extensions: ["*"]` 表示对应 `dir` 的通用查看器，不授予创建能力。映射行的 `type === "*"` 表示通用默认项。当前查看器用 `resolveViewer` 查询。
+
+`workspace.list-resource-types` 的 `extensions` 包括可打开的后缀，创建范围请看 `createExtensions`。例如 Files 能查看 `.mdx`，Markdown 创建器只注册 `.md`。查询已有路径用 `workspace.resolve-resource`。`useSlotMappings` 按 `slot`、`ctx.item.dir` 和 `type` 区分同后缀映射。`exampleConsumes` 列出运行示例还需声明的服务，不会自动授权。
+
+通过 `workspace.create-file`、`workspace.create-project` 或 `workspace.request-create` 打开统一的「新建文件」。在 `resource.types` 声明表单，由宿主使用 `@studio/ui` 的 `DialogForm` 和 `SchemaForm` 渲染，无需另加菜单。 仅文件模板支持保留自定义后缀，预览和创建时显式传入 `type`, `dir: false`, `useFileName: true` (`workspace.preview-create`, `workspace.create-resource`).
+
+- `workspace.list-resource-types`, `workspace.get-resource-type`, `workspace.resolve-resource`, `workspace.list-creators`, `workspace.get-create-schema`, `workspace.request-create`
+- `resource.converters` → `workspace.list-converters`, `workspace.import-resource`, `workspace.export-resource`, `workspace.convert-resource`
+- `files.validate-mindmap`, `files.list-topics`, `files.get-topic`, `files.get-topic-path`, `files.search-topics`
+- `files.create-topic`, `files.update-topic`, `files.move-topic`, `files.duplicate-topic`, `files.reorder-topics`, `files.delete-topic`, `files.batch-topics`
+- `files.active-mindmap`, `files.selected-topic`, `files.mindmap-changed`, `files.topic-selection-changed`, `files.mindmap-view-changed`
+
+
+```json
+{"slot":"resource.types","id":"note","title":"Note","match":{"dir":false,"extensions":[".note"]},"create":{"schema":{"type":"object","required":["title"],"properties":{"title":{"type":"string","maxLength":100}}},"uiSchema":{"title":{"defaultFrom":"name"}},"template":{"$text":"# {title}"}}}
+```
+
+```ts
+const services = useExtensionServices()
+async function create() {
+  const input = { type: 'files:mindmap', path: 'Trip.mindmap', values: JSON.stringify({ title: 'Trip' }) }
+  const plan = await services.call('workspace.preview-create', input)
+  return services.call('workspace.create-resource', input)
+}
+async function add(project: string) {
+  const map = await services.call('files.get-mindmap', { project })
+  if (!map.stable) return
+  return services.call('files.create-topic', {
+    project, expectedRevision: map.revision, parentId: map.topics[0].id, title: 'Plan'
+  })
+}
+```
+
+```sh
+studio docs service workspace.get-create-schema --json
+studio docs service files.batch-topics --json
+studio docs action workspace.request-create --json
+studio docs ui SchemaForm --json
+```
+
+### 第三方插件与资源表单
+
+用 JSON.parse 解析 workspace.get-create-schema 的返回值，交给 @studio/ui 的 SchemaForm。将表单值序列化到 values。通过 useSlotMappings 读取默认项，只有用户在设置中能更改。创建时指定 type，或用 dir 和 path 匹配默认创建器。
+
+```json
+{
+  "permissions": [
+    "read",
+    "write"
+  ],
+  "consumes": [
+    "workspace.get-create-schema",
+    "workspace.preview-create",
+    "workspace.create-resource",
+    "workspace.list-converters",
+    "workspace.export-resource",
+    "files.export-resource",
+    "workspace.import-resource",
+    "files.import-resource",
+    "files.get-mindmap",
+    "files.create-topic"
+  ]
+}
+```
+
+
+```tsx
+import { useState } from 'react'
+import { useExtensionServices, useData } from '@studio/sdk'
+import { Button, SchemaForm } from '@studio/ui'
+
+function CreateMap() {
+  const services = useExtensionServices()
+  const [value, setValue] = useState({})
+  const type = 'files:mindmap'
+  const { data } = useData(async () =>
+    JSON.parse(await services.call('workspace.get-create-schema', { type })), [])
+  const create = async () => {
+    const input = { type, path: 'Trip.mindmap', values: JSON.stringify(value) }
+    await services.call('workspace.preview-create', input)
+    await services.call('workspace.create-resource', input)
+  }
+  return data && <><SchemaForm {...data} name="Trip" value={value} onChange={setValue} />
+    <Button onClick={create}>Create</Button></>
+}
+```
+
+### 转换授权与节点版本
+
+在 consumes 同时声明 Workspace 路由和实际转换器服务，用 workspace.list-converters 查询 service。传 converter 可指定提供方。节点写入使用最近一次返回的 revision 作为 expectedRevision。遇到 VERSION_CONFLICT 时重新读取并核对修改。旧图须经用户确认后调用 files.upgrade-mindmap。
+
+```ts
+const services = useExtensionServices()
+const exportMap = () => services.call('workspace.export-resource', {
+  path: 'Trip.mindmap', target: 'Trip.opml', converter: 'files:mindmap.export'
+})
+const importMap = () => services.call('workspace.import-resource', {
+  path: 'Trip.opml', target: 'Copy.mindmap', converter: 'files:mindmap.import'
+})
+```
+
+- `files.list-converters`, `files.convert-resource`, `files.import-resource`, `files.export-resource`
+- `files.focus-topic`, `files.edit-topic`, `files.expand-topic`, `files.collapse-topic`
+- `files.set-mindmap-layout`, `files.set-mindmap-connection`, `files.fit-mindmap`, `files.center-mindmap`, `files.undo-mindmap`, `files.redo-mindmap`
+
+
+SchemaForm 支持字符串、数字、整数、布尔、字符串数组和嵌套对象。visibleWhen、disabledWhen、requiredWhen 按同级字段等值判断。模板支持 $localized（按语言选择静态文本，默认 en）、$field、$context（name）、$generate（uuid）和带 `{field}` 的 $text。工程模板最多 32 个直接子文件。转换贡献声明 match 与 converter，含 operation（import 或 export）、targets 和本地 service 名。按原调用方权限检查。批量节点操作共用版本并一次保存，排序须提供完整子节点 ID 列表，移动位置按移除后从零计数。XMind、FreeMind、OPML 和 Markdown 交换保留主题树，不保证原厂样式。
+
+## 多语言文档
+
+通过 `@studio/sdk` 的 `useTranslation()` 使用英文键，通过 `ui.languages` 注册译文并保留占位符。工程状态和看板列存储 `todo`、`in-progress`、`done`，仅在展示时翻译。框架提供通用的语言偏好、文件访问和服务调度。MDX 入口匹配、跟随语言开关及保存路径由交互文档插件负责。
+
+交互文档插件以 index.mdx 为英文默认入口，在同目录添加 index-zh.mdx 或 index-zh-CN.mdx。设置 → 插件 → 文档 → 工程设置中的「跟随界面语言」默认开启，依次匹配完整语言、基础语言、默认入口。关闭后始终显示默认入口。插件指定的有效入口优先于 studio.json 的 entry。例如 docs/home.mdx 对应 docs/home-en.mdx。仅 MDX 自动匹配，不自动翻译。编辑当前显示的实际文件，可通过工程文件树或链接并排打开原文和译文。每个窗口按自身路径和权限读取、保存，自动入口失效也不影响其他文件。各版本共享画布、看板和素材，随工程一起导出。切勿把匹配结果写回清单。
+
+`followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
+
+```json
+{
+  "permissions": ["read", "project.info.read"],
+  "consumes": ["interactive-document.list-document-languages", "interactive-document.resolve-document-entry"]
+}
+```
+
+```ts
+const api = useExtensionServices()
+const project = 'Demo.ai'
+const variants = await api.call('interactive-document.list-document-languages', { project })
+const { base, entry, language, matchedLanguage, following } =
+  await api.call('interactive-document.resolve-document-entry', { project })
+```
+
+关闭跟随后使用默认入口。切换时如有未保存的编辑，画布会等待保存完成。可通过工程文件树或链接并排打开原文和译文。每个窗口按自身路径和权限读取、保存，自动入口失效也不影响其他文件。 画布中用不带 src 的 Program 节点跟随入口。保留默认文件，即使有译文也不能删除。避免同时使用 index-zh-CN.mdx 和 index-zh_CN.mdx，同一语言有多个候选时会跳过该语言。
+
+list-document-languages 在关闭跟随时仍列出可用译文，路径相对于工程。resolve-document-entry 返回当前偏好对应的入口，回退到默认入口时 matchedLanguage 为空字符串。它不代表编辑器当前的保存目标。保存时使用编辑开始时绑定的路径和版本。两个接口只返回元数据，不能读取正文。
+
+## 插件授权与加密
+
+项目插件的本机信任记录绑定安装目录、插件 ID、内容摘要、包名、注册源、本地构建标记和授权权限。旧记录不包含完整来源时，自动发现的项目插件需重新确认。授权权限必须是清单声明的子集。预览不能读写正式插件存储。撤销一项授权会同时取消该范围的待确认申请，隐私服务停用或热替换会清除待确认申请和已授予的权限。
+
+编译视图通过注册器调用隐私插件。用 `useAuthorization()` 请求授权，用 `useEncryption()` 加解密本插件的数据，用 `useSecrets()` 保管凭据，用 `usePrivacy()` 调用现有的内置规则检查、脱敏和文件保护窗口。普通存储只保存密文。隐私库独立保管密钥和凭据，更改普通存储目录不会搬迁隐私库。卸载后保留加密数据，删除隐私库会导致密文无法恢复。
+
+```json
+{
+  "services": ["pluginStorage"],
+  "permissions": ["plugin.storage.read", "plugin.storage.write", "privacy.authorize.run", "privacy.encrypt.run", "privacy.decrypt.run"],
+  "consumes": ["privacy.prepare-grant", "privacy.approve-grant", "privacy.grant-status", "privacy.revoke-grant", "privacy.encrypt", "privacy.decrypt"]
+}
+```
+
+```tsx
+const auth = useAuthorization()
+const encryption = useEncryption()
+const data = pluginStorage(useStudio(), 'data')
+
+async function saveDraft(text: string) {
+  const old = await data.read('draft')
+  if (!await auth.request('encrypt')) return
+  await data.write('draft', await encryption.encrypt(text), old?.revision ?? null)
+}
+
+async function openDraft() {
+  const row = await data.read('draft')
+  if (typeof row?.value === 'string' && await auth.request('decrypt'))
+    return encryption.decrypt(row.value)
+}
+```
+
+从用户操作调用。默认 `once` 授权在两分钟内有效，首次尝试即消费。可传 `{mode:'timed', minutes:5}`（1–60 分钟）或 `{mode:'session'}`（本次解锁）。授权限定当前工作台、安装身份、运行版本和操作范围，同一服务中的该插件视图共享。锁定、超时、停用、替换或重启后失效。取消返回 false，服务不可用、只读、预览、未授权或认证失败时拒绝。不得降级到明文。设置中的隐私页提供撤销、用量和最近 100 条内存记录。解密会把本插件数据交给申请插件，撤销无法收回已经返回的数据。授权不包含文件原文、私有词库、其他插件的数据或隐私库会话。
+
+每个操作都要声明对应的 consumes。加密输入为 JSON 或 Uint8Array，含类型标记最多 1 MiB，密文使用 Base64，普通存储的每项 1 MiB 限额仍生效。文件保护通过 `usePrivacy().openProtection(path)` 请求官方确认，需 `privacy.open-protection`、`privacy.dialogs.run` 和 `read`。
+
+凭据操作分别申请 `secret-has`、`secret-set`、`secret-remove`，消费对应的 `privacy.secret-has` 等服务。检查需 `privacy.secrets.read`，写入和删除需 `privacy.secrets.write`。使用 `inspect(key)` 获取存在标志与版本，新增用 `set(key,value)`，更新用 `set(key,value,revision)`，删除用 `remove(key,revision)`。版本冲突后重新查询。每项最多 64 KiB，每个安装最多 1024 项。接口不返回凭据明文。
+
+自定义操作在 `contributes.authorizations` 声明，例如 `[{"id":"export","title":"导出报表"}]`，并消费 `privacy.consume-grant`。调用 `auth.request('export')` 后在实际执行前调用 `auth.consume('export')`。自定义确认由业务插件接入，不会授予宿主文件权限。不得把 `status()` 的结果当作凭证。
+
+## 视图与进程回收
+
+组件中心与文档画布按需加载。欢迎页的固定高度卡片进入可视区附近时再挂载，已挂载卡片滚出视口仍保留本地状态。全局快捷键与权限监听保持挂载。仅执行官方服务授权检查的隔离进程空闲 5 秒后退出。发生有状态调用后，进程按插件生命周期管理。
+
+## macOS App
+
+macOS 可选安装 `~/Applications/Studio.app`，重复安装可切换模式。
+
+- `studio app install` 默认用浏览器打开，等同于 `studio app install --browser`。
+- `studio app install --window` 使用系统 WebKit 独立窗口，窗口使用临时网站数据。可通过 Studio 菜单复制工作空间地址或在浏览器打开。
+- 首次启动必须选择可写的默认空间。目录丢失或不可用时重新选择，取消不会创建目录。安装时可用 `-w "/路径/项目"` 预设默认空间。配置保存在 `~/.studio/app/workspaces.json`。
+- 在其他目录执行 `studio` 会登记运行中的终端空间，App 保持在当前目录。App 已连接时不会另开浏览器，未连接时可用 `--no-open` 跳过打开浏览器。点击左侧目录名展开卡片，保存编辑后手动切换。点击星标并确认更改下次启动的默认空间。
+- 点击在线卡片地址复制本机链接，或用 `studio app status` 查看。粘贴到同一台 Mac 的 Codex 浏览器即可独立访问该目录。链接仅在服务运行时有效，不含 App 管理权限。各页面独立保留草稿，保存时检查文件版本。
+- `studio app uninstall` 只移除启动器。更换 Node.js 或 Studio 安装路径后重新安装启动器。
+通过私有控制记录发现本机实例。App 用一次性凭据建立会话，空间插件通过宿主校验来源与会话后查询目录、更新默认值或请求切换。切换前校验目标与配置版本，目标服务仅允许来自原页面的一次导航。各空间独立执行权限检查，隐私授权互不继承。
+
+文件插件的 ONLYOFFICE 转换仅限官方视图。个人地址保存在 `~/.studio/office-preview.json`，默认为空。HTTP 和 HTTPS 支持域名、IPv4 或 IPv6 地址，拒绝重定向。需要 ONLYOFFICE Docs 10.0 及以上并启用 `/converter/from-file`。Studio 以 multipart 先发送转换参数或 JWT，再发送文件，直接读取响应中的 PDF。仅可确认发送普通工作空间文件，限制 64 MiB，核对文件版本与导出过滤结果。转换超时为 60 秒，不开放监听端口，不接受下载链接。
+
+## 全局更新
+
+用 npm 全局安装的 Studio 执行 `studio update --check` 或 `studio update --dry-run` 预演。执行 `studio update` 安装 npm 的 latest 版本，同步全局官方插件和技能，并按原有模式刷新已安装的 macOS 启动器。保存工作后重启运行中的服务和窗口。
+
+执行 `studio update --all --dry-run` 可同时检查全局第三方 npm 插件、技能和工具包。核对权限和工具包变更后执行 `studio update --all --yes`。本地部署的插件会跳过，工具包成员按清单更新。主程序、已安装的启动器和本次涉及的全局扩展在同一事务中更新。准备阶段检查失败或缺少授权会取消整次更新。切换或最终校验失败时自动还原旧文件和安装记录。如进程中断，再次执行 `studio update` 会先处理未完成的事务，恢复后再执行更新。恢复失败时请保留恢复记录。项目环境仍需单独同步。
+
+更新进程、恢复进程或已登记的子进程仍在工作时，其他写入和恢复请求会被拒绝。中断后请用原全局安装执行 `studio update`。本次只处理恢复，未提交的事务还原旧版本，已提交的事务只完成清理。若文件发生变化或备份无法验证，请保留 `~/.studio/.updating/` 和 npm 暂存目录，排除冲突后重试。不要手动删除锁或备份。
+
+### 插件安全诊断
+
+执行 `studio doctor --security` 可在不启动插件的情况下检查已安装插件。加 `--global` 只查全局环境，加 `--json` 输出可解析的报告。普通 `studio doctor` 也包含报告。请结合 `active` 判断是否生效，`services` 表示按声明和授权可用的宿主服务，停用的插件也会列出。
+
+- `blocked` 表示文件无法验证、入口无效、安装包身份冲突或授权不一致。请核对安装记录和可信备份，`--yes` 无法跳过检查。
+- `review` 标出敏感权限、新增授权或可能替换的视图。确认前请核对发布者和插件用途。`notice` 提示待授权或历史记录不可用。
+- `clear` 表示本次检查未发现异常。静态诊断不能证明插件安全，文件和安装记录同时被修改时可能无法识别。
+
+安装前执行 `studio plugin install PACKAGE --dry-run`，更新前执行 `studio plugin update ID --dry-run`。核对拟授予的权限后再使用 `--yes`。工具包和批量更新复用相同检查。更新后如有对应的事务快照，报告会列出相比上一版新增的授权。
+
+内容和版本均未改变时，更新会保留上次回退快照。单独批量更新插件或技能时跳过工具包成员。用 `studio toolkit update ID --dry-run` 核对将移除的成员。批量更新有失败项时返回非零退出码。回退会校验备份文件和授权，不会自动授予本机信任。恢复复制的项目后可用 `studio doctor --security` 核对状态。
+
+官方服务处理器通过当前已认证视图的身份和显式版本调用已声明的服务端服务，复用注册器的权限与输入输出检查。文件插件按次申请 privacy.encrypt 和 privacy.decrypt 授权，密钥与目标地址一起加密，解密后仅在服务端签名。设置接口只返回地址和密文版本。测试连接使用内置 DOCX，核验返回 PDF 中的样本文字，不读工作空间文件、不保存设置。

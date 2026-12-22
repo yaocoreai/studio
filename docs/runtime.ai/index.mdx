@@ -1,0 +1,530 @@
+# Studio runtime and verification
+
+[Simplified Chinese](index-zh.mdx) · [Feature guide](../features.ai/index.mdx) · [Back to Studio](../../README.md)
+
+Workspace offers two single-view slots below the tabs without arguments or file contents. With no workspace.canvas provider, Workspace arranges existing tab editors. Files contributes files.difference to workspace.difference and reads saved versions via the file service, showing errors on denial. If unavailable, the difference option disappears and active comparisons return to tabs. Replacements must declare their own permissions and services. Workspace and interactive documents share CanvasWindowHeader and useCanvasZoom from @studio/ui. Each host handles close, layout, retention and permissions. CodeEditor accepts original for a read-only diff, initialScrollTop and onScrollTop for scroll restoration.
+
+Both canvases use `useCanvasElements` from `@studio/ui`. Its menu and SVG layer emit geometry. The host supplies a viewport and window bounds and owns persistence. `readCanvasLines` validates line data, `resolveLines` projects anchored endpoints and `lineBounds` supplies extents. Interactive documents store the optional `studioLines` array separately from nodes. Anchors reference node IDs, edges and fractional offsets.
+
+In Markdown, MDX and HTML previews, use `#section` to jump within a page or `./guide.md#section` to follow a relative link. Confirming opens a Workspace tab. Inside an interactive document, files within the project open on its canvas. Existing windows are brought into view.
+
+Only official viewers can relay document links. The host binds requests to the mounted source, validates the frame origin, window and user activation, then resolves relative paths within the workspace. After confirmation it lists the destination directory and rejects missing, blocked or guarded entries. Protected blobs cannot request navigation. HTML uses a nonce for the built-in listener only. The opaque sandbox blocks author scripts. HTTP and HTTPS links require confirmation and open separately.
+
+## Development
+
+Run `npm run dev` from the repository. The development process watches source packages, plugins, skills, presets, tools and build configuration. It does not search the open workspace for extensions. The first build and dependency changes trigger a full build. Later changes use the import graph and a cache under `node_modules/.cache/studio`. A failed compile retains the last successful build.
+
+A view update replaces the affected iframe and clears its component state. Updating the layout remounts its children. Server changes restart on the same port and invalidate unlock sessions. The main window reports unsaved edits to delay publication until the edits are saved, discarded or the tab stops reporting for more than 90 seconds. Save temporary inputs that do not participate in this mechanism.
+
+## Local plugin preview and deployment
+
+`studio plugin dev` builds only an explicit source directory or the chosen environment's `development/plugins/<id>`. Dry runs validate manifests, required plugins and declared entry paths without executing build dependencies. Do not use the target environment’s installation directory as source. Preview builds and deployment reject syntax errors in host and HTML view scripts before replacing a working version. The preview overlays the installed record in memory and uses ordinary third-party permissions. The workspace, preferences and other plugins remain in the selected environment.
+
+A 500 ms scan skips hidden entries, links and node_modules. Restart after dependency changes. Failed builds and changes to permissions or services leave the previous generation active. Unsaved edits delay replacement until cleared or until a tab has stopped reporting for 90 seconds. Successful replacement revokes old sessions and remounts the view. Stopping cleans up the watcher and temporary builds.
+
+`studio plugin deploy` builds a fresh package with metadata, manifest and declared runtime entries. It uses the existing installation transaction, integrity checks, trust records and rollback snapshots. Bulk npm updates skip localBuild records. Keep secrets out of bundled code. See [Personal and project plugins](../../README.md#personal-and-project-plugins).
+
+## Plugins and slots
+
+The host supplies registration, lifecycle, scheduling, isolation, permissions and services. Only one layout can mount at `shell.root`. Without a layout, server operations and the CLI remain available.
+
+<table>
+  <thead>
+    <tr><th>Official plugin</th><th>Responsibility</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>`layout`</td><td>Navigation, appearance, settings container, actions and overlays</td></tr>
+    <tr><td>`dashboard`</td><td>A 12-column grid of `dashboard.widgets` contributions</td></tr>
+    <tr><td>`workspace`</td><td>Directory tree, file operations, tabs, favorites and resource opening</td></tr>
+    <tr><td>`privacy`</td><td>Redaction, encryption, vault access and review</td></tr>
+    <tr><td>`files`</td><td>Format detection, file previews, editing and saving</td></tr>
+    <tr><td>`interactive-document`</td><td>Document projects, canvas, board and project exchange</td></tr>
+  </tbody>
+</table>
+
+Keep official IDs reserved. A third-party plugin can replace a public view using its own plugin ID and the same slot and contribution ID. For example, add the following entry to `contributes.slots`.
+
+```json
+{ "slot": "layout.content", "id": "dashboard", "render": true }
+```
+
+The first eligible replacement by ascending order keeps the original position. Disabling or uninstalling the replacement restores the official view. Replacements must declare their own permissions. Protected processing, protected content and plugin-specific settings remain with their owners.
+
+Define the slot provider, context, contribution, command and permission checks before implementing a view. Use `@studio/sdk` for host operations and `@studio/ui` for shared controls. Release subscriptions, views, timers and tasks on deactivation. Handle missing optional providers and deny operations when required checks are unavailable.
+
+## Standalone project plugins
+
+With the Studio CLI on PATH, run `studio plugin create outline`, then run `npm install`, `npm run typecheck`, `npm run build` and `npm pack` inside the new directory. In a disposable workspace, inspect the local tarball with `studio plugin install /path/to/package.tgz --local --dry-run`. After reviewing permissions, replace `--dry-run` with `--yes`. Launch `studio --local` and choose **Workspace → New file → outline**. Only build trusted projects. The build runs the project's esbuild and resolves `@studio/sdk` and `@studio/ui` from Studio. The scaffold includes matching types.
+
+The public `Button` from `@studio/ui` infers React button events for double-clicks and drag and drop without requiring the host styling library. Dragging grants no file access.
+
+The workspace combines matching `project.templates` and `project.types` contributions and opens directories via `resource.views`. Keep the manifest and entry contribution order identical. Use `projectFiles(useStudio(), item.path)` for project-relative operations. Declare list, read, watch and pack with workspace read permission, save (including create) and unpack with write permission. Unsubscribe watchers on unmount. Pass the latest revision to save existing files and retain unsaved edits on conflicts. Saves are per file. Binary attachments use download and upload.
+
+Editor helpers from `@studio/sdk` include `canvasPoint` and `zoomAt` for a translated and scaled viewport, `boxSelection` for intersecting rectangles and `editHistory` for undo and redo of immutable snapshots. Use `dragFile` and `droppedFile` to transfer paths. Check project membership and use the file service to read dropped files.
+
+Third-party compiled views cannot write to the clipboard directly. In `resource.views`, call `copyResourcePath()` on user activation. The official parent checks the sender, focus, activation and resource, then copies only its own workspace-relative path. No caller text is accepted. Protected items, temporary Blobs, browser denial and timeouts reject the request. Offer manual selection on failure.
+
+Declare `portable` with an extension and entry. Pack returns a Blob. Unpack targets a new directory. The server binds the format to the active plugin ID, rejects hidden file exceptions and applies import/export filters. For a separate preview script declare `"assets":{"preview.js":{"entry":"src/preview.ts"}}`, include preview.js in package files and call `previewAsset('preview.js')` on the plugin origin. Disabling removes contributions and revokes sessions.
+
+## Views and services
+
+Declare the services a plugin needs in its manifest. Examples include `list`, `watch`, `download` and `upload`. Use `settings.content` for plugin details and `layout.overlay` for workbench dialogs. Use `ConfirmDialog` for local decisions and `GlobalPrompt` for decisions across views. Describe irreversible effects and focus cancellation by default. Use `useStudio().notice(message, tone)` for short feedback.
+
+A viewer modal covers only its own iframe. Viewers use `GlobalPrompt` for workbench-wide decisions. The layout queues requests in order. Its optional `preview` array contains display-safe changes with `label`, `before` and `after`. Keep drafts and revision checks in the originating view. Never send protected originals. Use `layout.overlay` for complex forms and avoid cross-frame DOM access.
+
+Third-party plugins must declare `layout.show-prompt` in `consumes` and `layout.prompts.run` in `permissions`. For the SDK API, call `useExtensionActions()` from `@studio/sdk` at component scope and run `actions.run("layout.show-prompt", options)` on click. The result includes `confirmed`, `value` and `choice`. Cancellation returns confirmed false. Missing permission rejects the request. Confirmation grants no write access. Each plugin can have one pending prompt with a default timeout of 60 seconds. Never send passwords, tokens or protected originals. Inspect the contract with `studio docs action layout.show-prompt --json`.
+
+Use your own `layout.overlay` contribution for conditional fields, validation and multi-step editing. Set `surface: "overlay"` and `render: true` in the manifest. Declare an action in `provides` with `kind: "action"`, `runtime: "view"`, `visibility: "private"`, matching `id` and `command`, and object schemas for `input` and `output`.
+
+Call `useOverlayLauncher` in the nested view. In the overlay, use `useOverlayForm` with the same qualified ID. Render `Modal` and `DialogActions` from `@studio/ui` while a request is present. Keep the draft on validation failure. Call `request.submit(result)` on success or `request.cancel()` on cancel or close. Cancellation resolves to `null`. Pass `request.signal` to asynchronous work.
+
+**Saving custom forms**
+
+- **Plugin settings**. Declare `profile` in `exposes.settings` as a `readwrite` string with an empty default. Use `const prefs = usePluginSettings('probe')` and `await prefs.snapshot('profile')` to load the value and revision. Pass the original revision to the overlay and save all fields together with `await prefs.set('profile', JSON.stringify(value), revision)`. These public settings are scoped to the workspace. Other plugins need matching `consumesSettings` declarations. Store only small, non-sensitive values.
+- **Workspace files**. The example declares services `list`, `read`, `save` and permissions `read`, `write`. Use `workspaceFiles(useStudio())`. Create with `files.write(path, text)`. To update, pass the revision from the initial `files.read(path)` as the third argument. Read back the filtered file and check the revision and fields. Do not treat a failed read as an empty file.
+
+Reload on each open. Disable repeat submissions while saving and call `request.submit(result)` only after success. Keep the draft and show errors on read-only, denied or conflicting writes. A timeout cannot undo a committed write.
+
+Private actions need no `consumes` or `layout.prompts.run` in the same plugin. Other plugins cannot call them even with a consumption declaration. The default timeout is 60 seconds. Pass `{ timeout: 300000 }` for longer forms. Handle `VIEW_BUSY`, `VIEW_UNAVAILABLE`, `TIMEOUT` and `ABORTED`. Submission returns data. Writes still require authorization and revision checks. Never pass credentials or protected originals.
+
+Third-party HTML views run in sandboxed frames without same-origin access. Scripts require a declared `viewScript`. The message channel exposes `studio.execute(command, payload)` and `studio.onChange`. Keep the returned unsubscribe function. Do not access another plugin’s DOM, private modules or credentials. Use declared host services. Official provider requests use `requestProvider` and preview assets use `previewAsset`. Both reject redirects.
+
+## File operations
+
+The startup directory defines the workspace. The root `.studio` is read-only through workspace operations. Nested markers do not change permissions or select another environment. Contribute directory actions to `folder.menu`, file actions to `file.menu` and project actions to `project.menu`. Commands receive workspace-relative paths. Conditions can disable menu items. The server checks permissions and current file state again on execution.
+
+All file entry points use the file service and its ordered filters.
+
+<table>
+  <thead>
+    <tr><th>Stage</th><th>Contract</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>After reading</td><td>`file.afterRead`</td></tr>
+    <tr><td>Before writing</td><td>`file.beforeWrite`</td></tr>
+    <tr><td>Before importing</td><td>`file.beforeImport`</td></tr>
+    <tr><td>Before exporting</td><td>`file.beforeExport`</td></tr>
+  </tbody>
+</table>
+
+Pass unmatched ordinary files through unchanged. Preserve revisions for saves and subsequent preview chunks. Text up to 1 MiB retains its usual editing permissions. Larger files start with a read-only 64 KiB preview and a version for subsequent requests. A hidden dirty editor keeps its model, undo history, view position and save state while releasing visible controls.
+
+The official privacy provider uses the prebuilt SQLCipher driver installed by npm. A local workspace can create storage before global initialization. The first global sync preserves existing user storage directories and rejects links and unknown entries. Locking ends live scans. The dashboard can still display the last complete counts and timestamp for this workspace.
+
+The privacy plugin owns transformations. Unlocking the trusted interface does not grant access to AI, ordinary file readers, third-party views, download streams or indexes. Keep decrypted originals out of shared state, model requests, logs and caches. Never save a temporarily revealed view back to disk. See [Privacy](../features.ai/index.mdx#privacy).
+
+Manual selection encryption uses the saved revision and LF-normalized UTF-16 offsets from the editor. The privacy plugin rejects overlaps with existing references and ranges spanning structured fields. After confirmation the write filter protects the entire range as one record without calling a model or adding a rule.
+
+Trusted internal single-file saves can supply `verifyFilteredText` to check the final text after all write filters. Only an explicit true permits the write. Reviewed redaction and manual encryption use this check to cancel writes when a filter is missing, the result changes, or the session expires.
+
+## Projects and skills
+
+A project type contributes a default `template` and can provide `templatesByLanguage` keyed by locale. The workspace chooses the matching variant when creating a project. Existing content stays unchanged. Use the project exchange commands for Studio document packages and validate entries before extracting them.
+
+Studio checks only the workspace root’s `AGENTS.md` for a unique, ordered pair of `<!-- studio:begin -->` and `<!-- studio:end -->` markers. Missing, unreadable, linked or malformed instructions leave project skills inactive. This does not change installation, trust or environment settings. Explicit connection appends instructions to the current project after checking the file revision. Repair partial or duplicate markers manually.
+
+## Localization
+
+Studio includes English (default), Simplified Chinese, Japanese, Korean and German. The runtime registers the bundled `zh-CN`, `ja`, `ko` and `de` dictionaries in `ui.languages` before plugin contributions. Appearance settings call `configure` to persist the user language in `~/.studio/config.json`. Read-only sessions retain changes in memory. If the system denies write access, Studio warns the user and keeps the selection in memory until the server stops or a later save succeeds. Contribute resources through `ui.languages` and use the SDK translation hook for dynamic labels. Include accessible names, dialog errors, menu items and search terms. Preserve filenames, user content, protocol values and actual model prompts.
+
+The `skillText` service checks the installed skill and reads the corresponding `SKILL.<locale>.md` when available. It tries the primary language (for example, `SKILL.zh.md` for zh-CN), then the English `SKILL.md`. All paths enforce file type, link count and size restrictions. Package translated references and examples with the skill.
+
+## Verification
+
+Use a temporary HOME, workspace and browser profile with synthetic data. Run `npm run typecheck` and `npm test` in order. Include narrow screens, scrolling, keyboard navigation and both languages. Use `npm run test:architecture` for plugin boundaries. Check editor drafts, watcher handoff and recovery manually.
+
+### Language packages
+
+Use a plugin manifest with a declarative `ui.languages` contribution. See the [Japanese language pack](../../languages/ja/plugin.json). Use a locale ID, a native title and a nonempty string dictionary. The built-in IDs `en` and `zh-CN` are reserved. A dictionary needs no permissions, scripts or views. Install only trusted packs. Multiple packs for one locale merge in registry order, with later entries taking precedence. Missing labels use English. Disabling the last matching pack preserves the preference.
+
+## Opening resources from the CLI
+
+`studio status` and `studio open` discover local instances by canonical workspace root. Private per-instance records in the user temporary directory are removed on normal shutdown. Explicit environment and port selectors restrict matching. Use `-p PORT` for ambiguous matches. Preview servers are excluded. Control requests use separate authentication with expiry and replay checks.
+
+An official manifest declares the page and command in `externalOpen`. The server validates relative paths through the file service and rejects guarded entries. The main window delivers the batch to the official view in one browser tab chosen by visibility and recent focus. The request expires after 12 seconds. Background throttling or a missing view may prevent confirmation.
+
+The workspace merges tabs, expands ancestors and activates the last valid target. Results include opened, focused, conflict for unsaved changes, blocked, failed and unconfirmed. They contain no file contents and never extend privacy sessions. Without a server or browser the CLI reports offline or no-client. Pass `--start` to allow launching a missing server or browser.
+
+## Public interface catalog
+
+The build extracts public declarations into an offline index shared by the layout reference service and `studio docs sdk|ui [name]`. Inspect manifests with `studio plugin interfaces|slots|services|commands|settings [ID] --json`. The help center and plugin settings use `useExtensionCatalog()` with plugins(), plugin(id), slots(), services(), commands() and settings(). Discovery does not execute plugins. Inactive entries are documentation only. Context, availability and grants are checked at runtime.
+
+Declare an extension point in exposes.slots and render `<Slot name="outline.actions" item={item} />`. Contributors target that slot in contributes.slots. Context describes public values only. This manifest fragment also declares a preference and cross-plugin dependencies.
+
+```json
+{
+  "exposes": {
+    "slots": [{"id":"outline.actions","context":{"item":"Item"},"multiple":true}],
+    "settings": [{"key":"showTitle","type":"boolean","default":true,"access":"readwrite"}]
+  },
+  "consumes": ["workspace.validate-name"],
+  "consumesSettings": ["other.theme:read", "other.theme:write"]
+}
+```
+
+Publish a host handler through provides. Studio dispatches `execute({kind,command,payload})` with kind set to `service-call`. Use `useExtensionServices()` with describe(id), list() and call(id,payload). A command listed in commands has its own entry point. Keep service-only handlers out of generic command registrations.
+
+```json
+{"provides":[{"id":"echo","command":"echo","input":{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]},"output":{"type":"string"}}]}
+```
+
+Input and output support string, number, integer, boolean, null, arrays with items and closed objects with properties and required. Scalars accept enum. Declare both schemas. Omitted schemas do not validate structure. Handle disabled providers, denied calls, invalid data, version changes and timeout.
+
+Only expose non-sensitive scalars with defaults. Use read or readwrite. Request owner.key:read and owner.key:write separately for other plugins. Read before setting via usePluginSettings(owner) to detect conflicts. subscribe reports the initial value, checks every 1.5 seconds and returns a disposer. Values live in `workspaces/<id>/public-settings.json` in the selected environment, separate from shared snapshots. Never put credentials in public settings or manifests.
+
+Match tasks against names and descriptions in the root `AGENTS.md`. Run `studio skill show <id>` only for a match. Descriptions are limited to 120 characters. Use public, non-sensitive metadata. The index omits skill bodies, installation paths and plugin catalogs. Keep `studio skill active --json` for diagnostics.
+
+Selection, deselection, enabling, disabling, updates, rollback and uninstall refresh the active index in the current workspace. An empty selection keeps the markers. Keep personal instructions outside the managed block. Global changes never scan other workspaces. Other connected projects refresh their existing index on the next writable launch without another `studio init`. Unconnected projects, read-only sessions, dry runs and plugin previews skip this write. Unchanged indexes keep their timestamps. Uninstall removes the index entry and preserves the project selection. Use matching environment flags for refresh and retrieval.
+
+Project selections in .studio/skills.json require matching ID and source, environment availability, integrity and trust. New projects start empty. Use skill active --json and skill show for checked access. Settings use version checks. Refresh on conflict. Removing the guide stops activation and preserves choices for reconnection. A directory containing only the selection file does not switch environments. Pass the same explicit --global, --local or --home option as the workbench when querying.
+
+## Private plugin storage
+
+Compiled views use `pluginStorage(useStudio(), area)` from `@studio/sdk`. Each plugin has separate `config` preferences, disposable `cache` and durable `data`. Declare `pluginStorage` in `services` and `plugin.storage.read` in `permissions`. Add `plugin.storage.write` for writes and deletion. These grants give no workspace file access. The caller supplies neither a plugin ID nor a filesystem path.
+
+The default base is `~/.studio/plugin-storage/`. Set `STUDIO_PLUGIN_STORAGE_DIR` before startup or override individual areas with `STUDIO_PLUGIN_CONFIG_DIR`, `STUDIO_PLUGIN_CACHE_DIR` and `STUDIO_PLUGIN_DATA_DIR`. Use an existing absolute directory outside the workspace and user environment, without symlinks. Studio manages `.studio-plugin-storage/<area>/` beneath each custom base. Restart after changes. Existing records are not moved automatically. See `studio docs sdk pluginStorage --json`.
+
+```json
+{"services":["pluginStorage"],"permissions":["plugin.storage.read","plugin.storage.write"]}
+```
+
+```tsx
+import { pluginStorage, useStudio } from '@studio/sdk'
+
+function useViewPreferences() {
+  const prefs = pluginStorage(useStudio(), 'config')
+  return async (compact: boolean) => {
+    const old = await prefs.read('view')
+    return prefs.write('view', { compact }, old?.revision ?? null)
+  }
+}
+```
+
+The host binds each request to the authenticated view, session and active installation. Global installations reuse their own records across workspaces. Project installations, custom environments and different package sources are separate, even with the same ID. Deactivation revokes access. Updates and uninstall preserve records. Preview plugins cannot access installed data. Read-only and dry-run sessions reject changes. Values stay out of snapshots, public settings and workspace exports. This storage is unencrypted. Keep keys, tokens and revealed sensitive data out of it. This boundary applies to Studio APIs and does not isolate processes with the same user's disk access.
+
+`list()` returns keys. `read(key)` returns `{ value, revision }` or `null` for a missing record. `write(key, value, revision)` returns a new revision. Pass `null` to create. Updates and `remove(key, revision)` require the last observed revision. Resolve `STORAGE_CONFLICT` by reading again and reconciling changes. Concurrent writers may receive `STORAGE_BUSY`. An invalid location fails without fallback. Reads create no directories.
+
+Keys contain 1–96 ASCII letters, digits, dots, hyphens or underscores and start with a letter or digit. Each JSON or `Uint8Array` value is limited to 1 MiB. Each area permits 1024 records and 64 MiB per plugin including encoding and metadata. Users can clear the cache area while Studio is stopped. Handle missing entries.
+
+## Project boundaries and general viewers
+
+A resolved `project.types` contribution defaults to `presentation: "package"`. Space shows one resource and Quick Open includes the project. Search skips its contents. Use `"folder"` for expandable projects with searchable children. Both retain `dir: true`. Open as folder changes only the current tab. Unrecognized directories remain browsable subject to file service permissions.
+
+Space contributes a basic text editor and folder browser to `resource.views`. Limit `condition` to `item.dir` for a general viewer. Use `match.dir` and `match.extensions` for specific suffixes. A temporary choice takes precedence over a suffix preference, automatic suffix match, general preference and automatic general match, in that order. Role and order apply within each scope. Space uses `fallback`. Set All files and All folders independently under Settings → General → Type mappings.
+
+`workspaceFiles(s).search(query, options)` defaults to resource traversal. Use `kind: "openable"` for files and projects or `kind: "directory"` for ordinary folders. With `mode: "filesystem"`, traversal enters packages and directory results include projects. Set `scope` to start inside a project. These options grant no access. Disk totals still count physical files.
+
+## Exclusive slots, type mappings and viewer switching
+
+The provider declares the following entry in `exposes.slots`. The `mapping.keys` field identifies the context path used to group choices. Other slots can use a different path. A single slot mounts at most one view. Multi-contribution tools and the ordered file filter chain remain independent.
+
+```json
+{"id":"resource.views","mode":"single","selectable":true,"mapping":{"keys":["item.dir","item.ext"]}}
+```
+
+Composite mappings preserve ordered boolean, numeric and nonempty string values. Choose either mapping.key for one field or mapping.keys for a tuple. Declare dimensions with match or condition. openWith constrains the final dimension. Use `resourceKind(studio, item)` to classify resources. Declare match.dir as false for files and true for project directories with a project.types contribution. Reselect defaults previously stored by suffix alone. 
+
+`registry.get` lists matches. `registry.resolve(slot, context, preferences, request)` selects an eligible contribution. Within each automatic matching scope, precedence is official primary, extension primary, editor, then fallback. The default role is primary. Lower order wins within a tier. An alternative requires an explicit choice or saved default. Matching an official contribution ID replaces its view in place without inheriting permissions. Use a distinct ID to add an option.
+
+Add this entry to `contributes.slots` and supply its view in the same entry order. Declare supported types with match.extensions, a condition on the mapping path, or openWith. The latter limits menu and mapping choices while preserving direct fallback reads. Use lowercase extensions with a leading dot. The empty string matches extensionless menu items.
+
+```json
+{"slot":"resource.views","id":"outline.markdown","title":"Outline","role":"alternative","render":true,"match":{"dir":false,"extensions":[".md",".markdown"]}}
+```
+
+`useSlotMappings().rows` exposes associations. Official settings use `set(row.token, { owner, id })` to save one type and `set(row.token)` to reset. Third parties cannot write defaults. The host merges one change at a time and updates the UI after success. Changes in read-only mode last for the server session. An unavailable provider falls back without losing the saved choice.
+
+Official file trees and toolbars omit viewer menus. Show a single Preview or Edit action and prevent edits and writes in preview. Changing mode leaves type mappings unchanged. Open resources without an explicit viewer follow mapping changes after pending edits are saved. Test switching after save, persistence after reload and reset with synthetic files.
+
+`useResourceProviders(item)` lists raw matches. Use `resolveViewer(studio, item)` for choices, current and label. Official file views follow General → Type mappings. The file tree and toolbar omit viewer menus. Missing titles fall back to IDs. Duplicate labels include owner and contribution IDs. Supply both select and selectOwner to target a specific Slot contribution.
+
+Use `ResourceView` for tabs and embedded windows. Pass onViewerChange to manage temporary selection or omit it for local switching. Custom plugins can optionally use `ViewerSwitcher`. It appears only for multiple choices. Call `requestViewer(owner, id)` on a user gesture. The parent checks sender, focus, activation, eligibility and unsaved edits. Filtered or protected content remains subject to the file service. Decrypted blobs bypass mapping and stay with their authorized viewer.
+
+Run `studio docs sdk resolveViewer --json` and `studio docs ui ViewerSwitcher --json` for current signatures and examples.
+
+## Project detection and viewer capabilities
+
+Each provider checks its own version and entry rules against a shared manifest read once per lookup. Users choose between valid candidates identified by `owner:id`. Disabling the selected provider keeps the choice and opens the folder until reactivation or reset. Ordinary files retain their viewer fallback. Specify `projectType` on each viewer when a plugin provides several project types with the same extension.
+
+Declare a directory extension and `identify` in `project.types`. `allFiles`, `anyFiles` and `allDirectories` require all files, any file and all directories respectively, among direct children only. Use `item.projectState` and `item.projectType` from `list`. Scope `resource.views` with `projectType` and declare `viewerCapabilities`. Inspect `reason` and `diagnostics` from `resolveViewer`. Add `layout.open-settings` to `consumes` for `ViewerSwitcher`. Capabilities grant no permissions.
+
+```json
+[
+  {"slot":"project.types","id":"book","match":{"dir":true,"extensions":[".book"]},"identify":{"allFiles":["index.json"]}},
+  {"slot":"resource.views","id":"book","match":{"dir":true,"extensions":[".book"]},"projectType":"demo:book","viewerCapabilities":{"preview":true,"edit":false,"convert":true,"export":true},"render":true}
+]
+```
+
+## Public capabilities
+
+- Query one category with studio docs services, actions, events, contexts or settings. Build-time declarations in each plugin's capabilities.mjs produce plugin metadata, dist/capabilities.json and scaffold types. Third parties use provides in plugin.json with id, command, kind, version and input/output schemas. The default kind is service.
+- Host commands run in isolated hosts. Register a view action with usePublicAction('owner.action', handler). Delivery requires exactly one matching view in this tab. A boolean acknowledges a request. Verify its outcome separately. Workspace pickers return a chosen relative path or USER_CANCELLED without granting file access. Only bundled Studio modules run as server providers.
+- Declare qualified IDs in consumes, including events and contexts, plus the minimum permissions from the descriptor. Review grants during installation, updates and preview. has checks availability. Await canCall for authorization. Each invocation checks again. Default deadlines are 10 seconds for services and 60 for actions. Cancellation stops waiting. Re-read before retrying a write.
+- useExtensionContext observes current state. useExtensionEvent(id, refresh, onError, input) compares opaque revisions every 1.5 seconds. Load initial data separately. Intermediate changes can coalesce. Unmount stops polling. Errors stop the subscription and notify onError.
+- Document operations require a resolved interactive-document:ai project. Task read/write permissions are independent of general file access. Supply the revision for the board, canvas or project being edited. A missing board returns new. Extensions are keyed by authenticated caller and limited to 8192 characters. Read-only mode, conflicts and filter adjustments prevent writes. Viewer selection stays with resolveViewer.
+- privacy.redact-text applies built-in patterns to up to 65536 UTF-16 code units supplied by the caller. It never consults private dictionaries, models, tokens, unlock sessions or mappings. File filters remain mandatory. files.preview-patch presents proposed text in the open editor and applies it through normal editing after approval.
+
+### .ai project and task status
+
+Store project status only in `studio.json` as `status`. Creation, settings and cards use this value. Each task has its own `column` in the fixed three-column board. Moving a task leaves project status unchanged.
+
+`todo` · `in-progress` · `done`
+
+A fixed column ID takes precedence over its label and completion flag. If a stored project status is unrecognized, cards and SDK reads show the default without changing the file. Choose a valid status in Project settings before saving.
+
+The `interactive-document.get-board` service requires both `project.tasks.read` and `project.info.read`. Its status belongs to the project and its revision covers board writes only. Use the revision from get-project-status for project status changes.
+
+For tasks alone use `list-tasks` or `get-board-summary` with `project.tasks.read`. Task mutations also require `project.tasks.write`. Status changes require `project.info.read` and `project.info.write`. Read initial values and subscribe separately to project and board changes. Read again on notification. Request deletion in the open board. A true result means the request was accepted. Cancellation keeps the task. Verify deletion with `get-task`.
+
+```tsx
+useExtensionEvent('interactive-document.status-changed', refreshStatus, onError, { project })
+useExtensionEvent('interactive-document.board-changed', refreshTasks, onError, { project })
+const actions = useExtensionActions()
+const requestDelete = () => actions.run('interactive-document.delete-task', {
+  path: project, id, expectedRevision: board.revision,
+})
+```
+
+## Mind map viewer API
+
+Files provides three viewers. Use mindmap for project folders, mindmap.exchange for XMind, FreeMind and OPML, and optionally mindmap.markdown for Markdown. Set dir to true to query folder declarations. Check the actual project type and permissions before opening.
+
+Declare only calls you use in `consumes`. `files.list-formats`, `files.list-viewers`, `files.detect-format` and the `files.viewers-changed` event target files by default. Pass `{ "dir": true }` for folders. Extensions only identify candidates. With `workspace.projects.read`, use `workspace.list-projects` to confirm `projectType` is `files:mindmap` with entry `map.json`. A same-suffix file or empty folder is not a project. `files.get-capabilities` grants no permissions. Call `workspace.open-with` only on a user gesture with `workspace.tabs.run` and `read`. Convert external formats to a copy before editing. Never use `mindmap` as a plugin ID or write mappings directly.
+
+```json
+{
+  "consumes": ["files.detect-format", "files.get-capabilities", "workspace.open-with"],
+  "permissions": ["workspace.tabs.run", "read"]
+}
+```
+
+```tsx
+const services = useExtensionServices()
+const actions = useExtensionActions()
+const inspectFolder = () => services.call('files.detect-format', { name: 'Trip.mindmap', dir: true })
+const inspectViewer = () => services.call('files.get-capabilities', { owner: 'files', id: 'mindmap' })
+const openOutline = () => actions.run('workspace.open-with', {
+  path: 'Trip.md', owner: 'files', id: 'mindmap.markdown'
+})
+```
+
+## Resource creation and conversion
+
+Declare match and create with schema, uiSchema and template on resource.types. Use project.types for structural checks. Call workspace.preview-create before workspace.create-resource. Read nodes and revisions with files.get-mindmap and supply expectedRevision for writes. Declare each service in consumes and request read and write. Use owner:id as type or resolve by dir and path. Pass values as a JSON object string. Declare both the router and the converter service. For legacy maps call files.upgrade-mindmap only after confirmation, passing confirm and the revision. Reread on conflicts without overwriting.
+
+For an existing path, `workspace.resolve-resource` applies the same declarative viewer conditions and resolved project identity as the UI. Creation and viewing are checked independently. A reader bound only by `projectType` cannot become the default for all folders. When a project is open as a folder, `workspace.get-current-folder` returns that directory.
+
+In `workspace.list-resource-types` and `workspace.resolve-resource`, `extensions: ["*"]` identifies a general viewer for the specified `dir` value. It does not register a creator. A mapping row with `type === "*"` represents that general default. Use `resolveViewer` for the actual selection.
+
+`extensions` in `workspace.list-resource-types` includes viewer extensions. Check `createExtensions` before creating. Files can display `.mdx` but its Markdown creator registers `.md` only. Use `workspace.resolve-resource` for an existing path. Match `useSlotMappings` rows by `slot`, `ctx.item.dir` and `type`. `exampleConsumes` lists additional services for an example and grants no permissions.
+
+Open New file via `workspace.create-file`, `workspace.create-project` or `workspace.request-create`. Declare forms in `resource.types` for the host to render with `@studio/ui` `DialogForm` and `SchemaForm`. No extra menu is needed. Only file templates support custom extensions. For both preview and creation pass `type`, `dir: false`, `useFileName: true` (`workspace.preview-create`, `workspace.create-resource`).
+
+- `workspace.list-resource-types`, `workspace.get-resource-type`, `workspace.resolve-resource`, `workspace.list-creators`, `workspace.get-create-schema`, `workspace.request-create`
+- `resource.converters` → `workspace.list-converters`, `workspace.import-resource`, `workspace.export-resource`, `workspace.convert-resource`
+- `files.validate-mindmap`, `files.list-topics`, `files.get-topic`, `files.get-topic-path`, `files.search-topics`
+- `files.create-topic`, `files.update-topic`, `files.move-topic`, `files.duplicate-topic`, `files.reorder-topics`, `files.delete-topic`, `files.batch-topics`
+- `files.active-mindmap`, `files.selected-topic`, `files.mindmap-changed`, `files.topic-selection-changed`, `files.mindmap-view-changed`
+
+
+```json
+{"slot":"resource.types","id":"note","title":"Note","match":{"dir":false,"extensions":[".note"]},"create":{"schema":{"type":"object","required":["title"],"properties":{"title":{"type":"string","maxLength":100}}},"uiSchema":{"title":{"defaultFrom":"name"}},"template":{"$text":"# {title}"}}}
+```
+
+```ts
+const services = useExtensionServices()
+async function create() {
+  const input = { type: 'files:mindmap', path: 'Trip.mindmap', values: JSON.stringify({ title: 'Trip' }) }
+  const plan = await services.call('workspace.preview-create', input)
+  return services.call('workspace.create-resource', input)
+}
+async function add(project: string) {
+  const map = await services.call('files.get-mindmap', { project })
+  if (!map.stable) return
+  return services.call('files.create-topic', {
+    project, expectedRevision: map.revision, parentId: map.topics[0].id, title: 'Plan'
+  })
+}
+```
+
+```sh
+studio docs service workspace.get-create-schema --json
+studio docs service files.batch-topics --json
+studio docs action workspace.request-create --json
+studio docs ui SchemaForm --json
+```
+
+### Third-party plugins and resource forms
+
+Parse the result of workspace.get-create-schema with JSON.parse and render SchemaForm from @studio/ui. Serialize form data into values. Read defaults with useSlotMappings. Only users can change them in Settings. Specify type or use dir and path for the default creator.
+
+```json
+{
+  "permissions": [
+    "read",
+    "write"
+  ],
+  "consumes": [
+    "workspace.get-create-schema",
+    "workspace.preview-create",
+    "workspace.create-resource",
+    "workspace.list-converters",
+    "workspace.export-resource",
+    "files.export-resource",
+    "workspace.import-resource",
+    "files.import-resource",
+    "files.get-mindmap",
+    "files.create-topic"
+  ]
+}
+```
+
+
+```tsx
+import { useState } from 'react'
+import { useExtensionServices, useData } from '@studio/sdk'
+import { Button, SchemaForm } from '@studio/ui'
+
+function CreateMap() {
+  const services = useExtensionServices()
+  const [value, setValue] = useState({})
+  const type = 'files:mindmap'
+  const { data } = useData(async () =>
+    JSON.parse(await services.call('workspace.get-create-schema', { type })), [])
+  const create = async () => {
+    const input = { type, path: 'Trip.mindmap', values: JSON.stringify(value) }
+    await services.call('workspace.preview-create', input)
+    await services.call('workspace.create-resource', input)
+  }
+  return data && <><SchemaForm {...data} name="Trip" value={value} onChange={setValue} />
+    <Button onClick={create}>Create</Button></>
+}
+```
+
+### Conversion permissions and topic revisions
+
+Declare both the Workspace router and the converter service in consumes. Find service via workspace.list-converters. Set converter to choose a provider. Pass the latest revision as expectedRevision. On VERSION_CONFLICT reread and review changes. Ask before calling files.upgrade-mindmap on older maps.
+
+```ts
+const services = useExtensionServices()
+const exportMap = () => services.call('workspace.export-resource', {
+  path: 'Trip.mindmap', target: 'Trip.opml', converter: 'files:mindmap.export'
+})
+const importMap = () => services.call('workspace.import-resource', {
+  path: 'Trip.opml', target: 'Copy.mindmap', converter: 'files:mindmap.import'
+})
+```
+
+- `files.list-converters`, `files.convert-resource`, `files.import-resource`, `files.export-resource`
+- `files.focus-topic`, `files.edit-topic`, `files.expand-topic`, `files.collapse-topic`
+- `files.set-mindmap-layout`, `files.set-mindmap-connection`, `files.fit-mindmap`, `files.center-mindmap`, `files.undo-mindmap`, `files.redo-mindmap`
+
+
+SchemaForm accepts strings, numbers, integers, booleans, string arrays and nested objects. Conditions visibleWhen, disabledWhen and requiredWhen compare sibling fields. Templates accept $localized (static text by language with en fallback), $field, $context (name), $generate (uuid) and $text with `{field}` substitutions. Folder templates contain up to 32 direct files. Converters declare match and converter with operation (import or export), targets and a local service name. Only the caller’s declared permissions apply. Each batch uses one revision and saves once. Reordering requires the full list of child IDs. Move indexes are zero-based after removal. XMind, FreeMind, OPML and Markdown exchange preserves the topic tree, not vendor styling.
+
+## Multilingual documents
+
+Use English keys with `useTranslation()` from `@studio/sdk`. Register translations through `ui.languages` and keep placeholders unchanged. Store `todo`, `in-progress` and `done` in project and board data. Translate them only when rendering. The framework supplies locale, file access and service dispatch. The Interactive Documents plugin owns MDX selection, its preference and the resolved save path.
+
+The Interactive Documents plugin uses index.mdx as the English default. Add index-zh.mdx or index-zh-CN.mdx beside it. Settings → Plugins → Documents → Project settings → Follow interface language defaults to on. Try the full locale, language, then base. Turning it off selects the base. A valid plugin entry overrides studio.json entry. For docs/home.mdx use docs/home-en.mdx. Only MDX is matched. Supply translations yourself. Edit the displayed file and respect explicitly opened paths. Versions share canvas, board and assets and travel together in exports. Never write the match back to the manifest.
+
+`followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
+
+```json
+{
+  "permissions": ["read", "project.info.read"],
+  "consumes": ["interactive-document.list-document-languages", "interactive-document.resolve-document-entry"]
+}
+```
+
+```ts
+const api = useExtensionServices()
+const project = 'Demo.ai'
+const variants = await api.call('interactive-document.list-document-languages', { project })
+const { base, entry, language, matchedLanguage, following } =
+  await api.call('interactive-document.resolve-document-entry', { project })
+```
+
+Turn off language matching to use the base entry. The canvas waits for pending edits to save before switching. Open the original and translations side by side from project files or links. Each window reads and saves its own path under the usual permissions, even if the automatic entry fails. Use a Program node without src for the automatic entry. Keep the base file even when translations exist. Avoid both index-zh-CN.mdx and index-zh_CN.mdx. Ambiguous language variants are skipped.
+
+list-document-languages returns project-relative variants even when following is off. resolve-document-entry reports the preferred entry. An empty matchedLanguage indicates the base. Both services return metadata only. Save to the path and revision bound when editing began, even if the preference changes.
+
+## Plugin authorization and encryption
+
+Local trust receipts for project plugins bind the installation directory, ID, digest, package name, registry, local build flag and grants. Automatically discovered project plugins with older receipts need renewed approval. Grants must be a subset of manifest permissions. Preview cannot read or write installed plugin storage. Revoking an operation also cancels its pending approval. Provider shutdown or replacement clears pending and active grants.
+
+Compiled views call the privacy provider through the registry. Use `useAuthorization()` for grants, `useEncryption()` for the installation's own data, `useSecrets()` for credentials and `usePrivacy()` for built-in checks, masking and protection dialogs. Store only ciphertext in ordinary plugin storage for protected data. Moving storage does not move vault keys or secrets. Uninstall retains encrypted data. Losing the vault makes ciphertext unrecoverable.
+
+```json
+{
+  "services": ["pluginStorage"],
+  "permissions": ["plugin.storage.read", "plugin.storage.write", "privacy.authorize.run", "privacy.encrypt.run", "privacy.decrypt.run"],
+  "consumes": ["privacy.prepare-grant", "privacy.approve-grant", "privacy.grant-status", "privacy.revoke-grant", "privacy.encrypt", "privacy.decrypt"]
+}
+```
+
+```tsx
+const auth = useAuthorization()
+const encryption = useEncryption()
+const data = pluginStorage(useStudio(), 'data')
+
+async function saveDraft(text: string) {
+  const old = await data.read('draft')
+  if (!await auth.request('encrypt')) return
+  await data.write('draft', await encryption.encrypt(text), old?.revision ?? null)
+}
+
+async function openDraft() {
+  const row = await data.read('draft')
+  if (typeof row?.value === 'string' && await auth.request('decrypt'))
+    return encryption.decrypt(row.value)
+}
+```
+
+Request from a user gesture. Default `once` expires after two minutes and is consumed on the first attempt. Alternatives are `{mode:'timed', minutes:5}` (1–60) and `{mode:'session'}` (until lock). Grants bind to this workspace server, installation, generation and operation across its views. Lock, expiry, deactivation, replacement and restart invalidate access. Cancellation returns false. Missing services, read-only mode, preview and unauthorized requests fail closed. Never fall back to plaintext. Privacy settings show revocation controls, usage and up to 100 in-memory audit events. Decryption returns the plugin's own data to that plugin. Revocation cannot recall returned data. No vault session, protected workspace plaintext, private rules or other installation's data is granted.
+
+Declare each service in consumes. Encrypt JSON or Uint8Array up to 1 MiB including the type byte. Base64 ciphertext must still fit the ordinary 1 MiB record limit when stored. For workspace files use `usePrivacy().openProtection(path)` with `privacy.open-protection`, `privacy.dialogs.run` and `read`.
+
+Request `secret-has`, `secret-set` and `secret-remove` separately and consume the corresponding services such as `privacy.secret-has`. Checking needs `privacy.secrets.read`. Changes require `privacy.secrets.write`. Use `inspect(key)` for existence and revision, `set(key,value)` to create, `set(key,value,revision)` to update and `remove(key,revision)` to delete. Recheck after conflicts. Limit 64 KiB each and 1024 entries per installation. No credential plaintext is returned.
+
+Declare custom scopes in `contributes.authorizations`, e.g. `[{"id":"export","title":"Export report"}]`, and consume `privacy.consume-grant`. After `auth.request('export')`, call `auth.consume('export')` immediately before the custom operation. The business plugin must enforce this check. It grants no host file access. Never treat `status()` as proof.
+
+## View and process retention
+
+The component gallery and document canvas load on demand. Fixed-height dashboard cards mount near the viewport and keep their local state when scrolled away. Workspace keeps at most two eligible background viewers warm for 12 seconds. Visible panes and unsaved drafts are exempt. Global shortcuts and permission listeners stay mounted. Isolated hosts used only for official service authorization retire after five seconds of inactivity. Stateful calls retain the host for the plugin lifecycle.
+
+## macOS App
+
+On macOS, optionally install `~/Applications/Studio.app`. Run the install command again to change modes.
+
+- `studio app install` opens the default browser, like `studio app install --browser`.
+- `studio app install --window` uses a standalone system WebKit window with temporary website data. Use the Studio menu to copy the workspace URL or open it in a browser.
+- Choose a writable default workspace on first launch and again if it becomes unavailable. Canceling leaves the folder untouched. Install with `-w "/path/to/project"` to set it in advance. Preferences live in `~/.studio/app/workspaces.json`.
+- Running `studio` registers a live terminal workspace and keeps the app on its current folder. A connected app suppresses browser launch. Without an app, use `--no-open` to skip opening a browser. Click the sidebar folder name to switch after saving edits. Confirm the star action to change the next startup folder.
+- Copy a live card URL or use `studio app status`. Open it in the Codex browser on this Mac to access that folder independently while its server runs. The link carries no app management privileges. Each page keeps its own drafts. Saves check file versions.
+- `studio app uninstall` removes only the launcher. Reinstall after moving Studio or Node.js.
+Private control records identify local instances. A single-use ticket starts an app session. The host checks the official view origin and session before listing folders, setting defaults or switching. A switch validates the target and configuration version and authorizes one navigation from the previous origin. Each workspace keeps separate permissions and privacy sessions.
+
+ONLYOFFICE conversion is private to the official Files view. The per-user endpoint in `~/.studio/office-preview.json` defaults to empty. HTTP and HTTPS support hostnames and IPv4 or IPv6 addresses. Redirects are rejected. ONLYOFFICE Docs 10.0 or later must enable `/converter/from-file`. Studio sends multipart conversion parameters or a JWT followed by the file and reads the PDF from that response. Confirmed ordinary workspace files are limited to 64 MiB and checked against the preview revision and export filters. Conversion times out after 60 seconds. It opens no listener and rejects responses containing download URLs.
+
+## Global updates
+
+Run `studio update --check` or `studio update --dry-run` from the npm global installation to preview the latest release. Run `studio update` to install it, sync global official plugins and skills, and refresh an existing macOS launcher in its current mode. Save your work and restart running servers and windows.
+
+Use `studio update --all --dry-run` to include global npm plugins, skills and toolkits. Review permissions and toolkit changes before running `studio update --all --yes`. Local builds are skipped. Toolkit members follow their manifest. The program, installed launcher and selected global extensions update in one transaction. Studio stages changes before switching files. A failed check or missing approval cancels the update. A failure during the switch restores the previous files and installation records. If interrupted, run `studio update` again to recover before retrying. Keep the recovery files if restoration fails. Local environments still need their own sync.
+
+Concurrent writers and recovery attempts are refused while the owner or a registered worker is active. After an interruption, run `studio update` using the same global installation. A recovery run only restores an uncommitted update or finishes cleanup for a committed one. If a file has changed or a backup cannot be verified, preserve `~/.studio/.updating/` and the npm staging directory. Resolve the conflict and retry. Do not delete the lock or the backups.
+
+### Plugin security checks
+
+Use `studio doctor --security` to inspect installed plugins without starting them. Add `--global` for the global environment or `--json` for machine-readable output. Plain `studio doctor` also includes the report. Check `active` alongside `services`. Services describe what declared host permissions allow, including for disabled plugins.
+
+- `blocked` indicates unverifiable files, invalid entry points, conflicting package identity or inconsistent grants. Check the installation and trusted backup. Even `--yes` cannot override these checks.
+- `review` identifies sensitive access, added grants or potential view replacements. Check the publisher and purpose before confirming. `notice` flags pending trust or unavailable history.
+- `clear` means these checks found no issue. Local checks cannot prove safety or detect every change to both files and installation records.
+
+Preview with `studio plugin install PACKAGE --dry-run` or `studio plugin update ID --dry-run`. Compare the proposed grants before using `--yes`. Toolkit and batch updates use the same checks. After an update, the report compares grants with the recorded transaction snapshot when available.
+
+Unchanged updates preserve the previous rollback snapshot. Batch updates skip toolkit members. Preview a toolkit update with `studio toolkit update ID --dry-run` to see removals. A batch with failures exits with a nonzero status. Rollback verifies saved files and grants without creating local trust. Check `studio doctor --security` after restoring a copied project.
+
+An official provider handler can call a declared server service using its authenticated view identity and an explicit version. Registry permissions and input/output checks apply. This keeps decrypted signing keys on the server. Files requests single-use authorization for privacy.encrypt and privacy.decrypt. The settings response exposes the endpoint and ciphertext revision only. Test connection verifies the sample text in a converted DOCX without reading workspace files or saving changes.

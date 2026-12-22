@@ -1,0 +1,32 @@
+{
+  "contributes": {
+    "keybindings": [
+      {
+        "id": "dashboard.home",
+        "title": "Go to Welcome",
+        "titleEn": "Go to Welcome",
+        "keys": "Mod+Shift+H",
+        "secondary": "Leader H",
+        "scope": "global"
+      }
+    ]
+  },
+  "id": "dashboard",
+  "title": "Welcome",
+  "exposes": {
+    "slots": [
+      {
+        "id": "dashboard.widgets",
+        "title": "Dashboard cards",
+        "titleEn": "Dashboard cards",
+        "multiple": true
+      }
+    ]
+  },
+  "apiVersion": 1,
+  "type": "plugin",
+  "version": "1.0.0",
+  "entry": "src/index.tsx",
+  "services": [],
+  "description": "Choose which plugin cards to show on the dashboard and arrange their order."
+}

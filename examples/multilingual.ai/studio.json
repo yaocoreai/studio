@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "d0a9bf1d-73db-4406-986d-55d70d8178cf",
+  "title": "Coastal walk",
+  "description": "Multilingual document example",
+  "type": "document",
+  "entry": "./index.mdx",
+  "status": "todo",
+  "cover": "",
+  "views": [
+    "canvas",
+    "board"
+  ]
+}

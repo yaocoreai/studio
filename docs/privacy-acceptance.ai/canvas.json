@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "entry",
+      "title": "Privacy acceptance report",
+      "component": "Program",
+      "props": {},
+      "x": 32,
+      "y": 32,
+      "width": 820,
+      "height": 640
+    },
+    {
+      "id": "f0ca7af1-e82d-4e97-8790-8a564b9364d2",
+      "title": "index.mdx",
+      "component": "File",
+      "props": {
+        "src": "./index.mdx"
+      },
+      "width": 520,
+      "height": 340,
+      "x": 888,
+      "y": 32
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "id": "bridge",
+  "title": "bridge",
+  "type": "plugin",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "entry": "index.tsx",
+  "viewBundle": "view.js",
+  "contributes": {
+    "slots": [
+      { "slot": "dashboard.widgets", "id": "bridge", "render": true, "title": "bridge", "span": 12 }
+    ]
+  },
+  "exposes": { "slots": [{ "id": "bridge.actions", "multiple": true }] }
+}

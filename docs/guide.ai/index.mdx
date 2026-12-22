@@ -1,0 +1,551 @@
+# Studio user and developer guide
+
+[Simplified Chinese](index-zh.mdx) · [Back to Studio](../../README.md)
+
+## Quick start
+
+Install Node.js 24 or later. Run these commands in a terminal, replacing the example path with an existing project directory.
+
+```sh
+npm install -g @yaocoreai/studio
+cd "/path/to/my-project"
+studio
+```
+
+On macOS, Windows and Linux (x64 or arm64), npm installs the prebuilt encrypted database driver with Studio. No separate database, Python or compiler is required. Media review uses browser codecs. Optional AI review requires a user-selected model endpoint. For remote services, prefer HTTPS and confirm the destination before sending data.
+
+Studio prints the workspace, environment path, and local URL, then opens your browser. Press `Ctrl+C` to stop the server started in that terminal.
+
+On the first writable launch, Studio initializes `~/.studio/` if the project has no `.studio/` directory. A normal launch leaves the project’s `package.json` untouched and does not create `.studio/`, `.agents/`, or `AGENTS.md` in the project.
+
+<table>
+  <thead>
+    <tr><th>Task</th><th>Command</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Open another folder</td><td>`studio -w "/path/to/another-project"`</td></tr>
+    <tr><td>Browse in read-only mode</td><td>`studio --readonly`</td></tr>
+    <tr><td>Choose a port and open the browser yourself</td><td>`studio -p 5287 --no-open`</td></tr>
+    <tr><td>Inspect the workspace, environment, and extensions</td><td>`studio doctor`</td></tr>
+    <tr><td>Check the version or get help</td><td>`studio --version`, `studio --help`</td></tr>
+  </tbody>
+</table>
+
+To pin Studio as a development dependency in an existing npm project, run `npm install -D @yaocoreai/studio`, then `npx studio`. The project dependency determines the program version. The workspace and environment rules below still apply.
+
+### Show files in a running workbench
+
+Run `studio status --json` and `studio open --json "docs/report.md" "images/"` from the workspace root. Use `-w DIR` to specify the root and `-p PORT` to select among instances. Add `--start` to allow launching a missing server or browser. The last valid path becomes active. Acknowledgements confirm tabs, not preview rendering. After upgrading, sync the selected environment and restart the server to load the new commands and the [workbench skill](../../skills/official/studio-workbench/SKILL.md). For connected projects, select it in Settings or run `studio skill select studio-workbench` and verify with `studio skill active --json`.
+
+### Interface language
+
+Studio includes English (default), Simplified Chinese, Japanese, 한국어 and Deutsch. Switch languages under **Settings → Appearance → Language** without installing any language packs.
+
+Studio stores your preference in the `language` field of `~/.studio/config.json`. It applies across restarts, workspaces, and local environments. Changes in read-only mode or without permission to write user preferences last only until the server stops. Switching languages leaves document contents, filenames, and project data intact.
+
+## Workspaces and environments
+
+The **workspace** is the folder you open. Studio uses the current directory unless you specify an existing folder as a positional argument or with `-w`. Use only one of these forms. Studio does not search parent directories for a workspace or switch environments when you browse subfolders.
+
+An **environment** stores plugins, skills, preferences, and workspace state. In this table, `./` represents the selected workspace root.
+
+<table>
+  <thead>
+    <tr><th>Launch command</th><th>Environment for settings and state</th><th>Plugin and skill sources</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>`studio` without `./.studio/`</td><td>`~/.studio/`</td><td>Global</td></tr>
+    <tr><td>`studio` with `./.studio/`</td><td>`./.studio/`</td><td>Local first, with missing extensions supplied globally</td></tr>
+    <tr><td>`studio --global`</td><td>`~/.studio/`</td><td>Global only</td></tr>
+    <tr><td>`studio --local`</td><td>`./.studio/`, created if needed in writable mode</td><td>Local only</td></tr>
+    <tr><td>`studio --home "/path/to/environment"`</td><td>Specified directory</td><td>Specified environment only</td></tr>
+  </tbody>
+</table>
+
+The three environment flags are mutually exclusive and apply to the current command. The local `./.studio/` must be a real directory. A symlink to the global environment is unsupported. When Studio combines environments, a local extension takes precedence over a global copy of the same type and ID, even if the local copy is disabled or awaiting approval.
+
+For example, projects A and B without local environments share global extension settings but keep separate tabs and recent files. After running `studio --local` in A, the next plain `studio` launch in A follows the second row above.
+
+<table>
+  <thead>
+    <tr><th>Path within an environment</th><th>Contents</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>`plugins/`, `skills/`</td><td>Plugin and skill files</td></tr>
+    <tr><td>`extensions.lock.json`</td><td>Extension sources, versions, enabled states, and file baselines</td></tr>
+    <tr><td>`config.json`</td><td>Shared environment preferences</td></tr>
+    <tr><td>`workspaces/<id>/state.json`</td><td>Interface state for one workspace</td></tr>
+    <tr><td>`AGENTS.md`</td><td>Studio instructions for this environment</td></tr>
+  </tbody>
+</table>
+
+**The vault is independent of the environment.** Each system user has one vault at `~/.studio/privacy/vault/`. The server manages keys for new vaults in `~/.studio/keys/`. Unlock sessions are separate for each workspace. Unlocking the vault does not grant decryption rights to AI, skills, or third-party plugins. See [files and privacy](../features.ai/index.mdx#privacy).
+
+## Project skills
+
+### Connect a project
+
+Open **Settings → Skills**, select a skill, and click **Enable project skills**. Check the path in the dialog. When you confirm, Studio creates `AGENTS.md` in the workspace root or appends instructions to the existing file without replacing its contents. Canceling leaves the file untouched.
+
+Alternatively, run these commands in the project directory. The first previews the change and the second applies it.
+
+```sh
+studio init --dry-run
+studio init
+```
+
+After selecting Interactive documents, the managed block looks like this.
+
+```markdown
+<!-- studio:begin -->
+Skill index. Run the corresponding command only when the task matches.
+- **Interactive documents** · `studio skill show studio-document` · Create and edit Studio .ai projects, canvases and boards.
+<!-- studio:end -->
+```
+
+Connecting a project requires no local environment and leaves global skill switches unchanged. Each external AI tool determines how it discovers and follows instructions.
+
+### Why a skill appears disabled
+
+Studio checks only the workspace root’s `AGENTS.md`. The environment instructions in `~/.studio/AGENTS.md` or `./.studio/AGENTS.md` cannot take its place.
+
+<table>
+  <thead>
+    <tr><th>Project file</th><th>Result in Settings</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Missing file or no markers</td><td>All skills appear disabled. You can connect the project manually.</td></tr>
+    <tr><td>Exactly one pair of markers in the correct order</td><td>Skills follow project selection, environment settings, integrity checks, and trust status. Reconnecting does not duplicate the block.</td></tr>
+    <tr><td>Missing, reversed, or duplicate markers</td><td>All skills appear disabled until you repair the markers.</td></tr>
+    <tr><td>Unreadable file or link</td><td>Skills remain disabled. Studio will not follow links to write instructions.</td></tr>
+  </tbody>
+</table>
+
+In **Settings → Skills**, select a skill to read its instructions. Studio looks for `SKILL.<locale>.md`, then the English `SKILL.md`. Simplified Chinese uses `SKILL.zh.md`. Include translated files and their linked resources when packaging a skill.
+
+The [default skill preset](../../presets/skills.json) enables Interactive documents and Workbench operations. Plugin development and Skill development are off by default. After connecting the project, select skills for that project in Settings. Check the active list with `studio skill active --json` and read the selected workbench instructions with `studio skill show studio-workbench`.
+
+To disconnect only this project, remove the complete Studio block from the project file, keep the other instructions, and refresh Studio. In read-only mode, Settings cannot write instructions or change skill switches.
+
+### Select skills for this workspace
+
+Settings lists visible global and project extensions together under **Skills** or **Plugins**. Details show type, distribution and installation scope (Global, Project or Custom). Built-ins are **Official**, installed packages including local .tgz files are **Community**, and builds previewed with `plugin dev` or deployed with `plugin deploy` are **Self-maintained**. Labels describe installation and grant no trust. In the default merged view, a project extension with the same type and ID takes precedence even when disabled or awaiting approval. Only one entry appears, with the overridden global version in its details.
+
+Open a skill under **Settings → Skills** to read it before enabling it. If needed, click **Enable project skills**, verify the path and confirm. Toggle **Enable in this project** on the same page. Plugin switches affect the owning environment. Official plugins stay enabled. New projects select nothing. Environment-level `skill enable/disable` controls availability. Project `select/unselect` updates `.studio/skills.json` and the managed index in `AGENTS.md`. A directory containing just this file leaves default plugin sources unchanged. Selections bind to a source and never grant trust. Use the same explicit environment options in the CLI and workbench.
+
+```sh
+studio skill active --json
+studio skill select studio-document --dry-run
+studio skill select studio-document
+studio skill show studio-document
+studio skill unselect studio-document
+# With --global, --local or --home, unselect only clears a matching source.
+```
+
+Match tasks against names and descriptions in the root `AGENTS.md`. Run `studio skill show <id>` only for a match. Descriptions are limited to 120 characters. Use public, non-sensitive metadata. The index omits skill bodies, installation paths and plugin catalogs. Keep `studio skill active --json` for diagnostics.
+
+Selection, deselection, enabling, disabling, updates, rollback and uninstall refresh the active index in the current workspace. An empty selection keeps the markers. Keep personal instructions outside the managed block. Global changes never scan other workspaces. Other connected projects refresh their existing index on the next writable launch without another `studio init`. Unconnected projects, read-only sessions, dry runs and plugin previews skip this write. Unchanged indexes keep their timestamps. Uninstall removes the index entry and preserves the project selection. Use matching environment flags for refresh and retrieval.
+
+## Keyboard shortcuts and command palette
+
+Both shortcuts are active by default. Press and release `Alt+J` (⌥J on macOS), then press `F` for files, `P` for the command palette or `S` for settings. The overlay lists available continuations. Escape, focus changes and timeout (2 seconds by default) cancel the sequence. Text fields retain the default Alt combination.
+
+In Keyboard shortcuts, toggle each column separately, record a chord or a sequence in either column, change the leader and timeout, or test which keys reach Studio. A prefix takes priority over a single chord. The manifest accepts `primary` or `keys` for the first column and optional `secondary` for the second. Use `Leader` followed by a space and a key. Register the handler once.
+
+Press `Mod+P` to open a file by name or path. With an empty query you get recent items. Use the arrow keys, Enter and Escape. `Mod+Shift+F` includes folders. Neither search reads file contents. `Mod+Shift+P` or `Mod+K` opens the palette with mounted global commands and commands from the originating view. Use ⌘ on macOS or Ctrl elsewhere. The browser or OS may reserve some combinations.
+
+In Settings → Keyboard shortcuts, search by plugin, command or chord. Click a shortcut to record. Changes apply to the current environment unless that key already has a project override. In that case, only the override changes. During recording, Backspace clears the binding, Shift+Backspace removes the active override and Esc cancels. The focused view wins over global bindings. Within a scope, project overrides win over environment overrides and manifest defaults. Official owners then IDs break ties. Only one command runs. Read-only changes are temporary.
+
+Add the following field under `contributes` in your plugin manifest. Mount a global handler in a persistent `layout.overlay` contribution or a view handler in its own view. Prefix IDs with your plugin ID.
+
+```json
+{"keybindings":[{"id":"notes.find","title":"Find notes","primary":"Mod+Shift+J","secondary":"Leader J","scope":"global"}]}
+```
+
+```tsx
+import { useKeybinding, useShortcutLabel } from '@studio/sdk'
+
+function useNotesShortcut(open: () => void) {
+  useKeybinding('notes.find', open)
+  return useShortcutLabel('notes.find')
+}
+```
+
+```sh
+studio docs keybindings --json
+studio plugin keybindings workspace --json
+studio docs sdk useKeybinding --json
+studio docs ui QuickList --json
+```
+
+## Help and developer interfaces
+
+Open **Settings → General → Help** to browse Guide, Framework, Plugins and Skills offline. Search across sections and copy snippets. Expand **Developer interfaces** at the bottom of a plugin’s settings to inspect declarations and status. Studio generates SDK and UI references from shipped TypeScript declarations and discovers plugin interfaces from manifests.
+
+```sh
+studio docs sdk usePluginSettings --json
+studio docs ui Button --json
+studio docs slots
+studio plugin interfaces workspace --json
+studio plugin services files
+studio plugin commands workspace
+studio plugin settings outline
+```
+
+The last query assumes the outline example is installed. Providers document extension points in `exposes.slots` and render a `Slot`. Contributors register `contributes.slots`. Request host operations in `services` and publish cross-plugin services in `provides`. The following caller manifest fragment and hook illustrate discovery and access. Handle unavailable providers, denied access and invalid arguments.
+
+```json
+{
+  "consumes": ["workspace.validate-name"],
+  "consumesSettings": ["outline.showTitle:read"]
+}
+```
+
+```tsx
+import { useExtensionCatalog, useExtensionServices, usePluginSettings } from '@studio/sdk'
+
+function useOutlineTools() {
+  const catalog = useExtensionCatalog()
+  const services = useExtensionServices()
+  const prefs = usePluginSettings('outline')
+  return {
+    available: catalog.plugin('outline')?.active,
+    checkName: (name: string) => services.call('workspace.validate-name', name),
+    readTitleFlag: () => prefs.get('showTitle')
+  }
+}
+```
+
+Public settings are workspace-scoped. The scaffold uses `showTitle` to show the project title. Cross-plugin writes also require `outline.showTitle:write`. Never expose keys, protected text or temporary grants. See the [public contract](../runtime.ai/index.mdx#public-interface-catalog).
+
+### Global prompts from nested iframes
+
+Merge these fields into `plugin.json`. Import `GlobalPrompt` from `@studio/ui`, mount it after a user action, and unmount it in `onConfirm`, `onCancel` and `onError`. The layout shows the host-verified plugin ID.
+
+```json
+{
+  "consumes": ["layout.show-prompt"],
+  "permissions": ["layout.prompts.run"]
+}
+```
+
+```tsx
+import { useState } from 'react'
+import { Button, GlobalPrompt } from '@studio/ui'
+
+export function RenamePreview() {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('Draft')
+  const [error, setError] = useState('')
+  return <>
+    <Button onClick={() => { setError(''); setOpen(true) }}>{name}</Button>
+    {error && <p role="alert">{error}</p>}
+    {open && <GlobalPrompt title="Rename draft" confirm="Apply"
+      input={{ label: 'Name', placeholder: 'Draft name', value: name }}
+      onConfirm={({ value }) => { setOpen(false); setName(value) }}
+      onCancel={() => setOpen(false)}
+      onError={e => { setOpen(false); setError(e.message) }} />}
+  </>
+}
+```
+
+For the SDK API, call `useExtensionActions()` from `@studio/sdk` at component scope and run `actions.run("layout.show-prompt", options)` on click. The result includes `confirmed`, `value` and `choice`. Cancellation returns confirmed false. Missing permission rejects the request. Confirmation grants no write access. Each plugin can have one pending prompt with a default timeout of 60 seconds. Never send passwords, tokens or protected originals. Inspect the contract with `studio docs action layout.show-prompt --json`.
+
+### Custom forms in nested views
+
+Use your own `layout.overlay` contribution for conditional fields, validation and multi-step editing. Set `surface: "overlay"` and `render: true` in the manifest. Declare an action in `provides` with `kind: "action"`, `runtime: "view"`, `visibility: "private"`, matching `id` and `command`, and object schemas for `input` and `output`.
+
+Call `useOverlayLauncher` in the nested view. In the overlay, use `useOverlayForm` with the same qualified ID. Render `Modal` and `DialogActions` from `@studio/ui` while a request is present. Keep the draft on validation failure. Call `request.submit(result)` on success or `request.cancel()` on cancel or close. Cancellation resolves to `null`. Pass `request.signal` to asynchronous work.
+
+**Saving custom forms**
+
+- **Plugin settings**. Declare `profile` in `exposes.settings` as a `readwrite` string with an empty default. Use `const prefs = usePluginSettings('probe')` and `await prefs.snapshot('profile')` to load the value and revision. Pass the original revision to the overlay and save all fields together with `await prefs.set('profile', JSON.stringify(value), revision)`. These public settings are scoped to the workspace. Other plugins need matching `consumesSettings` declarations. Store only small, non-sensitive values.
+- **Workspace files**. The example declares services `list`, `read`, `save` and permissions `read`, `write`. Use `workspaceFiles(useStudio())`. Create with `files.write(path, text)`. To update, pass the revision from the initial `files.read(path)` as the third argument. Read back the filtered file and check the revision and fields. Do not treat a failed read as an empty file.
+
+Reload on each open. Disable repeat submissions while saving and call `request.submit(result)` only after success. Keep the draft and show errors on read-only, denied or conflicting writes. A timeout cannot undo a committed write.
+
+Private actions need no `consumes` or `layout.prompts.run` in the same plugin. Other plugins cannot call them even with a consumption declaration. The default timeout is 60 seconds. Pass `{ timeout: 300000 }` for longer forms. Handle `VIEW_BUSY`, `VIEW_UNAVAILABLE`, `TIMEOUT` and `ABORTED`. Submission returns data. Writes still require authorization and revision checks. Never pass credentials or protected originals.
+
+The [two-plugin example](../../examples/overlay-form) includes the [manifest](../../examples/overlay-form/probe/plugin.json) and [both views](../../examples/overlay-form/probe/index.tsx).
+
+### Compose capabilities from the six official plugins
+
+Search by ID in General → Help or expand Developer interfaces below a plugin's settings. The reference for services, actions, events, contexts and settings comes from the installed manifests. CLI discovery works offline.
+
+~~~sh
+studio docs service interactive-document.list-tasks --json
+studio docs action workspace.pick-file --json
+studio docs event interactive-document.board-changed --json
+studio docs context layout.theme --json
+studio plugin settings files --json
+studio docs types --output studio.generated.d.ts
+~~~
+
+New projects include official declarations. For an existing plugin, choose a new .d.ts file in its directory and include it in the TypeScript project. Merge these two fields into plugin.json to request task access without general file permissions.
+
+~~~json
+{
+  "permissions": ["project.tasks.read"],
+  "consumes": ["interactive-document.list-tasks", "interactive-document.board-changed"]
+}
+~~~
+
+~~~tsx
+import { useData, useExtensionEvent, useExtensionServices } from '@studio/sdk'
+import { useState } from 'react'
+
+function useTasks(project: string) {
+  const services = useExtensionServices()
+  const [version, refresh] = useState(0)
+  useExtensionEvent('interactive-document.board-changed', () => refresh(v => v + 1),
+    () => refresh(v => v + 1), { project })
+  return useData(async signal => {
+    if (!await services.canCall('interactive-document.list-tasks', 1)) return []
+    const result = await services.call('interactive-document.list-tasks',
+      { project, completed: false }, { signal, version: 1 })
+    return result.tasks
+  }, [project, version])
+}
+~~~
+
+[Project Pulse](../../examples/project-pulse) discovers projects with Workspace, reads task counts from Documents, applies built-in masking and Markdown parsing, shows a Dashboard card and sends a Layout notification. Built-in patterns can miss sensitive text.
+
+Read the relevant revision before a write and send expectedRevision. On conflict, reload and reconcile before retrying. Task and node deletion, patch application and project exchange require user interaction in official views. See [runtime contracts](../runtime.ai/index.mdx#public-capabilities).
+
+## Develop, publish, and install plugins
+
+[Personal and project plugins](#personal-and-project-plugins) · [Package a plugin](#build-and-package) · [Publish to npm](#publish-to-npm)
+
+This walkthrough builds an editor for `.outline` projects. To use a published plugin, skip to [Install from npm](#install-from-npm). Teams can also share a `.tgz` directly and follow [Test a local package](#test-a-local-package) without publishing it.
+
+### Personal and project plugins
+
+Preview and deploy a private plugin on your machine without an npm account or a public release. Install the Studio CLI from [Quick start](#quick-start). Choose one of the workflows below and run it from the workspace root. Creation initializes the selected Studio environment if necessary and refuses to overwrite an existing source folder.
+
+**Personal plugins** can be used across workspaces. This example keeps the journal source in `~/.studio/development/plugins/journal/`.
+
+```sh
+studio plugin create journal --global
+npm --prefix ~/.studio/development/plugins/journal install
+studio plugin dev journal --global --dry-run
+```
+
+Review the source, dependencies, target environment, and file permissions before starting the preview. Edit `index.tsx`, then press `Ctrl+C` to stop. Check the deployment plan before running deploy with `--yes`.
+
+```sh
+studio plugin dev journal --global --yes
+# Ctrl+C
+npm --prefix ~/.studio/development/plugins/journal run typecheck
+studio plugin deploy journal --global --dry-run
+studio plugin deploy journal --global --yes
+studio --global
+```
+
+**Project plugins** belong to the current workspace. These commands put the source in `./.studio/development/plugins/outline/` and leave the project's `package.json` untouched.
+
+```sh
+studio plugin create outline --local
+npm --prefix ./.studio/development/plugins/outline install
+studio plugin dev outline --local --dry-run
+```
+
+Start the preview only if you trust the source and build dependencies. Preview uses the selected workspace and its granted file permissions, so start with test files.
+
+```sh
+studio plugin dev outline --local --yes
+```
+
+In **Workspace → New file**, select **outline**. Change a button label in the source and save to trigger a rebuild. Press `Ctrl+C` to stop the preview, then check the types and deployment plan from the workspace root.
+
+```sh
+npm --prefix ./.studio/development/plugins/outline run typecheck
+studio plugin deploy outline --local --dry-run
+```
+
+After reviewing the plan, deploy and verify the result in a normal Studio session.
+
+```sh
+studio plugin deploy outline --local --yes
+studio plugin info outline --local
+studio --local
+```
+
+**How preview and deployment differ**
+
+- `dev` uses a separate port by default. Only that preview instance loads the development build. Compilation errors leave the last working build active. Updates wait for reported edits to be saved or discarded. Remounting resets component state. Stop and review permissions again if permissions or services change.
+- `deploy` rebuilds and installs into `plugins/<id>/` in the selected environment. Redeploy to update without a version bump. Preview rollback with `studio plugin rollback outline --local --dry-run` and remove `--dry-run` to apply it. Uninstalling keeps the development source.
+- Dry runs check manifests, required plugins and entry paths without building. Keep source separate from installed files. For existing source, replace the ID in `dev` or `deploy` with an explicit path such as `studio plugin dev ./my-plugin --local --dry-run`. Normal startup never executes development source. By default a project plugin shadows a personal copy with the same ID even when disabled.
+
+### Create and develop
+
+Use Node.js 24 or later and install the Studio CLI from [Quick start](#quick-start). Run these commands in a development directory. You do not need a Studio checkout.
+
+```sh
+studio plugin create outline
+cd outline
+npm install
+```
+
+- In `index.tsx`, use `@studio/sdk` for host operations and `@studio/ui` for the interface.
+- In `plugin.json`, declare the plugin ID, slots, services, and permissions. The template uses `project.templates`, `project.types`, and `resource.views` to create and open projects. Keep only the permissions you need.
+- To offer another viewer, use a distinct contribution ID and the `alternative` role. See [exclusive slots and type mappings](../runtime.ai/index.mdx#exclusive-slots-type-mappings-and-viewer-switching) and run `studio docs ui ViewerSwitcher --json`.
+- In `package.json`, set the npm package name and `files`. The example uses the package name `studio-plugin-outline` and plugin ID `outline`. Before distributing it, choose a unique package name you can publish and adjust the names and tarball paths below. Keep the versions in both manifests identical.
+
+See [Project SDK, file operations, and slots](../runtime.ai/index.mdx#standalone-project-plugins).
+
+### Build and package
+
+Run these commands in the plugin directory. The build script runs `studio plugin build` to generate `view.js`.
+
+```sh
+npm run typecheck
+npm run build
+npm pack --dry-run
+npm pack
+```
+
+Check the dry run for `plugin.json`, `view.js`, and all declared assets. Exclude secrets, test data, and local configuration. The example produces `studio-plugin-outline-1.0.0.tgz`.
+
+### Test a local package
+
+From the plugin directory, create a fresh test workspace and preview the installation. If someone sent you a tarball, substitute its actual path.
+
+```sh
+mkdir ../demo
+cd ../demo
+studio plugin install ../outline/studio-plugin-outline-1.0.0.tgz --local --dry-run
+```
+
+Review the source, version, and read/write permissions before using `--yes`.
+
+```sh
+studio plugin install ../outline/studio-plugin-outline-1.0.0.tgz --local --yes
+studio plugin list --local
+studio --local
+```
+
+In **Workspace → New file**, select **outline** and enter a name. Edit, save, and reopen the project to verify the result. After changing the code, rebuild, repack, and reinstall. Press `Ctrl+C` to stop the test server.
+
+### Publish to npm
+
+These steps make your plugin public. Sign in with an npm account that can publish the package, then check the account and preview the release.
+
+```sh
+cd ../outline
+npm whoami
+npm publish ./studio-plugin-outline-1.0.0.tgz --access public --dry-run
+```
+
+Verify the registry, name, version, and file list before publishing the exact tarball you tested.
+
+```sh
+npm publish ./studio-plugin-outline-1.0.0.tgz --access public
+```
+
+For updates, increment the version in both `package.json` and `plugin.json`, then rebuild, test, and publish the new version.
+
+### Install from npm
+
+In your target workspace, substitute the package name and version supplied by the publisher. Run the first command and review the plan before continuing.
+
+```sh
+studio plugin install studio-plugin-outline@1.0.0 --local --dry-run
+studio plugin install studio-plugin-outline@1.0.0 --local --yes
+studio plugin info outline --local
+studio --local
+```
+
+Use the npm package name to install and the plugin ID to inspect, disable, enable, or uninstall. Replace `--local` with `--global` to make the plugin available across workspaces. See [Manage extensions](#manage-extensions) for updates, rollback, and removal.
+
+## Manage extensions
+
+Settings groups options under General, Skills, and Plugins. Install extensions through the CLI. Check the environment with `studio doctor`, then use `--global`, `--local`, or `--home` to target the intended environment.
+
+```sh
+studio plugin list --global
+studio skill list --global
+studio skill info studio-document --global
+studio toolkit list --global
+```
+
+The following examples use a fictional package and plugin ID. Substitute a verified package name, version, and ID.
+
+```sh
+studio plugin install @example/studio-plugin-markdown@1.2.0 --global --dry-run
+studio plugin install @example/studio-plugin-markdown@1.2.0 --global --yes
+studio plugin disable markdown --global
+studio plugin enable markdown --global
+studio plugin update markdown --global --dry-run
+studio plugin rollback markdown --global --dry-run
+studio plugin uninstall markdown --global --dry-run
+```
+
+Use `studio skill install` for a standalone skill. Installing a skill does not write AI instructions to the project. A toolkit can include plugins and skills. Manage its members through the toolkit.
+
+### Six official plugins
+
+<table>
+  <thead>
+    <tr><th>Plugin</th><th>Responsibilities</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Layout `layout`</td><td>Navigation, themes, settings, actions, and overlays</td></tr>
+    <tr><td>Welcome `dashboard`</td><td>Home cards contributed by plugins</td></tr>
+    <tr><td>Space `workspace`</td><td>Folder tree, file operations, tabs, recent items, favorites, and project entry points</td></tr>
+    <tr><td>Privacy `privacy`</td><td>Field redaction, whole-file encryption, the vault, and AI-assisted review</td></tr>
+    <tr><td>Files `files`</td><td>File identification, previews, editing, saving, and built-in mind maps (.mindmap, XMind, FreeMind, OPML, Markdown)</td></tr>
+    <tr><td>Documents `interactive-document`</td><td>`.ai` projects, project trees, canvases, boards, and project import and export</td></tr>
+  </tbody>
+</table>
+
+[Official plugins](../../presets/default.json) cannot be disabled, uninstalled, or overwritten by packages with the same ID. Third-party plugins can replace ordinary views through public slots. Disabling or uninstalling the replacement restores the official view. Replacement views do not inherit official permissions.
+
+## Updates and removal
+
+Use npm to update Studio, then sync bundled extensions separately for each environment. To update a global installation and its global environment, run the following commands.
+
+```sh
+npm install -g @yaocoreai/studio@latest
+studio doctor --global
+studio sync --global --dry-run
+studio sync --global
+```
+
+- For a project dependency, run `npm update @yaocoreai/studio`, then check the target environment with `npx studio sync --dry-run`.
+- Review local changes and conflicts before syncing. Sync local environments separately. Use the corresponding `update` command for independently installed npm extensions.
+- Preview a rollback of the last global sync with `studio rollback --global --dry-run`. To downgrade Studio itself, install a specific version with npm.
+- Run `npm uninstall -g @yaocoreai/studio` for a global installation or `npm uninstall @yaocoreai/studio` for a project dependency. Removing Studio preserves environments and user files.
+
+## Development and testing
+
+Read [AGENTS.md](../../AGENTS.md) before making changes. Run these commands from the Studio repository root.
+
+```sh
+npm ci
+npm run dev
+```
+
+Development mode links official plugins and skills into the development environment. To use an existing test workspace, run `npm run dev -- -w ./studio-debug --no-open -p 5287`. The first launch or a cache miss triggers a full build. Views and styles support hot updates. Unlock the vault again after a server restart.
+
+The framework exposes a single root slot, `shell.root`. The layout supplies page and action slots. Plugins work together through the SDK, slots, commands, and services. Background services and the CLI remain available without a layout.
+
+<table>
+  <thead>
+    <tr><th>Topic</th><th>Resources</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>Features, format limits, and acceptance scenarios</td><td>[Feature guide](../features.ai/index.mdx)</td></tr>
+    <tr><td>Plugin isolation, file filters, services, and extension protocols</td><td>[Runtime guide](../runtime.ai/index.mdx)</td></tr>
+    <tr><td>CLI, environment selection, and project skills</td><td>[CLI entry point](../../packages/cli/main.mjs), [environment management](../../packages/services/environment.mjs), [project instructions](../../packages/services/skill-guide.mjs)</td></tr>
+    <tr><td>Plugin development</td><td>[Official plugins](../../plugins/), [SDK](../../packages/sdk/), [shared UI](../../packages/ui/), [official skills](../../skills/official/)</td></tr>
+  </tbody>
+</table>
+
+Test with a temporary HOME, workspace, browser profile, and fictional data. Run the checks in order.
+
+```sh
+npm run typecheck
+npm test
+```
+
+Run `npm run test:architecture` to check architectural boundaries. Open the component gallery under **Settings → Appearance** to check themes, narrow screens, keyboard navigation, and accessibility manually.

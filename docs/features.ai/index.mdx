@@ -1,0 +1,169 @@
+# Using Studio
+
+[Simplified Chinese](index-zh.mdx) · [Back to Studio](../../README.md)
+
+## Workspace
+
+- In Settings → General → File rules, enter comma-separated names and save. Rules match whole names at every level in the current environment, ignoring case. Read-only folders protect their contents. Deletion protection allows edits but blocks deleting, renaming or moving matches, their descendants and their containing folders. Clear the names and save to remove this protection. Hiding affects the workspace tree and folder view only. Read-only rules start empty. Only the `.git` folder has deletion protection by default. To disable it, remove `.git` from Folders protected from deletion and save. Deleting it can erase local history. Search and automatic indexing have independent exclusions. Both skip folders `.git`, `node_modules`, `.studio-trash` and files `.DS_Store`, `Thumbs.db` by default. Clear a field and save to remove those exclusions. File watching follows indexing rules. Built-in restrictions on credentials and links remain in effect.
+
+Start Studio in the directory you want to work on. Studio loads extensions from the user environment and the current workspace. A nested folder with a `.studio` directory stays an ordinary folder. Studio treats the workspace’s own `.studio` directory as read-only in the file browser.
+
+Import files or folders, drag files into the workspace, or use an item’s menu to copy, move, download, rename or open it with another viewer. Favorites appear on the dashboard without changing folder order. **Confirmed deletion removes the item from disk, including the contents of a folder or project. There is no undo.** Deleting a folder also removes hidden entries and credentials such as `.env` and `.workspace.secret` without reading them. Read-only and deletion rules still apply, as do safeguards for managed environments and protected references. Check references before moving a file. Studio cannot update arbitrary paths embedded in documents.
+
+Editable text in tabs and canvas windows saves after 900 ms of inactivity. Press Ctrl+S or Cmd+S to save immediately. Studio checks the version you opened when saving text or a canvas. Further edits during a save remain pending.
+
+Choose **Settings → Appearance → Language** to switch languages. In **Settings → Skills**, open an active project skill to read its instructions. A project must be connected before its configured skills can run. See [project setup](../../README.md) for the effects of enabling a skill.
+
+Plugin details and `studio doctor` check whether tools declared by extensions, such as `ffmpeg`, are executable on the server’s PATH. They do not install tools or check version compatibility.
+
+### Canvas elements
+
+On either canvas, open **Add element** to insert a note or draw a straight line, right arrow, left arrow or double arrow. Drag from the start to the end. Hold Shift to constrain the angle to 45° increments. A highlighted endpoint snaps to a window or note edge and follows movement, resizing and arrangement. Drag an endpoint away to detach it. Drag the line to move it freely and detach both ends. Press Delete to remove a selected line or Escape to cancel drawing.
+
+Workspace stores lines with the canvas layout. Temporary notes and lines connected to them last only for the current page. Interactive documents save lines in `canvas.json`. Preview and read-only views only display them.
+
+## Interactive documents
+
+On the canvas, choose **Arrange windows** next to the zoom controls. Grid, horizontal and vertical layouts preserve window sizes and contents. The canvas centers the result and saves changed positions automatically. Arrangement is disabled in preview and read-only mode and while project files have pending edits.
+
+A new `.ai` directory includes four files.
+
+<table>
+  <thead>
+    <tr><th>File</th><th>Purpose</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>`studio.json`</td><td>Project identity, title, description, cover, status (To do, In progress or Done) and entry point</td></tr>
+    <tr><td>`index.mdx`</td><td>Markdown with optional JSX, expressions and project components</td></tr>
+    <tr><td>`canvas.json`</td><td>Nodes, positions, dimensions and component data</td></tr>
+    <tr><td>`.studio-board.json`</td><td>Tasks and attachments in three fixed columns (To do, In progress, Done). For custom columns, completed tasks map to Done, the recognized progress column maps to In progress, and remaining tasks go to To do. This takes effect on disk when the board is saved.</td></tr>
+  </tbody>
+</table>
+
+Store project status only in `studio.json` as `status`. Creation, settings and cards use this value. Each task has its own `column` in the fixed three-column board. Moving a task leaves project status unchanged.
+
+`todo` · `in-progress` · `done`
+
+A fixed column ID takes precedence over its label and completion flag. If a stored project status is unrecognized, cards and SDK reads show the default without changing the file. Choose a valid status in Project settings before saving.
+
+Use project settings to update the cover and metadata shown on the dashboard and in the workspace. If a canvas or board is missing, Studio creates it on first save. Switching languages leaves existing content intact.
+
+MDX opens in a sandboxed preview. Edit the source, save, then return to the preview. Project previews can load relative modules. Standalone MDX files cannot load local dependencies.
+
+To add a canvas component, declare `"canvasNodes": {"example:card": "./Card.tsx"}` in `studio.json`. Set the node’s `component` to `example:card` and provide a unique ID, position and size. For example, save this component in `Card.tsx`.
+
+```tsx
+export default function Card({ data, onChange }) {
+  const count = data.count || 0
+  return <button onClick={() => onChange({ count: count + 1 })}>{count}</button>
+}
+```
+
+Export from the project toolbar. To import, open the new-resource menu in the workspace. Studio v1 ZIP packages use `index.mdx`, `index.jsx` or a manifest-declared MDX path and allow up to 2,048 entries and 128 MiB unpacked. Studio validates paths, the manifest, lengths and CRCs, assigns a fresh ID and refuses to overwrite existing directories. Packages contain plaintext. Review exports and only open packages you trust.
+
+## Files
+
+Press Space on a focused file in Workspace to preview it. Use the arrow keys to step through the folder. Open the tab bar’s three-dot menu to choose **Tab mode** (default), **Difference mode** or **Canvas mode**. Compare two open files using their saved versions, or arrange all open ordinary files on one canvas and edit them there.
+
+In Difference and Canvas modes, the tab bar and file tree show no single selection. The three-dot menu hides actions that depend on a selected tab, including **Close other tabs**. Returning to Tab mode restores the last selected tab. If it has closed, Studio selects the last remaining tab. If no tabs remain, Studio shows the workspace root. Closing the last tab in Canvas or Difference mode automatically returns to Tab mode and shows the workspace root.
+
+Difference mode requires at least two eligible files. When only one remains, Studio returns to Tab mode and selects that file. Choose distinct open files in the left and right lists or swap sides. Complete text views support synchronized scrolling. Highlighting requires two supported text files with the same extension, no protected fields and at most 512,000 characters each. Canvas mode requires at least one eligible file. When only folders or projects remain, Studio returns to Tab mode and disables Canvas mode in the menu. The canvas shares editors and drafts with tabs. Switching to Canvas mode centers the group of windows at 100%. Reloading the page in Canvas mode restores the saved pan and zoom. Use Fit all files to see the entire group at once. Select a tab to locate its window, or drag a file from the tree to place it. Drag the title or grip to move a window and the lower right corner to resize it. Maximize and restore a window without leaving the canvas. Closing a window closes its tab and checks for unsaved edits. Drag the background to pan, use the wheel or pinch to zoom, or fit and rearrange files. Each workspace remembers the selected mode, the two comparison paths in order, the canvas viewport and manually positioned or resized file windows. Only eligible open tabs are restored. Temporary notes are cleared on reload. Read-only sessions do not write these preferences to disk. Folders, projects and decrypted views are excluded. Project canvases are unaffected.
+
+Copy a source location with one-based line and column numbers and an exclusive end. Format JSON with two spaces. Text and Markdown views remember scroll positions. Compare with the preceding version while the view remains open, or compare a draft with disk. Highlighting requires complete ordinary text up to 512,000 UTF-16 units per side and excludes revealed private content.
+
+New text and Markdown files start empty. New interactive documents use the filename for the title and start in To do. Change details in project settings. New mind maps start with a single topic.
+
+Files includes mind maps. In Workspace, choose New file and then Mind map. Double-click a topic to edit it or drag to reorder or reparent it. Changes save automatically. Preview XMind, FreeMind and OPML directly. For Markdown, choose Mind map in General → Type mappings. Convert XMind, FreeMind or OPML to an editable copy to keep the original unchanged.
+
+Monaco handles code and UTF-8 text. Markdown, HTML and SVG offer source and preview modes. Read-only resources and decrypted originals cannot be edited. Other viewers cover images, browser-supported audio and video, PDFs, archives, fonts and selected design formats.
+
+Word, Excel, PowerPoint and PDF share the top toolbar and bottom status bar. Use the toolbar to zoom, navigate PDF pages or fit the page width. In Excel, switch worksheets and copy selections from the toolbar. The status bar shows the selected range, starting cell value and zoom level.
+
+DOCX uses docx-preview in a script-free frame with headers, footers, tables and page breaks. PPTX supports text, tables and embedded PNG and JPEG images. SheetJS reads XLSX in a worker. Scroll the virtual grid, switch worksheets, resize columns and select a range to copy formatted values. Merged cells and cached formula results are supported. Legacy binary Office files, macros, formula recalculation and exact pagination are unsupported.
+
+### Mermaid diagrams
+
+Use a fenced Mermaid block in Markdown or MDX. Open the diagram to zoom or export SVG.
+
+```mermaid
+flowchart LR
+  A[Receive order] --> B[Brew coffee] --> C[Collect drink]
+```
+
+## Privacy
+
+Create a vault under **Settings → Plugins → Privacy**. npm installs the prebuilt SQLCipher driver with Studio. If it cannot load, creation and unlock are unavailable and existing data stays unchanged. The vault lives in `~/.studio/privacy/vault/` and keys for new vaults are managed under `~/.studio/keys/`. Back up the complete vault and protect recovery credentials separately. Each workspace has its own unlock session. The default idle timeout is 30 minutes. Setting it to zero disables idle locking only.
+
+**Creating a vault leaves existing plaintext intact.** Choose field redaction to replace selected values with random references. Keep the references and the vault together for recovery. Temporarily revealing a value is read-only. Ordinary reads, downloads and AI tools continue to receive redacted text. Software that can see your screen or access your operating system account may still see information you reveal.
+
+Select saved text in the editor. Use **Redact selection** to review matches or **Encrypt selected text** to replace the entire range with one reference. Enter a label or search recent and rule labels. Labels are public, so keep sensitive information out of them. After a successful save the vault remembers up to ten distinct labels and defaults to the latest. Select a recent label and use the remove button to forget it without changing rules or references.
+
+After unlocking, review automatic rules for imports and saves. Enter one keyword or regular expression per line in the form `label::pattern`. Review the result before sharing. Confirming redaction and saving changes the source file. Editing a separate copy leaves the original intact.
+
+Whole-file encryption replaces the original only after confirmation, ciphertext verification and a source version check. Downloads of the encrypted file return ciphertext even while unlocked. Restore plaintext to an unused path. Earlier revisions, external copies and restored plaintext remain outside this protection.
+
+A `.studio-ref` file can point to a vault record. Its filename, identifier and any published preview are visible to workspace readers. Publishing a redacted preview requires confirmation and an unused path. Publishing a new reference without a preview does not retract a previous preview.
+
+### Review with a model
+
+Configure a trusted local or remote Ollama or OpenAI-compatible endpoint in privacy settings. Verify the actual model, prompt, destination and scope for each request. The document-specific settings can inherit the text settings. Studio applies local rules before sending up to 24 KB of text per confirmed request. Review suggested matches before applying them. Check Office images, comments, metadata and formulas separately.
+
+Text and document review share an optional API key. Vision has its own key. Studio encrypts saved keys in the vault. Leave a key blank to keep it, or replace or remove it when changing providers or URLs. Test connection uses the current form and sends fixed text plus a blank image for vision. It does not send workspace content, save settings or enable AI.
+
+Visual review requires separate confirmation to send a JPEG thumbnail up to 640 pixels on its longest side to Ollama. Review each suggested region. Media tools can mask images, mute audio intervals and cover video regions. Video output is muted throughout. Tracking supports up to eight regions and may fail during cuts or fast movement. Inspect the entire export before sharing. The privacy operation limit is 64 MiB per file.
+
+### Offline rotation
+
+Stop all services using the vault. Back up the vault and verify recovery credentials first. Run the command locally using your own paths. The new vault must be directly under `~/.studio/privacy/`. The destination and both output key paths must be unused and outside projects.
+
+```sh
+studio rotate ~/.studio/privacy/new-vault ../offline/old.studio-key ../daily/new.studio-key ../offline/new.studio-key
+```
+
+Rotation preserves the original vault, checks database tables and verifies re-encrypted files. A one-time recovery code is consumed when used. Ordinary documents require separate migration.
+
+## Verification
+
+Use temporary workspaces, a temporary HOME and fictitious files. Run `npm run typecheck` and `npm test` in order.
+
+## Help, developer interfaces and project skills
+
+- Set separate defaults for files and folders with the same extension. Select a project type under New file to initialize a template. Open as folder only browses the contents.
+
+- In General → Type mappings, search by plugin or extension. Check multiple viewers, customized and unavailable mappings, and reset. For .md, verify that the context menu and toolbar omit Open with. Preview and Edit are mutually exclusive and preserve defaults. A mapping change takes effect after pending edits are saved. Project preview disables edits to settings, canvas, embedded files and board. Disable and reactivate a plugin to verify fallback and recovery.
+
+- Open Help in General. Check four tabs, cross-section search, copy, narrow scrolling and links between references and plugin settings. SDK signatures and component props should work offline.
+- Inspect the distinctions between offered slots, contributions, services, settings, commands and dependencies below plugin preferences. Disabled providers retain descriptions but reject calls. Check denied dependencies, bad input and read-only writes from a third-party plugin.
+- Connect two fresh workspaces to one environment. Both indexes start empty. Selecting a skill in one leaves the other empty. Selection, cancellation and invalid guides preserve environment switches. Refresh after a selection conflict.
+
+## Private plugin storage checks
+
+Install two plugins and use the same key in each area. Verify that neither plugin can read, change or delete the other plugin's record. Check missing permissions, links, stale revisions, read-only sessions and deactivation. Clear cache independently of data and relocate the store without editing plugin code.
+
+## Project detection and viewer capabilities
+
+Space registers the basic text editor and folder browser as fallback viewers. In General → Type mappings, All files and All folders apply after automatic suffix matches. An explicit suffix preference overrides those matches.
+
+Package projects appear once in the tree and in search results. Quick Open includes projects. Open as folder shows the contents in the current tab. Projects declaring `presentation: "folder"` can also be expanded and searched recursively.
+
+Open a project as a folder and edit an unknown UTF-8 file inside it. Closing the folder tab must preserve the child tab’s draft. External changes refresh clean text. A draft keeps its original revision so a conflicting save cannot overwrite external changes.
+
+Empty directories remain folders. A validated manifest takes precedence. If several structures match, choose a type inside the folder and reset it in the project context menu. Choices are scoped to workspace and path. Restricted entries and unsupported manifests prevent project loading. Viewers list preview, editing, copy conversion and export capabilities.
+
+## Resource creation and conversion
+
+New file defaults to Any file. Names without extensions, dotfiles and compound extensions are supported. File templates preserve the extension you type, including case, and add their default only when omitted. Project folders require a matching extension. Switch to Any file to create a regular file instead.
+
+Choose New file in Space, enter a name, select a template and optionally turn off Open after creation. Set separate defaults in Type mappings for creation, viewing and conversion by file or folder and extension. An inactive default falls back. Explicit inactive choices fail.
+
+## Multilingual documents
+
+The Interactive Documents plugin uses index.mdx as the English default. Add index-zh.mdx or index-zh-CN.mdx beside it. Settings → Plugins → Documents → Project settings → Follow interface language defaults to on. Try the full locale, language, then base. Turning it off selects the base. A valid plugin entry overrides studio.json entry. For docs/home.mdx use docs/home-en.mdx. Only MDX is matched. Supply translations yourself. Edit the displayed file and respect explicitly opened paths. Versions share canvas, board and assets and travel together in exports. Never write the match back to the manifest.
+
+Turn off language matching to use the base entry. The canvas waits for pending edits to save before switching. Open the original and translations side by side from project files or links. Each window reads and saves its own path under the usual permissions, even if the automatic entry fails. Use a Program node without src for the automatic entry. Keep the base file even when translations exist. Avoid both index-zh-CN.mdx and index-zh_CN.mdx. Ambiguous language variants are skipped.
+
+## Plugin authorization and encryption
+
+Compiled views call the privacy provider through the registry. Use `useAuthorization()` for grants, `useEncryption()` for the installation's own data, `useSecrets()` for credentials and `usePrivacy()` for built-in checks, masking and protection dialogs. Store only ciphertext in ordinary plugin storage for protected data. Moving storage does not move vault keys or secrets. Uninstall retains encrypted data. Losing the vault makes ciphertext unrecoverable.
+
+Verify cancellation, single use, same-ID source isolation, revision conflicts, rotation round trips and lock revocation.

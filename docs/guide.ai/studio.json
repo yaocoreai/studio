@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "8fa8d698-e3d5-4bd9-9c5a-911472caed2e",
+  "title": "Studio user and developer guide",
+  "description": "Workspaces, skills, plugins, installation and updates",
+  "type": "document",
+  "entry": "./index.mdx",
+  "status": "todo",
+  "cover": "",
+  "views": [
+    "canvas",
+    "board"
+  ]
+}

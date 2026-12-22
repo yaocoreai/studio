@@ -1,0 +1,171 @@
+{
+  "contributes": {
+    "keybindings": [
+      {
+        "id": "layout.palette",
+        "title": "Command palette",
+        "titleEn": "Command palette",
+        "keys": "Mod+Shift+P",
+        "secondary": "Leader P",
+        "scope": "global",
+        "publicLauncher": true,
+        "palette": true
+      },
+      {
+        "id": "layout.settings",
+        "title": "Settings",
+        "titleEn": "Settings",
+        "keys": "Mod+,",
+        "secondary": "Leader S",
+        "scope": "global",
+        "publicLauncher": true
+      },
+      {
+        "id": "layout.theme",
+        "title": "Toggle theme",
+        "titleEn": "Toggle theme",
+        "keys": "Mod+Shift+L",
+        "secondary": "Leader T",
+        "scope": "global"
+      },
+      {
+        "id": "layout.quick",
+        "palette": true,
+        "publicLauncher": true,
+        "title": "Quick actions",
+        "titleEn": "Quick actions",
+        "keys": "Mod+K",
+        "secondary": "Leader K",
+        "scope": "global"
+      }
+    ]
+  },
+  "id": "layout",
+  "title": "Layout",
+  "viewDefaults": {
+    "page": [
+      {
+        "slot": "layout.navigation"
+      },
+      {
+        "slot": "layout.content",
+        "render": true
+      }
+    ]
+  },
+  "exposes": {
+    "slots": [
+      {
+        "id": "layout.navigation",
+        "title": "Navigation entry",
+        "titleEn": "Navigation entry",
+        "multiple": true
+      },
+      {
+        "id": "layout.content",
+        "title": "Selected page",
+        "titleEn": "Selected page",
+        "multiple": false
+      },
+      {
+        "id": "layout.logo",
+        "title": "Brand",
+        "titleEn": "Brand",
+        "multiple": false
+      },
+      {
+        "id": "layout.actions",
+        "title": "Header actions",
+        "titleEn": "Header actions",
+        "multiple": true
+      },
+      {
+        "id": "layout.settings",
+        "title": "Settings launcher",
+        "titleEn": "Settings launcher",
+        "multiple": false
+      },
+      {
+        "id": "layout.welcome",
+        "title": "Empty page",
+        "titleEn": "Empty page",
+        "multiple": true
+      },
+      {
+        "id": "layout.status.left",
+        "title": "Left status",
+        "titleEn": "Left status",
+        "multiple": true
+      },
+      {
+        "id": "layout.status.right",
+        "title": "Right status",
+        "titleEn": "Right status",
+        "multiple": true
+      },
+      {
+        "id": "layout.overlay",
+        "title": "Overlays",
+        "titleEn": "Overlays",
+        "multiple": true
+      },
+      {
+        "id": "settings.content",
+        "title": "Plugin preferences (use your plugin ID)",
+        "titleEn": "Plugin preferences (use your plugin ID)",
+        "multiple": false,
+        "context": {
+          "category": "string"
+        },
+        "replaceable": false
+      },
+      {
+        "id": "settings.fields",
+        "title": "Preference fields",
+        "titleEn": "Preference fields",
+        "multiple": true,
+        "context": {
+          "category": "string"
+        }
+      },
+      {
+        "id": "settings.sections",
+        "title": "Settings sections",
+        "titleEn": "Settings sections",
+        "multiple": true,
+        "context": {
+          "category": "string"
+        }
+      },
+      {
+        "id": "settings.actions",
+        "title": "Settings actions",
+        "titleEn": "Settings actions",
+        "multiple": true,
+        "context": {
+          "category": "string"
+        }
+      },
+      {
+        "id": "ui.languages",
+        "title": "Language dictionary",
+        "titleEn": "Language dictionary",
+        "multiple": true
+      }
+    ]
+  },
+  "apiVersion": 1,
+  "type": "plugin",
+  "version": "1.0.0",
+  "entry": "src/index.tsx",
+  "services": [
+    "toggle",
+    "skillText",
+    "connectSkills",
+    "reference",
+    "extension",
+    "download",
+    "upload"
+  ],
+  "description": "Navigation, pages, settings and workbench layout."
+}

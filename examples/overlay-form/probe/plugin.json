@@ -1,0 +1,88 @@
+{
+  "id": "probe",
+  "title": "probe",
+  "type": "plugin",
+  "apiVersion": 1,
+  "version": "1.0.0",
+  "entry": "index.tsx",
+  "viewBundle": "view.js",
+  "permissions": ["read", "write"],
+  "contributes": {
+    "slots": [
+      {
+        "slot": "bridge.actions",
+        "id": "probe",
+        "render": true
+      },
+      {
+        "slot": "layout.overlay",
+        "id": "details",
+        "surface": "overlay",
+        "render": true
+      }
+    ]
+  },
+  "provides": [
+    {
+      "id": "details",
+      "title": "Edit details",
+      "command": "details",
+      "runtime": "view",
+      "kind": "action",
+      "visibility": "private",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "review": {
+            "type": "boolean"
+          },
+          "destination": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        },
+        "required": ["name", "category", "notes", "review", "destination", "revision"]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "notes": {
+            "type": "string"
+          },
+          "review": {
+            "type": "boolean"
+          }
+        },
+        "required": ["name", "category", "notes", "review"]
+      }
+    }
+  ],
+  "services": ["list", "read", "save"],
+  "exposes": {
+    "settings": [
+      {
+        "key": "profile",
+        "access": "readwrite",
+        "type": "string",
+        "default": ""
+      }
+    ]
+  }
+}

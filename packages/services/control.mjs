@@ -1,0 +1,390 @@
+import fs from 'node:fs'
+import { tmpdir, homedir } from 'node:os'
+import { join } from 'node:path'
+import { randomUUID, createHmac } from 'node:crypto'
+import { hash } from './files.mjs'
+import { check } from '../contracts/index.mjs'
+
+// Only the CLI and server share this directory. Never put credentials in a project.
+function directory(create) {
+  const path = join(tmpdir(), 'studio-control-' + hash(homedir()).slice(0, 20))
+  if (create) fs.mkdirSync(path, { recursive: true, mode: 0o700 })
+  if (!fs.existsSync(path)) return
+  const stat = fs.lstatSync(path)
+  check(
+    stat.isDirectory() &&
+      (!process.getuid || (stat.uid === process.getuid() && !(stat.mode & 0o077))),
+    'Unsafe Studio control directory',
+  )
+  return path
+}
+const sign = (key, value) => createHmac('sha256', key).update(value).digest('hex')
+export function registerControl(server, opts, key) {
+  const port = server.address().port
+  const path = join(
+    directory(true),
+    (opts.desktop || opts.terminal ? 'app-' : '') +
+      hash(opts.root) +
+      '-' +
+      port +
+      '-' +
+      randomUUID(),
+  )
+  fs.writeFileSync(
+    path,
+    JSON.stringify({ key, home: hash(opts.home), pid: process.pid, terminal: !!opts.terminal }),
+    {
+      flag: 'wx',
+      mode: 0o600,
+    },
+  )
+  server.once('close', () => fs.rmSync(path, { force: true }))
+}
+
+export async function discover(root, home, selected) {
+  const live = await findInstances(root, home, selected)
+  check(live.length <= 1, 'Multiple Studio instances. Select one with -p PORT.')
+  return live[0]
+}
+
+export function desktopInstances() {
+  return findInstances()
+}
+
+async function findInstances(root, home, selected) {
+  const dir = directory(false)
+  if (!dir) return []
+  const prefix = root ? hash(root) + '-' : ''
+  const matches = await Promise.all(
+    fs
+      .readdirSync(dir)
+      .filter((name) =>
+        root
+          ? name.startsWith(prefix) || name.startsWith('app-' + prefix)
+          : name.startsWith('app-'),
+      )
+      .map(async (name) => {
+        const [workspace, rawPort] = name.replace(/^app-/, '').split('-')
+        const port = Number(rawPort)
+        if (!port || (selected && port !== Number(selected))) return
+        try {
+          const path = join(dir, name)
+          if (!fs.lstatSync(path).isFile()) return
+          const entry = JSON.parse(fs.readFileSync(path, 'utf8'))
+          if (home && entry.home !== hash(home)) return
+          process.kill(entry.pid, 0)
+          const url = 'http://127.0.0.1:' + port
+          const nonce = randomUUID()
+          const post = async (body, timeout) => {
+            const response = await fetch(url + '/control', {
+              method: 'POST',
+              redirect: 'error',
+              signal: AbortSignal.timeout(timeout),
+              headers: { 'X-Studio-Control': sign(entry.key, body) },
+              body,
+            })
+            check(response.ok, 'Studio control failed')
+            return response.json()
+          }
+          const { proof, status } = await post(nonce, 1200)
+          if (proof !== sign(entry.key, 'server:' + nonce)) return
+          const grant = (mode, source) =>
+            post(
+              JSON.stringify({ issue: true, mode, source, nonce: randomUUID(), time: Date.now() }),
+              2000,
+            )
+          const rootPath =
+            root ||
+            (
+              await post(
+                JSON.stringify({ describe: true, nonce: randomUUID(), time: Date.now() }),
+                1500,
+              )
+            ).root
+          if (!root && hash(rootPath) !== workspace) return
+          return {
+            grant,
+            instanceId: hash(name),
+            terminal: entry.terminal,
+            root: rootPath,
+            status,
+            workspace,
+            environment: entry.home,
+            url,
+            waitForTab: (mode) =>
+              post(
+                JSON.stringify({ wait: true, mode, nonce: randomUUID(), time: Date.now() }),
+                11000,
+              ),
+            open: (paths) =>
+              post(
+                JSON.stringify({
+                  paths,
+                  nonce: randomUUID(),
+                  time: Date.now(),
+                }),
+                16000,
+              ),
+          }
+        } catch {
+          return
+        }
+      }),
+  )
+  return matches.filter(Boolean)
+}
+
+export function controlChannel(files, provider, readonly, desktop = false, root) {
+  const key = randomUUID()
+  const tabs = new Map(),
+    used = new Set()
+  // A signed CLI request may authorize exactly one top-level navigation.
+  const grants = new Map()
+  const sessions = new Map()
+  function claim(ticket, mode) {
+    const grant = grants.get(ticket)
+    check(grant && grant.mode === mode && grant.expires > Date.now(), 'Forbidden')
+    grants.delete(ticket)
+    const session = randomUUID()
+    sessions.set(session, { mode, seen: Date.now() })
+    return session
+  }
+  function authorized(session, mode) {
+    const grant = sessions.get(session)
+    if (!grant || grant.mode !== mode || Date.now() - grant.seen > 30 * 60000) return false
+    grant.seen = Date.now()
+    return true
+  }
+  function leave(tab) {
+    leaving.add(tab)
+    setTimeout(() => leaving.delete(tab), 5000).unref()
+    listeners.get(tab)?.()
+    tabs.delete(tab)
+    switchedAt = Date.now()
+  }
+  let arrival
+  function expect(source, expected) {
+    check(desktop && Number.isInteger(source) && source > 0 && source <= 65535, 'Forbidden')
+    switchedAt = undefined
+    lastSeen = Date.now()
+    arrival = {
+      path: expected === 'window' ? '/?studioApp=window' : '/?studioApp=1',
+      referrer: 'http://127.0.0.1:' + source + '/',
+      expires: Date.now() + 15000,
+    }
+  }
+  function acceptNavigation(req) {
+    if (
+      !arrival ||
+      Date.now() > arrival.expires ||
+      req.method !== 'GET' ||
+      req.url !== arrival.path ||
+      req.headers['sec-fetch-mode'] !== 'navigate' ||
+      req.headers['sec-fetch-dest'] !== 'document' ||
+      req.headers['sec-fetch-site'] !== 'same-site' ||
+      req.headers.referer !== arrival.referrer
+    )
+      return false
+    arrival = undefined
+    return true
+  }
+  // Hold one authenticated request per desktop tab. Wake it with a change marker only.
+  const listeners = new Map()
+  const leaving = new Set()
+  let switchedAt, ready
+  function listen(tab, res) {
+    check(desktop && typeof tab === 'string' && tab.length === 36, 'Forbidden')
+    check(!leaving.has(tab), 'Forbidden')
+    listeners.get(tab)?.()
+    const finish = () => {
+      clearTimeout(timer)
+      if (listeners.get(tab) === finish) listeners.delete(tab)
+      if (!res.destroyed) res.end()
+    }
+    const timer = setTimeout(finish, 25000)
+    listeners.set(tab, finish)
+    res.once('close', finish)
+    res.writeHead(204, { 'Cache-Control': 'no-store' })
+    if (pending?.tab === tab) finish()
+  }
+  let pending,
+    lastSeen = Date.now()
+  function clients() {
+    for (const [id, tab] of tabs)
+      if (!listeners.has(id) && Date.now() - tab.seen > 7000) tabs.delete(id)
+    return [...tabs.values()].sort(
+      (a, b) => Number(b.visible) - Number(a.visible) || b.focus - a.focus,
+    )
+  }
+  function poll({ tab, visible, focused, app, dirty, windowMode, session }) {
+    if (typeof tab !== 'string' || tab.length !== 36 || leaving.has(tab)) return
+    clients()
+    lastSeen = Date.now()
+    for (const [key, grant] of sessions)
+      if (lastSeen - grant.seen > 30 * 60000) sessions.delete(key)
+    switchedAt = undefined
+    const mode = windowMode === true ? 'window' : 'browser'
+    if (root && app) app = authorized(session, mode)
+    if (desktop && app === true && ready?.mode === mode) ready('ok')
+    tabs.set(tab, {
+      app: desktop && app === true,
+      mode,
+      dirty: !!dirty,
+      tab,
+      seen: Date.now(),
+      visible: !!visible,
+      focus: focused ? Date.now() : tabs.get(tab)?.focus || 0,
+    })
+    if (!pending) return
+    pending.tab ??= tab
+    if (pending.tab === tab) return pending.message
+  }
+  function ack({ tab, id, results }) {
+    if (!pending || pending.tab !== tab || pending.message.id !== id) return
+    if (
+      !Array.isArray(results) ||
+      results.length !== pending.message.items.length ||
+      !results.every((r) => ['opened', 'focused', 'failed', 'conflict'].includes(r))
+    )
+      return
+    pending.finish(results)
+    return true
+  }
+  async function request(req, port) {
+    check(
+      req.method === 'POST' && !req.headers.origin && !req.headers['sec-fetch-site'],
+      'Forbidden',
+    )
+    let body = ''
+    req.setEncoding('utf8')
+    for await (const part of req) {
+      body += part
+      check(body.length < 65536, 'Too large')
+    }
+    check(req.headers['x-studio-control'] === sign(key, body), 'Forbidden')
+    const live = clients()
+    if (body.length === 36) {
+      const tabs = live
+        .filter((t) => t.app)
+        .map((t) => ({ mode: t.mode, focus: t.focus, dirty: t.dirty }))
+      return {
+        proof: sign(key, 'server:' + body),
+        status: {
+          running: true,
+          ...(desktop && {
+            desktop: true,
+            appFocus: tabs[0]?.focus ?? null,
+            appDirty: tabs[0]?.dirty,
+            appMode: tabs[0]?.mode,
+            appTabs: tabs,
+          }),
+          port,
+          clients: live.length,
+          ready: !!live.length && !!provider(),
+          readonly: !!readonly,
+        },
+      }
+    }
+    const { paths, nonce, time, source, wait, mode, issue, describe } = JSON.parse(body)
+    check(
+      Number.isFinite(time) && Math.abs(time - Date.now()) < 5000 && !used.has(nonce),
+      'Expired',
+    )
+    used.add(nonce)
+    setTimeout(() => used.delete(nonce), 11000).unref()
+    const expected = mode === 'window' ? 'window' : 'browser'
+    if (describe) {
+      check(desktop && root, 'Forbidden')
+      return { root }
+    }
+    if (issue) {
+      check(desktop && root, 'Forbidden')
+      const ticket = randomUUID()
+      grants.set(ticket, { mode: expected, expires: Date.now() + 30000 })
+      setTimeout(() => grants.delete(ticket), 30000).unref()
+      if (source !== undefined) expect(source, expected)
+      return { ticket }
+    }
+    if (wait === true) {
+      check(desktop, 'Forbidden')
+      if (live.some((t) => t.app && t.mode === expected)) return { status: 'ok' }
+      if (ready) return { status: 'busy' }
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => ready?.('unavailable'), 9000)
+        ready = (status) => {
+          clearTimeout(timer)
+          ready = undefined
+          resolve({ status })
+        }
+        ready.mode = expected
+      })
+    }
+    const target = provider()
+    if (!target || pending) return { status: pending ? 'busy' : 'unavailable' }
+    check(Array.isArray(paths) && paths.length && paths.length <= 64, 'Invalid paths')
+    const folders = new Map(),
+      items = []
+    const results = paths.map((path) => {
+      if (
+        typeof path !== 'string' ||
+        !path ||
+        /[\\:\x00-\x1f]/.test(path) ||
+        path.split('/').some((x) => !x || x === '.' || x === '..')
+      )
+        return 'blocked'
+      try {
+        const parent = path.slice(0, Math.max(0, path.lastIndexOf('/')))
+        if (!folders.has(parent)) folders.set(parent, files.list(parent))
+        const item = folders.get(parent).find((i) => i.path === path)
+        if (!item) return 'failed'
+        if (item.blocked || item.guarded) return 'blocked'
+        items.push(item)
+        return null
+      } catch {
+        return 'blocked'
+      }
+    })
+    if (items.length)
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => pending?.finish([]), 12000)
+        pending = {
+          tab: live[0]?.tab,
+          message: { id: randomUUID(), ...target, items, expires: Date.now() + 12000 },
+          finish(answers) {
+            clearTimeout(timer)
+            let n = 0
+            results.forEach((r, i) => {
+              if (!r) results[i] = answers[n++] || 'unconfirmed'
+            })
+            pending = undefined
+            resolve()
+          },
+        }
+      })
+    return {
+      status: results.every((r) => r === 'opened' || r === 'focused') ? 'ok' : 'incomplete',
+      results,
+    }
+  }
+  return {
+    key,
+    poll,
+    ack,
+    request,
+    acceptNavigation,
+    claim,
+    authorized,
+    leave,
+    listen,
+    expired: () =>
+      !listeners.size &&
+      !pending &&
+      !ready &&
+      (switchedAt ? Date.now() - switchedAt > 15000 : Date.now() - lastSeen > 30 * 60000),
+    close() {
+      for (const finish of listeners.values()) finish()
+      ready?.('unavailable')
+      pending?.finish([])
+    },
+  }
+}

@@ -1,0 +1,88 @@
+{
+  "name": "@yaocoreai/studio",
+  "version": "1.0.0-dev.1",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "bin": {
+    "studio": "packages/cli/index.mjs"
+  },
+  "workspaces": [
+    "packages/*",
+    "plugins/*"
+  ],
+  "files": [
+    "packages/*/*.mjs",
+    "packages/cli/project-template.txt",
+    "packages/cli/Studio.icns",
+    "packages/cli/mac-window.js",
+    "packages/cli/mac-choose.js",
+    "dist",
+    "presets",
+    "skills/official",
+    "languages",
+    "docs",
+    "README.md",
+    "README-zh.md"
+  ],
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "dev": "node tools/dev.mjs",
+    "test": "npm run build && node --test tests/integration/*.test.mjs",
+    "test:e2e": "node --test tests/e2e/*.test.mjs",
+    "test:architecture": "node --test tests/integration/architecture.test.mjs",
+    "typecheck": "tsc --noEmit",
+    "prepack": "npm run build"
+  },
+  "dependencies": {
+    "@lezer/javascript": "^1.5.8",
+    "@xmldom/xmldom": "^0.9.12",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
+    "fflate": "^0.8.4",
+    "mdast-util-from-markdown": "2.1.0",
+    "monaco-editor": "^0.52.2",
+    "qrcode.react": "^4.2.0",
+    "tar": "^7.5.0"
+  },
+  "devDependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@mdx-js/mdx": "^3.1.1",
+    "@tailwindcss/cli": "4.3.5",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/react": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.188.0",
+    "ag-psd": "^34.2.8",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "cmdk": "^1.1.1",
+    "date-fns": "^4.4.0",
+    "docx-preview": "^0.4.1",
+    "dompurify": "^3.5.2",
+    "dxf-parser": "^1.1.2",
+    "embla-carousel-react": "^8.6.0",
+    "esbuild": "0.28.2",
+    "input-otp": "^1.5.0",
+    "lucide-react": "0.561.0",
+    "mermaid": "^11.17.2",
+    "pdfjs-dist": "^6.5.438",
+    "playwright-core": "^1.66.1",
+    "prettier": "^3.6.0",
+    "radix-ui": "1.9.1",
+    "react": "19.3.1",
+    "react-day-picker": "^10.0.3",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "react-resizable-panels": "^4.27.7",
+    "sucrase": "^3.35.1",
+    "tailwind-merge": "3.7.3",
+    "tailwindcss": "4.3.5",
+    "three": "^0.188.0",
+    "typescript": "^5.9.3",
+    "vaul": "^1.1.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
+}

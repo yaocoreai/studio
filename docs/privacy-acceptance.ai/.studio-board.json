@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "columns": [
+    {
+      "id": "todo",
+      "name": "todo",
+      "color": "#717f96",
+      "done": false
+    },
+    {
+      "id": "in-progress",
+      "name": "in-progress",
+      "color": "#315dda",
+      "done": false
+    },
+    {
+      "id": "done",
+      "name": "done",
+      "color": "#278059",
+      "done": true
+    }
+  ],
+  "cards": []
+}

@@ -1,0 +1,58 @@
+{
+  "contributes": {
+    "keybindings": [
+      {
+        "id": "privacy.lock",
+        "title": "Lock vault",
+        "titleEn": "Lock vault",
+        "keys": "Mod+Alt+L",
+        "secondary": "Leader L",
+        "scope": "global"
+      },
+      {
+        "id": "privacy.vault",
+        "title": "Open vault",
+        "titleEn": "Open vault",
+        "keys": "Mod+Alt+V",
+        "secondary": "Leader B",
+        "scope": "global"
+      },
+      {
+        "id": "privacy.encrypt",
+        "title": "Encrypt file",
+        "titleEn": "Encrypt file",
+        "keys": "Mod+Alt+E",
+        "secondary": "Leader C",
+        "scope": "global"
+      },
+      {
+        "id": "privacy.redact",
+        "title": "Redact fields",
+        "titleEn": "Redact fields",
+        "keys": "Mod+Alt+M",
+        "secondary": "Leader M",
+        "scope": "global"
+      }
+    ]
+  },
+  "id": "privacy",
+  "title": "Privacy",
+  "server": {
+    "endpoint": "/vault",
+    "uploadHeader": "x-vault",
+    "commands": [
+      "rotate"
+    ]
+  },
+  "exposes": {
+    "slots": []
+  },
+  "apiVersion": 1,
+  "type": "plugin",
+  "version": "1.0.0",
+  "entry": "src/index.tsx",
+  "services": [
+    "watch"
+  ],
+  "description": "Locked files show an encrypted status or a redacted preview. The vault locks after 30 idle minutes by default. Use the file menu for in-place encryption and decryption. Importing a copy keeps the original."
+}

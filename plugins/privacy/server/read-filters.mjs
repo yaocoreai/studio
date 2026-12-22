@@ -1,0 +1,50 @@
+import { check } from '@studio/sdk/server.mjs'
+import { identify } from './envelope.mjs'
+import { eligible, hasFields, previewText } from './fields.mjs'
+
+// Full-file access is handled by the protected view. Normal reads never reveal fields.
+export function readFilters(previewSettings) {
+  return [
+    {
+      slot: 'file.reference',
+      suffix: '.studio-ref',
+      limit: 600000,
+      match: (path) => path.endsWith('.studio-ref'),
+      decode(data) {
+        check(
+          data?.version === 1 && /^[a-f0-9]{48}$/.test(data.id) && typeof data.preview === 'string',
+          "Invalid protected file",
+        )
+        return { id: data.id, preview: data.preview }
+      },
+      encode({ id, preview = '' }) {
+        check(
+          typeof id === 'string' && /^[a-f0-9]{48}$/.test(id) && typeof preview === 'string',
+          "Confirm publication scope",
+        )
+        return JSON.stringify({ version: 1, id, preview })
+      },
+    },
+    {
+      slot: 'file.guard',
+      match: () => true,
+      apply: (_, value, header) => value || identify(header),
+    },
+    {
+      slot: 'file.afterRead',
+      partial: true,
+      guardsPartial: true,
+      match: () => true,
+      apply: (path, result, context) => {
+        if (!context?.partial)
+          return eligible(path) && hasFields(result.text)
+            ? { ...result, protectedFields: true }
+            : result
+        const { text, redacted } = previewText(path, result.text, previewSettings())
+        return redacted
+          ? { ...result, text, readOnlyReason: "Read-only · Temporary redacted preview" }
+          : { ...result, text }
+      },
+    },
+  ]
+}

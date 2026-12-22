@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "include": ["../packages/sdk/index.tsx", "../packages/ui/index.tsx"],
+  "compilerOptions": {
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "../packages",
+    "noCheck": true
+  }
+}

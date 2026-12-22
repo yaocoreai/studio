@@ -1,0 +1,12 @@
+{
+  "name": "studio-plugin-probe",
+  "version": "1.0.0",
+  "studio": {
+    "type": "plugin",
+    "manifest": "plugin.json"
+  },
+  "private": true,
+  "scripts": {
+    "build": "studio plugin build"
+  }
+}

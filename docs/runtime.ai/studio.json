@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "d0ef064c-32f0-4bfb-801a-1b3352c1cc92",
+  "title": "Studio runtime and verification",
+  "description": "Plugin contracts, permissions and verification",
+  "type": "document",
+  "entry": "./index.mdx",
+  "status": "todo",
+  "cover": "",
+  "views": [
+    "canvas",
+    "board"
+  ]
+}

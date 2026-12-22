@@ -1,0 +1,12 @@
+{
+  "name": "studio-plugin-hello",
+  "version": "1.0.0",
+  "files": [
+    "plugin.json",
+    "host.js"
+  ],
+  "studio": {
+    "type": "plugin",
+    "manifest": "plugin.json"
+  }
+}

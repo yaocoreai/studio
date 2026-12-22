@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react'
+import {
+  usePluginSettings,
+  definePlugin,
+  projectFiles,
+  useData,
+  useStudio,
+  type Item,
+  type ProjectText,
+} from '@studio/sdk'
+import { Button, Textarea } from '@studio/ui'
+import manifest from './plugin.json'
+
+const entry = manifest.portable.entry
+
+function Editor({ item, initial }: { item: Item; initial: ProjectText }) {
+  const studio = useStudio()
+  const preferences = usePluginSettings(manifest.id)
+  const [showTitle, setShowTitle] = useState(true)
+  useEffect(
+    () => preferences.subscribe('showTitle', (v) => setShowTitle(v === true)),
+    [preferences],
+  )
+  const [saved, commit] = useState(initial)
+  const [text, edit] = useState(initial.text)
+  const [busy, saving] = useState(false)
+  const [error, fail] = useState('')
+  const dirty = text !== saved.text
+  useEffect(() => {
+    studio.set('dirty:' + item.path, dirty || busy)
+  }, [item.path, dirty, busy])
+  async function save() {
+    saving(true)
+    fail('')
+    try {
+      const result = await projectFiles(studio, item.path).save(entry, text, saved.revision)
+      const filtered = result.text ?? text
+      commit({ ...saved, text: filtered, revision: result.revision })
+      edit((current) => (current === text ? filtered : current))
+    } catch (e) {
+      fail(String(e))
+    } finally {
+      saving(false)
+    }
+  }
+  return (
+    <section
+      style={{
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 12,
+        padding: 16,
+        height: '100%',
+        overflow: 'auto',
+      }}
+    >
+      {showTitle && <strong style={{ overflowWrap: 'anywhere' }}>{item.name}</strong>}
+      <Textarea
+        aria-label={entry}
+        style={{ flex: 1, minHeight: 120 }}
+        value={text}
+        readOnly={!saved.editableText}
+        onChange={(e) => edit(e.target.value)}
+      />
+      {error && <div role="alert">{error}</div>}
+      <Button variant="primary" disabled={!dirty || busy || !saved.editableText} onClick={save}>
+        Save
+      </Button>
+    </section>
+  )
+}
+
+function Project({ item }: { item: Item }) {
+  const studio = useStudio()
+  const { data, error } = useData(
+    (signal) => projectFiles(studio, item.path).read(entry, signal),
+    [item.path],
+  )
+  if (error) return <div role="alert">{error}</div>
+  return data ? <Editor key={item.path} item={item} initial={data} /> : null
+}
+
+export default definePlugin(
+  manifest.contributes.slots.map((row) =>
+    row.slot === 'resource.views' ? { ...row, view: Project } : row,
+  ),
+)

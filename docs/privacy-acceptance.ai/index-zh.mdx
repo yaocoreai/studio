@@ -1,0 +1,35 @@
+# Studio 隐私专项验收记录
+
+[English](index.mdx)
+
+本次运行环境为 macOS arm64、Node.js 24.14.1 和本机 Chrome。使用临时 HOME、工作空间、新浏览器配置和虚构文件。未接触真实隐私库、系统钥匙串或外部模型。下列结论限定于本次运行和对应的测试样本。
+
+## 安装和运行条件
+
+- 使用 Node.js 24 或更高版本附带的 npm 安装 Studio。加密驱动 `better-sqlite3-multiple-ciphers@13.2.0` 是必需依赖。安装包测试关闭安装脚本并排除可选依赖，从安装目录加载发布版服务，建库、释放、重开并查询，再执行首次全局同步。
+- 所检驱动包包含 macOS、Windows、Linux glibc 和 Linux musl 各自的 x64 与 arm64 预编译文件。本次仅实际加载了 macOS arm64 版本。其他系统发布前应分别复跑安装和隐私用例。驱动无法加载时拒绝建库及解锁，不使用明文数据库。
+- 日常媒体处理使用浏览器提供的 Canvas、Web Audio、MediaRecorder 和视频帧回调。无需另外安装 FFmpeg。文件能否解码和录制取决于浏览器。
+- 规则、词库和手工处理可离线运行。AI 辅助、视觉检测和翻译需要用户指定的本机或远程模型。Studio 不自带模型权重，不会自动下载模型或未经确认发送素材。
+
+## 验收证据
+
+<table>
+  <thead>
+    <tr><th>范围</th><th>检查内容</th><th>用例</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>安装与初始化</td><td>npm 包建库重开，首次同步保留用户数据，链接和陌生目录拒绝</td><td>[安装](../../tests/integration/npm.test.mjs)、[初始化](../../tests/integration/language.test.mjs)</td></tr>
+    <tr><td>身份与会话</td><td>主密码、改密、动态码绑定与重放拒绝、一次性恢复码消耗、会话到期、工作空间隔离、密钥轮换、停用和重启后拒绝旧授权</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)</td></tr>
+    <tr><td>字段保护</td><td>保存、导入过滤、选区、逐项排除与临时还原，检查 TXT、日志、Markdown、MDX、CSV、TSV、JSON、JSX、TSX 的磁盘内容</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)</td></tr>
+    <tr><td>文件保护</td><td>二进制加解密比对、篡改拒绝、版本冲突、只读限制、另存不覆盖、引用发布、ZIP 和工程包回读</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)、[流式传输](../../tests/integration/streams.test.mjs)</td></tr>
+    <tr><td>真实浏览器</td><td>设置页建库、同浏览器独立标签页、解锁、锁定、390 像素视口、临时显示原文时普通读取和下载仅得脱敏文本或密文，锁定卸载原文</td><td>[浏览器验收](../../tests/e2e/privacy.test.mjs)</td></tr>
+    <tr><td>导出内容</td><td>文本替换、Office ZIP 内跨节点替换、PNG 遮盖内外像素、WAV 静音区内外采样、WebM 遮盖与音轨检查、画面突变后跟踪丢失遮盖、空时间拒绝</td><td>[浏览器验收](../../tests/e2e/privacy.test.mjs)</td></tr>
+    <tr><td>模型与凭据</td><td>模拟请求并检查实际生成的请求体、授权范围、支持公网地址并拒绝重定向、翻译占位与格式、模拟钥匙串</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)</td></tr>
+  </tbody>
+</table>
+
+Office 样本使用最小 XML 和 ZIP 结构，未用桌面 Office 验证复杂文档排版。批注、图片、公式和元数据仍须人工复核。视频检查读取浏览器解码回调中的样本帧，无法保证任意视频逐帧无遗漏。模型准确率、真实设备验证器扫码、系统钥匙串和其他浏览器未实测。服务层覆盖的功能并非逐一点击过所有菜单。本记录不构成独立安全审计。
+
+## 复跑
+
+在隔离的临时 HOME 和临时目录下，先执行 `npm run typecheck`，再执行 `npm test`。构建完成后执行 `npm run test:e2e`。浏览器测试使用 Chrome 或通过 `CHROME_BIN` 指定测试浏览器。开发测试需要仓库开发依赖。浏览器和集成用例均不得使用真实项目或凭据。
