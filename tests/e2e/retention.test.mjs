@@ -67,6 +67,12 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   const dashboard = layout.frameLocator('iframe[data-plugin=dashboard][data-surface=page]')
   const last = dashboard.locator('[data-widget="privacy.status"]')
   await last.waitFor({ state: 'attached' })
+  assert.deepEqual(
+    await dashboard.locator('[data-widget]').evaluateAll((cards) =>
+      cards.map((card) => [card.dataset.widget, card.style.getPropertyValue('--widget-span')]),
+    ),
+    [['greeting', '12'], ['projects', '6'], ['ai.tasks', '6'], ['recent', '4'], ['favorites', '4'], ['privacy.status', '4']],
+  )
   assert.equal(await last.locator('iframe').count(), 0)
   await last.scrollIntoViewIfNeeded()
   await last.locator('iframe').waitFor()

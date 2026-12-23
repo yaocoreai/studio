@@ -89,5 +89,5 @@ export default [
   },
   ...board,
   { slot: 'project.templates', id: 'ai', title: "Interactive documents", suffix: '.ai' },
-  { slot: 'dashboard.widgets', id: 'ai.tasks', title: "Open tasks", span: 4, order: 40, view: Tasks },
+  { slot: 'dashboard.widgets', id: 'ai.tasks', title: "Open tasks", span: 6, order: 20, view: Tasks },
 ]
