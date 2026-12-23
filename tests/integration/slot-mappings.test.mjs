@@ -8,7 +8,7 @@ const result = await build({
   format: 'esm',
   write: false,
 })
-const { Registry, officialOwner } = await import(
+const { Registry, protectedOwner } = await import(
   'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
 )
 const policy = {
@@ -36,14 +36,14 @@ test('Explicit choice, defaults, deactivation, owner identity and fallback', () 
   const add = (id, role, extra = {}) =>
     reg.add({ id, slot, owner: id, role, view: () => id, ...extra })
   add('editor', 'editor')
-  add('third', 'primary', { order: -100 })
-  add('native', 'primary', { [officialOwner]: 'native' })
+  const removeThird = add('third', 'primary', { order: -100 })
+  add('native', 'primary', { [protectedOwner]: 'native' })
   const remove = add('map', 'alternative', { condition: { 'data.kind': 'a' } })
   const saved = { owner: 'map', id: 'map' }
   const options = { [JSON.stringify([slot, 'a'])]: saved }
   const get = (prefs, request) =>
     reg.resolve(slot, { data: { kind: 'a' } }, prefs, request).current.id
-  assert.equal(get(), 'native')
+  assert.equal(get(), 'third')
   assert.equal(get(options), 'map')
   const ctx = { data: { kind: 'a' } }
   assert.equal(reg.resolve(slot, ctx, options).reason, 'preference')
@@ -56,13 +56,15 @@ test('Explicit choice, defaults, deactivation, owner identity and fallback', () 
   assert.equal(get(options, { owner: 'wrong', id: 'editor' }), 'map')
   assert.equal(reg.resolve(slot, { data: { kind: 'b' } }, options).choices.length, 3)
   remove()
-  assert.equal(get(options), 'native')
+  assert.equal(get(options), 'third')
   const off = add('map', 'alternative', { owner: 'other' })
-  assert.equal(get(options), 'native')
+  assert.equal(get(options), 'third')
   off()
   add('map', 'alternative')
   assert.equal(get(options), 'map')
   assert.equal(reg.get(slot, { data: { kind: 'a' } }).length, 4)
+  removeThird()
+  assert.equal(get(), 'native')
 })
 
 test('Two independent plugins can share a viewer ID without sharing the selection', () => {
@@ -107,11 +109,10 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
     else process.env.HOME = old
     fs.rmSync(temp, { recursive: true, force: true })
   })
-  const root = join(temp, 'workspace')
+  const root = join(temp, 'explorer')
   fs.mkdirSync(root)
-  const opts = { root, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { root, home: join(root, '.studio') }
   const env = environment(opts)
-  env.sync()
   const app = await serve(opts, env, 0, true)
   t.after(() => {
     app.server.closeAllConnections()
@@ -155,7 +156,7 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
   const entries = await api('list')
   assert.equal(entries.find((i) => i.name === 'empty.ai').projectState, 'directory')
   assert.equal(entries.find((i) => i.name === 'file.ai').projectType, undefined)
-  assert.equal(entries.find((i) => i.name === 'valid.AI').projectType, 'interactive-document:ai')
+  assert.equal(entries.find((i) => i.name === 'valid.AI').projectType, 'document:ai')
   assert.deepEqual(await projects(), ['valid.AI'])
   const paths = async (query, options = {}) =>
     (await api('search', { query, ...options })).map((r) => r.path).sort()
@@ -168,9 +169,9 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
   assert.deepEqual(await paths('index.mdx', { scope: 'valid.AI' }), ['valid.AI/index.mdx'])
   await assert.rejects(paths('valid', { mode: 'invalid' }))
   for (const [dir, id] of [[true, 'folder-browser'], [false, 'basic-file']]) {
-    const mappings = await change('*', id, dir, 'workspace')
+    const mappings = await change('*', id, dir, 'explorer')
     assert.equal(mappings[key('*', dir)].id, id)
-    await assert.rejects(change('*', id, !dir, 'workspace'))
+    await assert.rejects(change('*', id, !dir, 'explorer'))
     await change('*', null, dir)
   }
   await assert.rejects(change('*', 'text-editor'))
@@ -180,17 +181,17 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
     ['valid.AI'],
   )
   await assert.rejects(
-    api('chooseProject', { path: 'file.ai', projectType: 'interactive-document:ai' }),
+    api('chooseProject', { path: 'file.ai', projectType: 'document:ai' }),
   )
   await assert.rejects(
-    api('chooseProject', { path: 'empty.ai', projectType: 'interactive-document:ai' }),
+    api('chooseProject', { path: 'empty.ai', projectType: 'document:ai' }),
   )
   fs.renameSync(join(root, 'valid.AI', 'index.mdx'), join(root, 'valid.AI', 'notes.txt'))
   assert.deepEqual(await projects(), [])
-  await assert.rejects(change('.ai', 'ai', false, 'interactive-document'))
-  await assert.rejects(change('.ai', 'ai', 'true', 'interactive-document'))
+  await assert.rejects(change('.ai', 'ai', false, 'document'))
+  await assert.rejects(change('.ai', 'ai', 'true', 'document'))
   await assert.rejects(change('.md', 'markdown', true))
-  const project = await change('.ai', 'ai', true, 'interactive-document')
+  const project = await change('.ai', 'ai', true, 'document')
   assert.equal(project[key('.ai', true)].id, 'ai')
   await change('.ai', null, true)
   await change('.md', 'markdown')
@@ -208,7 +209,7 @@ test('Viewer examples in all plugin development skills and runtime guides use va
   const { readFileSync } = await import('node:fs')
   const { validateContributions } = await import('../../packages/contracts/contributions.mjs')
   const guides = ['', '.zh', '.ja', '.ko', '.de'].map(
-    (lang) => 'skills/official/studio-plugin-dev/SKILL' + lang + '.md',
+    (lang) => 'packages/cli/guides/development' + lang + '.md',
   )
   for (const file of [...guides, 'docs/runtime.ai/index.mdx', 'docs/runtime.ai/index-zh.mdx']) {
     const text = readFileSync(file, 'utf8')
@@ -387,4 +388,20 @@ test('A generic viewer cannot displace a suffix match, including after preferenc
   assert.equal(get('.abc'), 'all')
   remove()
   assert.equal(get('.abc'), 'base')
+})
+
+test('Independent providers can replace another vendor before or after it registers',()=>{
+  for(const reversed of [false,true]){
+    const reg=new Registry()
+    reg.define(policy)
+    const base={id:'main',owner:'vendor',slot:policy.id,view:()=>1}
+    const replacement={...base,owner:'studio',replaces:'vendor',view:()=>2}
+    const rows=reversed?[replacement,base]:[base,replacement]
+    const remove=rows.map(row=>reg.add(row))
+    assert.equal(reg.get(policy.id)[0].view(),2)
+    remove[rows.indexOf(replacement)]()
+    assert.equal(reg.get(policy.id)[0].view(),1)
+    remove[rows.indexOf(base)]()
+    assert.deepEqual(reg.get(policy.id),[])
+  }
 })

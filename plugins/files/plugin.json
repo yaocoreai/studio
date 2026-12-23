@@ -1,5 +1,6 @@
 {
   "permissions": [
+    "explorer.tabs.run",
     "read",
     "write",
     "privacy.authorize.run",
@@ -7,6 +8,7 @@
     "privacy.decrypt.run"
   ],
   "consumes": [
+    "explorer.reveal-resource",
     "privacy.prepare-grant",
     "privacy.approve-grant",
     "privacy.encrypt",
@@ -33,16 +35,25 @@
     ]
   },
   "id": "files",
-  "server": { "endpoint": "/office-preview", "uploadHeader": "x-office-preview", "commands": [] },
+  "server": {
+    "endpoint": "/office-preview",
+    "uploadHeader": "x-office-preview",
+    "commands": []
+  },
   "title": "Files",
   "assets": {
-    "sheet.js": { "entry": "src/sheet.worker.ts" },
-    "links.js": { "entry": "src/web-links.ts" },
+    "sheet.js": {
+      "entry": "src/sheet.worker.ts"
+    },
+    "links.js": {
+      "entry": "src/web-links.ts"
+    },
     "stats.js": {
       "entry": "src/text-stats.worker.ts"
     },
     "pdf.worker.mjs": {
-      "module": "pdfjs-dist/build/pdf.worker.min.mjs"
+      "module": "pdfjs-dist/build/pdf.worker.min.mjs",
+      "entry": "pdfjs-dist/build/pdf.worker.min.mjs"
     }
   },
   "exposes": {
@@ -111,5 +122,6 @@
       "title": "Format Markdown"
     }
   ],
-  "description": "Edit text, code, Markdown and mind maps. Preview images, media, PDFs, office documents and design assets."
+  "description": "Edit text, code, Markdown and mind maps. Preview images, media, PDFs, office documents and design assets.",
+  "viewBundle": "view.js"
 }

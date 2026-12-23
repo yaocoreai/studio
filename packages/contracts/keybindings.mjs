@@ -44,6 +44,9 @@ export function validateBindings(meta) {
       !row.id.startsWith(meta.id + '.') ||
       !/^[-a-z0-9]+\.[\w.-]{1,80}$/.test(row.id) ||
       ids.has(row.id) ||
+      [row.publicLauncher, row.palette].some(
+        (v) => v !== undefined && (typeof v !== 'boolean' || row.scope !== 'global'),
+      ) ||
       row.primary === null ||
       row.keys === null ||
       typeof row.title !== 'string' ||
@@ -132,7 +135,6 @@ export function resolveBindings(plugins, global = {}, project = {}) {
         titleEn: b.titleEn,
         scope: b.scope,
         when: b.when,
-        official: !!p.official,
         active: p.active,
         defaults,
         secondaryDefault,
@@ -147,7 +149,7 @@ export function resolveBindings(plugins, global = {}, project = {}) {
   return rows.sort(priority)
 }
 function priority(a, b) {
-  return b.level - a.level || Number(b.official) - Number(a.official) || a.id.localeCompare(b.id)
+  return b.level - a.level || a.id.localeCompare(b.id)
 }
 export function accelerators(rows) {
   return rows
@@ -157,4 +159,43 @@ export function accelerators(rows) {
     ])
     .filter((b) => b.active && b.keys)
     .sort(priority)
+}
+
+// Keep each override in the scope where the user set it.
+export function editMapping(global, project, id, value) {
+  const local = Object.hasOwn(project ?? {}, id)
+  const next = { ...(local ? project : global) }
+  if (value === undefined) delete next[id]
+  else next[id] = value
+  return { local, next }
+}
+
+export function shortcutConflicts(rows, id, leader) {
+  const slots = accelerators(rows)
+  const current = slots.find((b) => (b.column === 'secondary' ? '$' : '') + b.id === id)
+  if (!current) return []
+  return slots.filter(
+    (other) =>
+      other !== current &&
+      (other.scope === 'global' || current.scope === 'global' || other.owner === current.owner) &&
+      (other.keys === current.keys ||
+        (current.keys === leader && other.keys.startsWith('Leader ')) ||
+        (other.keys === leader && current.keys.startsWith('Leader '))),
+  )
+}
+
+export function validShortcutSettings(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  const entries = Object.entries(value)
+  return (
+    entries.length <= 4096 &&
+    entries.every(([name, v]) => {
+      if (name === '$primary' || name === '$secondary') return typeof v === 'boolean'
+      if (name === '$leader') return validChord(v) && v !== 'Delete'
+      if (name === '$delay') return Number.isInteger(v) && v >= 500 && v <= 5000
+      return (
+        /^\$?[a-z][a-z0-9-]{0,62}\.[\w.-]{1,80}$/.test(name) && validMapping(v, { when: 'tree' })
+      )
+    })
+  )
 }

@@ -1,9 +1,12 @@
+import {granted} from '../contracts/view-grants.mjs'
+import {applyAppearance} from './appearance'
 import { interfaceLanguage } from '../contracts/configuration.mjs'
 import {
   allowedInInput,
   passwordTarget,
   resolveBindings,
   accelerators,
+  validShortcutSettings,
   shortcutOptions,
   shortcutStroke,
 } from '../contracts/keybindings.mjs'
@@ -30,16 +33,17 @@ import korean from '../../languages/ko/plugin.json'
 import german from '../../languages/de/plugin.json'
 import { Registry } from '../core'
 
+const productTitle = document.title
 const token = document.querySelector<HTMLMetaElement>('meta[name=studio]')!.content
 async function api(op: string, args?: unknown, signal?: AbortSignal) {
-  if (embedded && op === 'manageSpaces') {
+  if (embedded && op === 'manageFolders') {
     const listing = (args as { action?: string })?.action === 'list'
     const requestId = crypto.randomUUID()
     return new Promise((resolve, reject) => {
       let acknowledged = false
       const timer = setTimeout(() => {
         cleanup()
-        reject(Error(acknowledged ? 'Workspace service timed out' : 'Studio window did not respond'))
+        reject(Error(acknowledged ? 'Folder service timed out' : 'Studio window did not respond'))
       }, listing ? 5000 : 120000)
       function cleanup() {
         clearTimeout(timer)
@@ -61,7 +65,7 @@ async function api(op: string, args?: unknown, signal?: AbortSignal) {
       window.addEventListener('message', receive)
       window.addEventListener('pagehide', cleanup)
       try {
-        send('manageSpaces', { requestId, request: args })
+        send('manageFolders', { requestId, request: args })
       } catch (error) {
         cleanup()
         reject(error)
@@ -108,7 +112,8 @@ function guest(meta: Meta, reg: Registry) {
 }
 export function start(own = '', local: Contribution[] = []) {
   const index = Number(location.hash.slice(1))
-  let surface = local[index]?.surface
+  let mounted: Contribution | undefined
+  let surface: Contribution['surface']
   const tab = crypto.randomUUID()
   const mode = new URLSearchParams(location.search).get('studioApp')
   const appMode = mode === 'window' ? 'window' : 'browser'
@@ -133,7 +138,6 @@ export function start(own = '', local: Contribution[] = []) {
     }
     desktop = !!session
   }
-  let prompted = false
   let switching = false
   let pending = 0
   const connections = new Map<
@@ -184,7 +188,7 @@ export function start(own = '', local: Contribution[] = []) {
       for (const p of data.catalog ?? [])
         if (p.active) for (const slot of p.exposedSlots) reg.define(slot)
       register(reg, data, own, local)
-      for (const p of data.plugins.filter((x) => x.active && !x.official)) guest(p, reg)
+      for (const p of data.plugins.filter((x) => x.active)) guest(p, reg)
       return reg
     }, [data.revision])
     const reload = useCallback(async () => {
@@ -192,7 +196,7 @@ export function start(own = '', local: Contribution[] = []) {
         send('reload')
         return
       }
-      const fresh = await prepare(await api('bootstrap'), api)
+      const fresh = prepare(await api('bootstrap'))
       update((old) => ({ ...fresh, state: { ...fresh.state, ...old.state } }))
     }, [])
     const packs = registry.get('ui.languages').filter((row) => row.id === data.config.language)
@@ -225,7 +229,13 @@ export function start(own = '', local: Contribution[] = []) {
       if (!confirmed)
         update((prev) => ({
           ...prev,
-          [kind]: { ...prev[kind], [key]: value },
+          [kind]: kind === 'config' && key === 'language'
+            ? {
+                ...prev.config,
+                languagePreference: value,
+                language: value === 'system' ? prev.config.systemLanguage : value,
+              }
+            : { ...prev[kind], [key]: value },
         }))
       if (!key.startsWith('dirty:')) {
         if (kind === 'config') {
@@ -295,12 +305,12 @@ export function start(own = '', local: Contribution[] = []) {
           return
         }
         for (const [win, c] of connections)
-          if (!win.closed && c.commands.has(id)) {
+          if (!win.closed && c.commands.has(id) && data.plugins.some(p=>p.origin===c.origin && granted(p,'commands.receive'))) {
             win.postMessage({ type: 'invoke', id, payload }, c.origin)
             return
           }
       },
-      [registry],
+      [registry,data.plugins],
     )
     const current = React.useRef({ data, page, run, registry })
     current.current = { data, page, run, registry }
@@ -310,6 +320,7 @@ export function start(own = '', local: Contribution[] = []) {
       command: string
       items: unknown[]
       page: string
+      generation:string
       sent?: Window
       expires: number
     } | null>(null)
@@ -317,7 +328,7 @@ export function start(own = '', local: Contribution[] = []) {
       const job = delivery.current
       if (!job || job.sent || Date.now() > job.expires || current.current.page !== job.page) return
       const owner = current.current.data.plugins.find(
-        (p) => p.active && p.official && p.id === job.owner,
+        (p) => p.active && p.id === job.owner && p.generation===job.generation && p.externalOpen?.command===job.command,
       )
       for (const [win, c] of connections) {
         if (!win.closed && owner?.origin === c.origin && c.commands.has(job.command)) {
@@ -355,7 +366,7 @@ export function start(own = '', local: Contribution[] = []) {
       for (const [w, c] of connections) {
         if (
           c.commands.has('@shortcutHints') &&
-          current.current.data.plugins.some((p) => p.official && p.active && p.origin === c.origin)
+          current.current.data.plugins.some((p) => granted(p,'shortcuts.hints') && p.origin === c.origin)
         )
           w.postMessage({ type: 'shortcutHints', ids }, c.origin)
       }
@@ -402,15 +413,14 @@ export function start(own = '', local: Contribution[] = []) {
       // Untrusted frames can only launch their own handlers or explicitly public, argument-free launchers.
       if (
         source &&
-        !source.official &&
         source.id !== target.id &&
-        !(target.official && binding?.publicLauncher)
+        !binding?.publicLauncher
       )
         return
       for (const [w, c] of connections) {
         if (!w.closed && c.origin === target.origin && c.commands.has('@key/' + id)) {
           const viewCommands =
-            from && source && target.official && binding?.palette
+            from && source && binding?.palette
               ? (source.contributes?.keybindings || [])
                   .filter(
                     (b) =>
@@ -430,7 +440,7 @@ export function start(own = '', local: Contribution[] = []) {
     const sync = (win: Window, origin: string) => {
       const model = current.current.data
       const target = model.plugins.find((p) => p.origin === origin)
-      const scoped = target?.official
+      const scoped = granted(target,'state.read')
         ? model
         : {
             ...model,
@@ -447,7 +457,7 @@ export function start(own = '', local: Contribution[] = []) {
                   [
                     'keybindings',
                     'language',
-                    'theme',
+                    'theme', 'themeId','iconId','sansFont','monoFont',
                     'fontSize',
                     'compact',
                     'reduceMotion',
@@ -552,7 +562,7 @@ export function start(own = '', local: Contribution[] = []) {
         }
         const win = e.source as Window
         const p = current.current.data.plugins.find(
-          (x) => x.active && (x.official || x.viewBundle) && x.origin === e.origin,
+          (x) => x.active && x.viewBundle && x.origin === e.origin,
         )
         if (!p) return
         if (m.type === 'connect') {
@@ -563,27 +573,27 @@ export function start(own = '', local: Contribution[] = []) {
         const conn = connections.get(win)
         if (!conn || conn.origin !== e.origin) return
         switch (m.type) {
-          case 'manageSpaces': {
+          case 'manageFolders': {
             const { requestId } = m
             if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
             const reply = (result: object) => {
               if (connections.get(win) === conn && !win.closed)
                 win.postMessage({ type: 'spaceReply', requestId, ...result }, conn.origin)
             }
-            if (!p.official || !p.services?.includes('manageSpaces')) {
+            if (!p.services?.includes('manageFolders')) {
               reply({ error: 'Access denied' })
               break
             }
             reply({pending:true})
             const request = m.request
-            const changing = ['switch', 'choose'].includes(request?.action)
+            const changing = ['switch', 'choose', 'child'].includes(request?.action)
             const handle = async () => {
               if (!desktop) return { url: location.origin }
               if (changing && (unsaved.current || pending || switching))
-                throw Error('Save changes before switching workspaces.')
+                throw Error('Save changes before switching folders.')
               if (changing) switching = true
               try {
-                const result = await api('appSpaces', {
+                const result = await api('appFolders', {
                   session,
                   tab,
                   mode: appMode,
@@ -593,7 +603,7 @@ export function start(own = '', local: Contribution[] = []) {
                 if (!connections.has(win)) throw Error('Studio app unavailable')
                 if (!result.destination) return { ...result, url: location.origin }
                 if (!changing || unsaved.current || pending)
-                  throw Error('Save changes before switching workspaces.')
+                  throw Error('Save changes before switching folders.')
                 const { destination, ticket } = result
                 if (
                   !Number.isInteger(destination) ||
@@ -617,17 +627,17 @@ export function start(own = '', local: Contribution[] = []) {
             break
           }
           case 'watchActivity':
-            conn.activity = p.official && m.enabled === true
+            conn.activity = granted(p,'activity.receive') && m.enabled === true
             break
           case 'activity':
-            if (p.official) {
+            if (granted(p,'activity.send')) {
               for (const [target, receiver] of connections) {
                 if (target.closed) connections.delete(target)
                 else if (
                   receiver.activity &&
                   current.current.data.plugins.some(
                     (plugin) =>
-                      plugin.active && plugin.official && plugin.origin === receiver.origin,
+                      granted(plugin,'activity.receive') && plugin.origin === receiver.origin,
                   )
                 )
                   target.postMessage({ type: 'activity' }, receiver.origin)
@@ -635,7 +645,7 @@ export function start(own = '', local: Contribution[] = []) {
             }
             break
           case 'delivered':
-            if (p.official && delivery.current?.sent === win && delivery.current.id === m.id)
+            if (delivery.current?.sent === win && delivery.current.owner===p.id && delivery.current.generation===p.generation && delivery.current.id === m.id)
               void api('controlAck', {
                 tab,
                 id: m.id,
@@ -659,9 +669,8 @@ export function start(own = '', local: Contribution[] = []) {
                           binding.id === id &&
                           (binding.scope === 'view'
                             ? owner.id === p.id && conn.commands.has('@key/' + id)
-                            : p.official ||
-                              owner.id === p.id ||
-                              (owner.official && binding.publicLauncher)),
+                            : owner.id === p.id ||
+                              binding.publicLauncher),
                       ),
                   )
                 }),
@@ -683,8 +692,10 @@ export function start(own = '', local: Contribution[] = []) {
             break
           case 'persist':
             if (typeof m.key !== 'string') break
-            if (
-              !p.official &&
+            if (m.key==='keybindings') {
+              if(!p.permissions?.includes('keybindings.settings.write') || !validShortcutSettings(m.value)) break
+            } else if (
+              !granted(p,'state.write') &&
               !m.key.startsWith(p.id + '.') &&
               !(m.kind === 'state' && m.key.startsWith('dirty:') && typeof m.value === 'boolean')
             )
@@ -731,7 +742,7 @@ export function start(own = '', local: Contribution[] = []) {
             break
           }
           case 'run':
-            if (!p.official || String(m.id).startsWith('@')) break
+            if (!granted(p,'commands.send') || typeof m.id!=='string' || m.id.startsWith('@')) break
             current.current.run(m.id, m.payload)
             break
         }
@@ -744,7 +755,7 @@ export function start(own = '', local: Contribution[] = []) {
       const emit = () =>
         send('commands', {
           ids: [...registry.commands.keys()],
-          resourcePath: local[index]?.slot === 'resource.views' ? props?.item?.path : undefined,
+          resourcePath: mounted?.slot === 'resource.views' ? props?.item?.path : undefined,
         })
       registry.changed = emit
       emit()
@@ -753,7 +764,7 @@ export function start(own = '', local: Contribution[] = []) {
       return () => window.removeEventListener('pagehide', disconnect)
     }, [registry, props?.item?.path])
     useEffect(() => {
-      if (!embedded || !initial.plugins.some((p) => p.id === own && p.official)) return
+      if (!embedded || !initial.plugins.some((p) => p.id === own && granted(p,"activity.send"))) return
       let pending: number | undefined
       const signal = (event: Event) => {
         if (!event.isTrusted || document.hidden || pending !== undefined) return
@@ -817,7 +828,6 @@ export function start(own = '', local: Contribution[] = []) {
           )
         if (input && !pending && !allowedInInput(key)) return
         const prefix = !pending && key === options.leader
-        const source = model.plugins.find((p) => p.id === own)
         const rows = accelerators(
           resolveBindings(model.plugins, model.config.keybindings, model.state.keybindings),
         )
@@ -838,12 +848,10 @@ export function start(own = '', local: Contribution[] = []) {
             return (
               model.availableBindings?.includes(b.id) &&
               (!embedded ||
-                source?.official ||
                 b.owner === own ||
                 model.plugins.some(
                   (p) =>
                     p.active &&
-                    p.official &&
                     p.id === b.owner &&
                     p.contributes?.keybindings?.some((r) => r.id === b.id && r.publicLauncher),
                 ))
@@ -937,32 +945,6 @@ export function start(own = '', local: Contribution[] = []) {
             focused: document.hasFocus(),
           })
           if (!live) return
-          if (v.missingDefault === false) prompted = false
-          if (
-            desktop &&
-            v.missingDefault &&
-            !prompted &&
-            !switching &&
-            !unsaved.current &&
-            !pending
-          ) {
-            prompted = switching = true
-            try {
-              const { destination, ticket } = await api('appRepair', {
-                session,
-                mode: appMode,
-                tab,
-              })
-              if (live && destination && !unsaved.current && !pending)
-                location.replace(
-                  'http://127.0.0.1:' + destination + '/?studioApp=' + mode + '#launch=' + ticket,
-                )
-            } catch {
-              prompted = false
-            } finally {
-              switching = false
-            }
-          }
           if (
             v.control &&
             v.control.expires > Date.now() &&
@@ -978,7 +960,7 @@ export function start(own = '', local: Contribution[] = []) {
             )
           if (!dirty) {
             if (v.build !== data.build) location.reload()
-            else if (v.revision !== data.revision || v.skillStamp !== data.skillStamp)
+            else if (v.revision !== data.revision || v.discoveryStamp !== data.discoveryStamp)
               await reload()
           }
         } catch {
@@ -1025,23 +1007,25 @@ export function start(own = '', local: Contribution[] = []) {
         clearInterval(timer)
         window.removeEventListener('hashchange', onHash)
       }
-    }, [data.revision, data.skillStamp, editorKeys, data.config])
+    }, [data.revision, data.discoveryStamp, editorKeys, data.config])
     useEffect(() => {
       const html = document.documentElement
       html.lang = language
-      html.dataset.theme = data.config.theme || 'light'
+
       html.style.fontSize = (data.config.fontSize || 16) + 'px'
       html.dataset.motion = data.config.reduceMotion ? 'reduced' : 'normal'
       html.dataset.density = data.config.compact === true ? 'compact' : 'regular'
+      const label = currentText(data.plugins.find((p) => p.id === own)?.title || '') || data.name
       document.title =
         (mode === 'window' && dirty ? '● ' : '') +
-        (currentText(data.plugins.find((p) => p.id === own)?.title || '') || data.name) +
-        ' · Studio'
+        (label && label !== productTitle ? label + ' · ' : '') + productTitle
     }, [data.config, language, registry, dirty])
+    useEffect(()=>applyAppearance(registry,data.config),[registry,data.config.themeId,data.config.theme,data.config.sansFont,data.config.monoFont])
     const value = {
       ...data,
       invokeBinding,
-      officialView: data.plugins.some((plugin) => plugin.id === own && plugin.official),
+      commandBridge: granted(data.plugins.find(p=>p.id===own),'commands.send'),
+      resourceLinks: granted(data.plugins.find(p=>p.id===own),'resource.links'),
       config: language === data.config.language ? data.config : { ...data.config, language },
       registry,
       notice: embedded
@@ -1061,7 +1045,7 @@ export function start(own = '', local: Contribution[] = []) {
       configure: (k: string, v: any) => persist('config', k, v),
     }
     if (embedded) {
-      const row = local[index]
+      const row = mounted
       if (!row?.view || !props) return null
       return (
         <ContextAPI.Provider value={value}>
@@ -1084,7 +1068,7 @@ export function start(own = '', local: Contribution[] = []) {
     connectApp()
       .catch(() => {})
       .then(() => api('bootstrap'))
-      .then((data) => prepare(data, api))
+      .then((data) => prepare(data))
       .then(mount)
     return
   }
@@ -1103,7 +1087,9 @@ export function start(own = '', local: Contribution[] = []) {
       (source === shell || first.plugins.some((p) => p.origin === source))
     ) {
       window.removeEventListener('message', ready)
-      surface = first.bundled[own]?.[index]?.surface ?? surface
+      const declared = first.bundled[own]?.[index]
+      mounted = local.find((item) => item.slot === declared?.slot && item.id === declared?.id)
+      surface = declared?.surface ?? mounted?.surface
       document.documentElement.dataset.surface = surface || 'page'
       mount(first)
     }

@@ -1,8 +1,0 @@
-{
-  "id": "studio-plugin-dev",
-  "type": "skill",
-  "apiVersion": 1,
-  "version": "1.0.0",
-  "title": "Plugin development",
-  "description": "Develop, debug and package Studio plugins, register slot contributions and verify permissions."
-}

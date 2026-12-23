@@ -1,5 +1,12 @@
 import { useCommand, useStudio } from './index'
-import { chord, resolveBindings, shortcutOptions as options, nextKey } from '../contracts/keybindings.mjs'
+import {
+  chord,
+  resolveBindings,
+  shortcutOptions as options,
+  nextKey,
+  editMapping as edit,
+  shortcutConflicts as conflicts,
+} from '../contracts/keybindings.mjs'
 export type Keybinding = {
   id: string
   owner: string
@@ -16,7 +23,6 @@ export type Keybinding = {
   when?: 'tree'
   level: number
   active: boolean
-  official: boolean
 }
 /** Mount a view handler for your own contributes.keybindings declaration. */
 export function useKeybinding(
@@ -25,7 +31,7 @@ export function useKeybinding(
 ) {
   useCommand('@key/' + id, (payload) => handler({ viewCommands: payload?.viewCommands || [] }))
 }
-/** Effective shortcuts sorted by project, environment, official owner and ID. */
+/** Effective shortcuts sorted by project, environment and ID. */
 export function useKeybindings(globalOnly = false) {
   const s = useStudio()
   return resolveBindings(
@@ -59,7 +65,7 @@ export function useShortcutLabel(id: string) {
 export function useCommandPalette() {
   const s = useStudio()
   const id = s.plugins
-    .find((p) => p.active && p.official && p.contributes?.keybindings?.some((b) => b.palette))
+    .find((p) => p.active && p.contributes?.keybindings?.some((b) => b.palette))
     ?.contributes?.keybindings?.find((b) => b.palette)?.id
   return () => {
     if (id) s.invokeBinding?.(id)
@@ -72,4 +78,18 @@ export function shortcutOptions(global?: unknown, project?: unknown) {
 /** Return the second key of a leader sequence or an empty string during composition. */
 export function shortcutNextKey(event: KeyboardEvent) {
   return nextKey(event)
+}
+type ShortcutMappings = Record<string, string | number | boolean>
+/** Copy the current mapping at its effective scope, or delete an override if value is omitted. */
+export function editMapping(
+  global: ShortcutMappings | undefined,
+  project: ShortcutMappings | undefined,
+  id: string,
+  value?: string | number | boolean,
+): {local: boolean; next: ShortcutMappings} {
+  return edit(global, project, id, value)
+}
+/** Find conflicts across enabled columns. Prefix secondary IDs with $. */
+export function shortcutConflicts<T extends Keybinding>(rows: T[], id: string, leader: string): T[] {
+  return conflicts(rows, id, leader)
 }

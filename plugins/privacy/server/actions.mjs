@@ -1,9 +1,9 @@
 import { basename, dirname, extname, join } from 'node:path'
-import { check, hash } from '@studio/sdk/server.mjs'
+import { check, hash } from '@studio/sdk/server'
 const sealedLimit = 68 * 1024 * 1024
 import { eligible, fieldSelection, hasFields, validLabel } from './fields.mjs'
 
-// This endpoint is restricted to the installed official privacy origin by the host.
+// This endpoint is restricted to the bound service owner's origin by the host.
 // All ordinary callers use the masked filesystem even when a session exists.
 export async function privateAction(files, vault, args, readonly = false) {
   const result = await execute(files, vault, args, readonly)
@@ -41,7 +41,7 @@ async function execute(files, vault, args, readonly) {
     return files.publish(args)
   }
   if (action === 'forgetLabel') {
-    check(!readonly, 'Read-only workspace')
+    check(!readonly, 'Read-only window')
     check(validLabel(args.label), 'Invalid identifier')
     return { recent: vault.selectionLabels(token, args.label, true) }
   }
@@ -62,7 +62,7 @@ async function execute(files, vault, args, readonly) {
     const content = selection ? text.slice(selection.from, selection.to) : text
     // A reviewed edit must survive the entire filter chain unchanged.
     function saveReviewed(options, count) {
-      check(!readonly && editableText === true, 'Read-only workspace')
+      check(!readonly && editableText === true, 'Read-only window')
       const prefix = hash(text) === revision ? '' : '\uFEFF'
       check(!prefix || hash(prefix + text) === revision, 'Selection changed. Select again.')
       let expected
@@ -84,7 +84,7 @@ async function execute(files, vault, args, readonly) {
       })
     }
     if (manual) {
-      check(!readonly && editableText === true, 'Read-only workspace')
+      check(!readonly && editableText === true, 'Read-only window')
       check(selection, 'Select text')
       check(!hasFields(content), 'Keep existing redaction references intact')
       if (action === 'inspectSelection')
@@ -143,7 +143,7 @@ async function execute(files, vault, args, readonly) {
     (action === 'inspectEncrypted' || action === 'decryptFile') &&
     !path.endsWith('.studio-ref')
   ) {
-    check(!readonly, "Read-only workspace")
+    check(!readonly, "Read-only window")
     run('session')
     const source = files.snapshot(path, sealedLimit, true)
     const { guard, revision } = source
@@ -165,7 +165,7 @@ async function execute(files, vault, args, readonly) {
     }
   }
   if (action === 'inspectEncrypted' || action === 'decryptFile') {
-    check(!readonly, "Read-only workspace")
+    check(!readonly, "Read-only window")
     run('session')
     const { id } = files.publicView(path)
     const { name } = run('describe', { id })

@@ -1,93 +1,166 @@
-import { cliText } from './language.mjs'
-import { join } from 'node:path'
-import { exists, hash } from './files.mjs'
-import { check, idPattern } from '../contracts/index.mjs'
+import { join } from "node:path";
+import { exists, hash } from "./files.mjs";
+import { check, idPattern } from "../contracts/index.mjs";
 
-const begin = '<!-- studio:begin -->'
-const end = '<!-- studio:end -->'
+const begin = "<!-- studio:begin -->";
+const end = "<!-- studio:end -->";
 
-function hasSkillGuide(text) {
-  const start = text.indexOf(begin)
+function hasDiscoveryBlock(text) {
+  const start = text.indexOf(begin);
   return (
     start >= 0 &&
     text.indexOf(end) > start &&
     start === text.lastIndexOf(begin) &&
     text.indexOf(end) === text.lastIndexOf(end)
-  )
+  );
 }
 
-// Metadata is untrusted text, never a Markdown fragment or a command.
-function summary(value, limit, language) {
-  const text = cliText(typeof value === 'string' ? value : '', language)
-    .replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ')
-    .replace(/[<>`]/g, ' ')
-    .replace(/ +/g, ' ')
-    .trim()
-  const chars = Array.from(text)
-  return (chars.length > limit ? chars.slice(0, limit - 1).join('') + '…' : text).replace(
-    /([\\[\]*_])/g,
-    '\\$1',
-  )
+function block(newline, workbench, skills) {
+  if (!workbench && !skills.size) return "";
+  return [
+    begin,
+    ...(workbench
+      ? [
+          "Use local paths for files. For studio:// resources or managed projects, run `studio extension resolve <target> --json`.",
+          "Read `studio extension skill studio` for workbench commands. Discover extensions with `studio extension list --json`. Read only the relevant guide with `studio extension skill <id>` or `studio extension skill <id>/<guide>.md`.",
+        ]
+      : []),
+    ...[...skills.values()].sort(),
+    end,
+  ].join(newline);
 }
 
-function block(skills, language, newline) {
-  const lines = [begin]
-  if (skills.length) {
-    lines.push(cliText("Skill index. Run the corresponding command only when the task matches.", language))
-    for (const { id, meta } of skills) {
-      check(idPattern.test(id), 'Invalid skill ID')
-      const title = summary(meta.title, 64, language) || id
-      const description = summary(meta.description, 120, language)
-      lines.push(
-        `- **${title}** · \`studio skill show ${id}\`${description ? ' · ' + description : ''}`,
-      )
-    }
+const path = "AGENTS.md";
+
+function summary(id, description) {
+  if (
+    !idPattern.test(id) ||
+    !description ||
+    description.length > 200 ||
+    /[<>\x60\p{C}\p{Zl}\p{Zp}]/u.test(description)
+  )
+    return;
+  return "- " + description + " `studio extension skill " + id + "`";
+}
+
+function read(files, root) {
+  const previous = exists(join(root, path)) ? files.read(path) : null;
+  const body = previous?.text ?? "";
+  check(
+    !previous || hash(body) === previous.revision,
+    "Cannot safely append to AGENTS.md. Check the file.",
+  );
+  const connected = hasDiscoveryBlock(body);
+  check(
+    connected || (!body.includes(begin) && !body.includes(end)),
+    "Incomplete or duplicate Studio markers in AGENTS.md. Repair them manually.",
+  );
+  const actual = connected
+    ? body.slice(body.indexOf(begin), body.indexOf(end) + end.length)
+    : "";
+  const skills = new Map();
+  for (const line of actual.split(/\r?\n/)) {
+    const match =
+      /^- (.+) `studio extension skill ([a-z][a-z0-9-]{0,62})`$/.exec(line);
+    if (match && summary(match[2], match[1]) === line)
+      skills.set(match[2], line);
   }
-  return [...lines, end].join(newline)
+  const workbench =
+    connected &&
+    (!skills.size || actual.includes("studio extension resolve <target>"));
+  return {
+    body,
+    actual,
+    skills,
+    workbench,
+    writable: !previous || previous.editableText,
+    revision: previous?.revision,
+  };
 }
 
-const path = 'AGENTS.md'
+export function discoveryState(files, root, catalog = []) {
+  let current;
+  try {
+    current = root && read(files, root);
+  } catch {}
+  const guides = catalog.map(({ id, paths, description }) => ({
+    id,
+    paths,
+    description,
+    selectable: id === "studio" || !!summary(id, description),
+    enabled: id === "studio" ? !!current?.workbench : !!current?.skills.has(id),
+  }));
+  return { valid: !!current?.writable, actual: current?.actual ?? "", guides };
+}
 
 export function guideRevision(files) {
   try {
-    const guide = files.read(path)
-    if (hasSkillGuide(guide.text)) return guide.revision
+    const guide = files.read(path);
+    if (hasDiscoveryBlock(guide.text)) return guide.revision;
   } catch {}
 }
 
-export function projectSkillsEnabled(files) {
-  return !!guideRevision(files)
-}
-
-export function connectSkills(
+export function connectDiscovery(
   files,
   root,
-  { dry = false, language, skills = [], connect = true, revision } = {},
+  {
+    dry = false,
+    connect = true,
+    revision,
+    catalog,
+    id = "studio",
+    enabled = true,
+    preview = false,
+    token,
+  } = {},
 ) {
-  const previous = exists(join(root, path)) ? files.read(path) : null
-  check(!revision || previous?.revision === revision, 'AGENTS.md changed. Refresh settings.')
-  const body = previous?.text ?? ''
-  const newline = body.includes('\r\n') ? '\r\n' : '\n'
-  const index = block(skills, language, newline)
-  let text
-  if (hasSkillGuide(body)) {
-    text = body.slice(0, body.indexOf(begin)) + index + body.slice(body.indexOf(end) + end.length)
-  } else {
-    check(connect, 'Project skills unavailable')
-    check(
-      !body.includes(begin) && !body.includes(end),
-      "Incomplete or duplicate Studio markers in AGENTS.md. Repair them manually.",
-    )
-    text = (body ? body + newline : '') + index + newline
-  }
-  if (text === body) return false
+  const current = read(files, root);
+  const { body, actual, skills } = current;
+  check(current.writable, "Cannot safely append to AGENTS.md. Check the file.");
   check(
-    !previous || (previous.editableText && hash(body) === previous.revision),
-    "Cannot safely append to AGENTS.md. Check the file.",
-  )
-  if (!dry) {
-    files.save({ path, text, revision: previous?.revision }, { requireUnchangedText: true })
-    check(files.read(path).text === text, "Cannot verify project skill integration")
+    !revision || current.revision === revision,
+    "AGENTS.md changed. Refresh settings.",
+  );
+  check(connect || actual, "Project discovery unavailable");
+  if (catalog) {
+    for (const key of skills.keys())
+      if (!catalog.some((g) => g.id === key)) skills.delete(key);
   }
-  return true
+  let workbench = current.workbench;
+  if (connect) {
+    if (id === "studio") workbench = enabled;
+    else if (!enabled) skills.delete(id);
+    else {
+      const line = summary(id, catalog?.find((g) => g.id === id)?.description);
+      check(line, "Skill unavailable");
+      skills.set(id, line);
+    }
+  }
+  const newline = body.includes("\r\n") ? "\r\n" : "\n";
+  const index = block(newline, workbench, skills);
+  const text = actual
+    ? body.replace(
+        !index && body.endsWith(actual + newline) ? actual + newline : actual,
+        () => index,
+      )
+    : index
+      ? (body && !body.endsWith("\n") ? body + newline : body) + index + newline
+      : body;
+  const digest = hash(
+    JSON.stringify([root, current.revision, id, enabled, index]),
+  );
+  if (preview) return { text: index, token: digest };
+  check(
+    token === undefined || token === digest,
+    "AGENTS.md changed. Refresh settings.",
+  );
+  if (text === body) return false;
+  if (!dry) {
+    files.save(
+      { path, text, revision: current.revision },
+      { requireUnchangedText: true },
+    );
+    check(files.read(path).text === text, "Cannot verify project discovery");
+  }
+  return true;
 }

@@ -1,3 +1,4 @@
+import {validDependency,validateResources} from './resources.mjs'
 import { validateBindings } from './keybindings.mjs'
 import { validateDescriptors } from './descriptors.mjs'
 import { validateContributions } from './contributions.mjs'
@@ -6,7 +7,7 @@ export function check(value, msg = "Invalid request") {
   if (!value) throw Error(msg)
 }
 export function valid(meta, type) {
-  check(idPattern.test(meta?.id) && meta.type === type, "Invalid extension ID or type")
+  check(['plugin', 'toolkit'].includes(type) && idPattern.test(meta?.id) && meta.type === type && meta.id !== 'studio', "Invalid extension ID or type")
   check(
     meta.apiVersion === 1 && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(meta.version),
     "Incompatible extension version",
@@ -58,6 +59,7 @@ export function valid(meta, type) {
     validateBindings(meta)
     validateContributions(meta)
     validateDescriptors(meta)
+    validateResources(meta)
     for (const service of meta.provides || []) {
       check(
         idPattern.test(service.id) &&
@@ -68,7 +70,7 @@ export function valid(meta, type) {
       // A service-only host must not need a second, unguarded commands entry.
     }
     for (const service of meta.consumes || [])
-      check(/^[a-z][\w-]*\.[a-z][\w-]*$/.test(service), "Invalid service reference")
+      check(validDependency(service), "Invalid service reference")
   }
   return meta
 }

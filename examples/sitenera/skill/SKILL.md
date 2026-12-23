@@ -1,0 +1,1 @@
+This demo uses session-only drafts. Use studio file list studio://sitenera/pages then studio file read URI. Save only a reviewed title using studio file write URI --revision VERSION with the new text on stdin. Read back after saving. Never publish. For themes see [themes](./theme.md).

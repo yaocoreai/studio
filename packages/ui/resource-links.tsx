@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, useEffect, type ReactNode } from 'react'
-import { ResourceLink, useStudio, type Item } from '@studio/sdk'
+import { ResourceLink, parent, useStudio, type Item } from '@studio/sdk'
 import { ExternalLinkPrompt, GlobalPrompt } from './global-prompt'
 import { resolveDocumentLink } from './resolve-document-link'
 
@@ -25,12 +25,12 @@ export function ResourceLinks({
   )
   const receive = useCallback(
     (path: string, href: string) => {
-      const target = resolveDocumentLink(path, href)
+      const target = resolveDocumentLink(path, href, s.root)
       if (!target) return s.notice('Cannot open project file', 'warning')
       sequence.current++
       set(target)
     },
-    [s.notice],
+    [s.notice, s.root],
   )
   async function confirm() {
     if (!pending || 'url' in pending) return
@@ -38,7 +38,7 @@ export function ResourceLinks({
     const current = sequence.current
     const { path, fragment } = pending
     try {
-      const files: Item[] = await s.api('list', { path: path.split('/').slice(0, -1).join('/') })
+      const files: Item[] = await s.api('list', { path: parent(path) })
       if (current !== sequence.current) return
       const file = files.find((f) => f.path === path && !f.guarded && !f.blocked && !f.sourceBlob)
       if (!file) throw Error()

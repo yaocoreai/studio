@@ -4,7 +4,7 @@ import {
   pathJoin,
   useExtensionServices,
   useStudio,
-  workspaceFiles,
+  fileSystem,
   writeStream,
   type Item,
 } from '@studio/sdk'
@@ -53,9 +53,9 @@ export function Exchange({
     try {
       if (convert) {
         await services.call('files.import-resource', { path: item.path, target: path })
-        const siblings = await workspaceFiles(studio).list(parent(path))
+        const siblings = await fileSystem(studio).list(parent(path))
         const created = siblings.find((row) => row.path === path)
-        if (created) studio.run('workspace.open', { ...created, mindmapEdit: true })
+        if (created) studio.run('explorer.open', { ...created, mindmapEdit: true })
       } else {
         if (item.dir)
           await services.call('files.export-resource', { path: item.path, target: path })

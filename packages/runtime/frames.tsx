@@ -1,3 +1,5 @@
+import {granted} from '../contracts/view-grants.mjs'
+import {isProtectedSlot} from '../contracts/slot-policy.mjs'
 import React, { useEffect, useRef, useState } from 'react'
 import {
   currentText,
@@ -9,7 +11,7 @@ import {
   type Contribution,
   type Snapshot,
 } from '@studio/sdk'
-import { Registry, officialOwner } from '../core'
+import { Registry, protectedOwner } from '../core'
 import {
   BookOpen,
   Boxes,
@@ -35,19 +37,8 @@ export const shell = 'http://127.0.0.1:' + location.port
 export const embedded = window !== window.top
 export const send = (type: string, params: object = {}) =>
   window.top!.postMessage({ type, ...params }, shell)
-export async function prepare(data: Snapshot, api: (op: string, a: any) => Promise<any>) {
+export function prepare(data: Snapshot) {
   const bundled: Model['bundled'] = {}
-  await Promise.all(
-    data.plugins
-      .filter((p) => p.active && p.official)
-      .map(async (p) => {
-        try {
-          bundled[p.id] = p.contributions || (await api('activate', { id: p.id }))
-        } catch (e) {
-          console.error(e)
-        }
-      }),
-  )
   for (const p of data.plugins.filter((p) => p.active && p.viewBundle))
     bundled[p.id] = p.contributions || []
   return {
@@ -75,27 +66,30 @@ function Frame({
   selection.current = React.useContext(ViewerSelection)
   const navigate = useRef<React.ContextType<typeof ResourceLink>>(null)
   navigate.current = React.useContext(ResourceLink)
-  const linkSource = s.officialView && plugin.active && plugin.official &&
+  const linkSource = s.resourceLinks && granted(plugin,'resource.links') &&
     (row.slot === 'resource.views' || row.slot === 'file.preview') &&
     !props.item?.guarded && !props.item?.blocked && !props.item?.sourceBlob
     ? props.item?.path : undefined
   const report = React.useContext(ViewRetention)
   const retention =
-    plugin.official && !props.item?.guarded && !props.item?.sourceBlob ? report : null
+    granted(plugin,'resource.links') && !props.item?.guarded && !props.item?.sourceBlob ? report : null
   const ref = useRef<HTMLIFrameElement>(null)
   const [open, set] = useState(false)
   const settings = row.surface === 'settings'
   const [height, resize] = useState(1)
   const overlay = row.surface === 'overlay'
   const entry = row.surface === 'button'
-  const sendProps = () => ref.current?.contentWindow?.postMessage({ type: 'props', props }, origin)
+  const ready = useRef(false)
+  const sendProps = () => {
+    if (props.item?.sourceBlob && !granted(plugin, 'protection.viewer')) return
+    if (ready.current) ref.current?.contentWindow?.postMessage({ type: 'props', props }, origin)
+  }
   // Only a trusted resource host may supply the path. Never accept clipboard data from a child.
   const copyPath =
     row.slot === 'resource.views' &&
     plugin.active &&
     plugin.viewBundle &&
-    !plugin.official &&
-    s.plugins.some((p) => p.active && p.official && p.origin === location.origin) &&
+    !granted(plugin,'clipboard.write') && s.resourceLinks &&
     !props.item?.sourceBlob &&
     !props.item?.guarded &&
     !props.item?.blocked
@@ -177,7 +171,7 @@ function Frame({
         currentText(plugin.title || owner) +
         (row.title && row.title !== plugin.title ? ' · ' + currentText(row.title) : '')
       }
-      allow={plugin.official ? 'clipboard-write' : undefined}
+      allow={granted(plugin,'clipboard.write') ? 'clipboard-write' : undefined}
       data-plugin={owner}
       data-surface={row.surface || 'page'}
       className="plugin-frame"
@@ -201,7 +195,10 @@ function Frame({
               : undefined
       }
       src={plugin.origin + '/?version=' + encodeURIComponent(plugin.version) + '#' + index}
-      onLoad={sendProps}
+      onLoad={() => {
+        ready.current = true
+        sendProps()
+      }}
     />
   )
 }
@@ -211,9 +208,12 @@ export function register(reg: Registry, data: Model, own: string, local: Contrib
   for (const [owner, rows] of Object.entries(data.bundled))
     rows.forEach((row, index) => {
       if (row.slot === 'settings.content' && row.id !== owner) return
-      const identity = data.plugins.find((p) => p.id === owner)?.official ? owner : undefined
+      const plugin = data.plugins.find(p=>p.id===owner)
+      const identity = granted(plugin, isProtectedSlot(row.slot)?'protection.filter':'protection.viewer') ? owner : undefined
       if (owner === own) {
-        if (local[index]) reg.add({ ...local[index], owner, [officialOwner]: identity })
+        const implementation = local.find((item) => item.slot === row.slot && item.id === row.id)
+        if (implementation || !row.render)
+          reg.add({ ...implementation, ...row, owner, [protectedOwner]: identity })
         return
       }
       const Icon = icons[row.glyph]
@@ -221,7 +221,6 @@ export function register(reg: Registry, data: Model, own: string, local: Contrib
         ? ({ item }: any) =>
             !!item && item.dir === row.match.dir && row.match.extensions.includes(item.ext)
         : undefined
-      const plugin = data.plugins.find((p) => p.id === owner)
       const key = JSON.stringify([owner, plugin?.generation, plugin?.version, index, row])
       live.add(key)
       const view =
@@ -235,7 +234,7 @@ export function register(reg: Registry, data: Model, own: string, local: Contrib
       reg.add({
         ...row,
         owner,
-        [officialOwner]: identity,
+        [protectedOwner]: identity,
         when,
         view,
         icon: Icon ? <Icon /> : undefined,

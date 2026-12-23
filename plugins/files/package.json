@@ -2,5 +2,39 @@
   "name": "@yaocoreai/studio-plugin-files",
   "version": "1.0.0",
   "type": "module",
-  "private": true
+  "private": true,
+  "dependencies": {
+    "@xmldom/xmldom": "^0.9.12",
+    "fflate": "^0.8.4",
+    "mdast-util-from-markdown": "2.1.0"
+  },
+  "studio": {
+    "type": "plugin",
+    "manifest": "plugin.json",
+    "registration": true,
+    "server": "server/index.mjs",
+    "serverServices": "server/capabilities.mjs",
+    "styles": "src"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "@types/mdast": "4.0.4",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.188.0",
+    "ag-psd": "34.2.8",
+    "docx-preview": "0.4.1",
+    "dxf-parser": "1.1.2",
+    "esbuild": "0.28.2",
+    "lucide-react": "0.561.0",
+    "pdfjs-dist": "6.5.438",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-markdown": "10.1.0",
+    "remark-gfm": "^4.0.1",
+    "tailwindcss": "4.3.5",
+    "three": "0.188.0",
+    "typescript": "5.9.3",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+  }
 }

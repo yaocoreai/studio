@@ -10,13 +10,13 @@ test('doctor, standalone and toolkit transactions share non-executing plugin dia
   const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-security-'))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
   const dir = join(home, 'package'),
-    cwd = join(home, 'workspace'),
+    cwd = join(home, 'explorer'),
     bin = join(home, 'bin')
   for (const d of [dir, cwd, bin]) fs.mkdirSync(d)
   const write = (file, value) => fs.writeFileSync(file, JSON.stringify(value))
   const read = (file) => JSON.parse(fs.readFileSync(file))
   const cli = (...args) =>
-    spawnSync(process.execPath, [resolve('packages/cli/index.mjs'), ...args], {
+    spawnSync(process.execPath, ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, resolve('packages/cli/index.mjs'), ...args], {
       cwd,
       env: { ...process.env, HOME: home, PATH: bin + ':' + process.env.PATH },
       encoding: 'utf8',
@@ -60,9 +60,9 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
   const doctor = () => JSON.parse(run('doctor', '--security', '--json', '--global'))
   const demo = () => doctor().plugins.find((p) => p.id === 'demo')
   const lock = join(home, '.studio/extensions.lock.json')
-  const install = ['plugin', 'install', 'demo', '--global']
-  const update = ['plugin', 'update', 'demo', '--global']
-  assert.equal(doctor().plugins.length, 0)
+  const install = ['extension', 'install', 'demo', '--global']
+  const update = ['extension', 'update', 'demo', '--global']
+  assert.equal(doctor().plugins.length, 6)
   assert(!fs.existsSync(lock))
   fs.writeFileSync(join(dir, 'demo.html'), '<p>Demo</p>')
   const replacement = {
@@ -76,7 +76,10 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
   run(...install, '--yes')
   assert.equal(demo().level, 'review')
   assert.equal(demo().scope, 'global')
-  assert.equal(doctor().summary.clear, 6)
+  const audit=doctor()
+  assert.equal(audit.summary.blocked,0)
+  assert.equal(audit.summary.clear,1)
+  assert(audit.plugins.find(p=>p.id==='explorer').findings.some(f=>f.code==='FILE_OR_MANAGEMENT_ACCESS'))
   assert.deepEqual(JSON.parse(run('doctor', '--global', '--json')).security, doctor())
   await pack('1.1.0', {
     permissions: ['read', 'write', 'manage'],
@@ -95,7 +98,7 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
   assert.match(run(...update), /"unchanged": true/)
   assert.deepEqual(fs.readFileSync(lock), after)
   assert.deepEqual(demo(), report)
-  run('plugin', 'disable', 'demo', '--global')
+  run('extension', 'disable', 'demo', '--global')
   assert.equal(demo().active, false)
   const state = read(lock)
   const original = fs.readFileSync(lock)
@@ -124,12 +127,12 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
   const noHistory = demo()
   assert(noHistory.findings.some(f => f.code === 'HISTORY_UNAVAILABLE'))
   assert(!noHistory.findings.some(f => f.code === 'ADDED_GRANTS'))
-  assert.match(denied('plugin', 'rollback', 'demo', '--global'), /GRANT_MISMATCH/)
+  assert.match(denied('extension', 'rollback', 'demo', '--global'), /GRANT_MISMATCH/)
   assert.deepEqual(fs.readFileSync(lock), original)
   fs.writeFileSync(snapshot, originalSnapshot)
-  run('plugin', 'rollback', 'demo', '--global')
+  run('extension', 'rollback', 'demo', '--global')
   assert.equal(demo().version, '1.0.0')
-  run('plugin', 'uninstall', 'demo', '--global')
+  run('extension', 'uninstall', 'demo', '--global')
   assert.equal(demo(), undefined)
   const kit = join(cwd, 'kit.json')
   write(kit, {
@@ -137,19 +140,19 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
     version: '1.0.0',
     members: [{ type: 'plugin', package: 'demo', id: 'demo', version: '1.1.0' }],
   })
-  assert.match(run('toolkit', 'install', kit, '--dry-run'), /WORKSPACE_OR_MANAGEMENT_ACCESS/)
-  run('toolkit', 'install', kit, '--yes')
+  assert.match(run('extension', 'install', kit, '--dry-run'), /FILE_OR_MANAGEMENT_ACCESS/)
+  run('extension', 'install', kit, '--yes')
   assert.equal(demo().level, 'review')
-  assert.match(run('toolkit', 'update', 'kit'), /"unchanged": true/)
+  assert.match(run('extension', 'update', 'kit'), /"unchanged": true/)
   assert.match(denied(...update, '--yes'), /Managed by toolkit/)
   assert.match(denied(...install, '--yes'), /Managed by toolkit/)
-  assert.match(run('plugin', 'update', '--all', '--global'), /\[\]/)
+  assert.match(run('extension', 'update', '--all', '--global'), /\[\]/)
   write(kit, { id: 'kit', version: '2.0.0', members: [] })
-  assert.match(run('toolkit', 'update', 'kit', '--dry-run'), /"removals":[^]*"demo"/)
+  assert.match(run('extension', 'update', 'kit', '--dry-run'), /"removals":[^]*"demo"/)
   assert.equal(demo().version, '1.1.0')
   fs.appendFileSync(host, '//changed')
-  assert.match(denied('toolkit', 'update', 'kit', '--yes'), /INTEGRITY_FAILED/)
-  assert.match(denied('toolkit', 'update', 'kit', '--dry-run'), /INTEGRITY_FAILED/)
+  assert.match(denied('extension', 'update', 'kit', '--yes'), /INTEGRITY_FAILED/)
+  assert.match(denied('extension', 'update', 'kit', '--dry-run'), /INTEGRITY_FAILED/)
   assert.deepEqual(fs.readdirSync(cwd), ['kit.json'])
 
   // Restoring a copied project must not create new approvals on this machine.
@@ -157,11 +160,11 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
     view: 'demo.html',
     contributes: { slots: [{ slot: 'settings.content', id: 'dashboard', render: true }] },
   })
-  run('plugin', 'install', 'demo', '--local')
+  run('extension', 'install', 'demo', '--local')
   await pack('1.1.0', replacement)
-  run('plugin', 'update', 'demo', '--local', '--yes')
+  run('extension', 'update', 'demo', '--local', '--yes')
   fs.renameSync(join(home, '.studio-trust'), join(home, 'previous-approvals'))
-  run('plugin', 'rollback', 'demo', '--local')
+  run('extension', 'rollback', 'demo', '--local')
   const local = JSON.parse(run('doctor', '--security', '--json')).plugins.find(
     (p) => p.id === 'demo',
   )
@@ -172,12 +175,12 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
     ['PENDING_TRUST'],
   )
   assert(!fs.existsSync(join(home, '.studio-trust')))
-  run('plugin', 'enable', 'demo', '--local')
+  run('extension', 'enable', 'demo', '--local')
   const approved = JSON.parse(run('doctor', '--security', '--json')).plugins.find(
     (p) => p.id === 'demo',
   )
   assert.equal(approved.level, 'clear')
   assert.equal(approved.active, true)
   await pack('1.2.0', replacement)
-  assert.match(denied('plugin', 'update', '--all', '--local'), /VIEW_OVERRIDE/)
+  assert.match(denied('extension', 'update', '--all', '--local'), /VIEW_OVERRIDE/)
 })

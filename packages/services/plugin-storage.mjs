@@ -36,7 +36,7 @@ export function installationNamespace(home, plugin, row) {
   // Inspect derives path from the selected environment. Never rely on a scope flag in a lock file.
   const location = row.path ?? join(home, 'plugins', plugin.id)
   const installation = location === join(userStudioHome(), 'plugins', plugin.id) ? 'user' : location
-  const source = plugin.official ? ['official'] : pluginSource(row)
+  const source = row.source==='builtin' ? ['product'] : pluginSource(row)
   return plugin.id + '-' + hash(JSON.stringify([installation, ...source]))
 }
 
@@ -148,7 +148,7 @@ export function pluginStorageRequest(opts, locations, plugin, row, request) {
       row.id === plugin.id &&
       !row.preview &&
       !opts.preview &&
-      (plugin.official ? row.source === 'builtin' : row.source === 'npm' && !!row.packageName) &&
+      (row.source === 'builtin' || row.source === 'npm' && !!row.packageName) &&
       plugin.services?.includes('pluginStorage') &&
       plugin.permissions?.includes('plugin.storage.read'),
     'STORAGE_DENIED',
@@ -173,7 +173,7 @@ export function pluginStorageRequest(opts, locations, plugin, row, request) {
     check(request.revision === null || typeof request.revision === 'string', 'STORAGE_INVALID')
   }
   try {
-    return access(opts, locations, installationNamespace(opts.home, plugin, row), request)
+    return access(opts, locations, installationNamespace(opts.home, plugin, opts.composition ? {...row,path:undefined}:row), request)
   } catch (error) {
     if (/^STORAGE_[A-Z_]+$/.test(error.message)) throw error
     throw Error('STORAGE_UNAVAILABLE')

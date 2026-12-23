@@ -60,6 +60,7 @@ type Props = {
   ) => void
   update: (text: string) => void
   save?: () => void
+  selectionActions?: {title:string;run:()=>void}[]
   onRange?: (start: number, end: number) => void
   demo?: boolean
   original?: string
@@ -172,6 +173,11 @@ export function CodeEditor(props: Props) {
       stickyScroll: { enabled: !demo && !lightweight },
       scrollbar: { alwaysConsumeMouseWheel: !demo },
     })
+    latest.current.selectionActions?.forEach(({title}, index) => view.addAction({
+      id: 'studio.selection.' + index, label:title, contextMenuGroupId:'9_cutcopypaste',
+      precondition:'editorHasSelection && !editorReadonly',
+      run:()=>latest.current.selectionActions?.[index]?.run(),
+    }))
     editor.current = view
     if (viewState.current) view.restoreViewState(viewState.current)
     else if (latest.current.initialScrollTop) view.setScrollTop(latest.current.initialScrollTop)

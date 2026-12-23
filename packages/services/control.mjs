@@ -1,13 +1,15 @@
 import fs from 'node:fs'
+import { setTimeout as delay } from 'node:timers/promises'
+import { acquireWriter, acquireRecovery, retireWriter } from './update-lock.mjs'
 import { tmpdir, homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve, relative } from 'node:path'
 import { randomUUID, createHmac } from 'node:crypto'
-import { hash } from './files.mjs'
+import { atomic, hash, inside } from './files.mjs'
 import { check } from '../contracts/index.mjs'
 
 // Only the CLI and server share this directory. Never put credentials in a project.
 function directory(create) {
-  const path = join(tmpdir(), 'studio-control-' + hash(fs.realpathSync(homedir())).slice(0, 20))
+  const path = join(fs.realpathSync(tmpdir()), 'studio-control-' + hash(fs.realpathSync(homedir())).slice(0, 20))
   if (create) fs.mkdirSync(path, { recursive: true, mode: 0o700 })
   if (!fs.existsSync(path)) return
   const stat = fs.lstatSync(path)
@@ -18,26 +20,44 @@ function directory(create) {
   )
   return path
 }
+// Only serialize discovery through registration. No lock survives a running launch.
+export async function withLaunchLock(root, start) {
+  const path = join(directory(true), 'launch-' + hash(root))
+  const deadline = Date.now() + 30000
+  for (;;) {
+    try {
+      if (fs.existsSync(path)) acquireRecovery(path)
+      else acquireWriter(path)
+      break
+    } catch (error) {
+      // A competing process can retire its generation during recovery.
+      if (Date.now() >= deadline || (error.code && error.code !== 'ENOENT')) throw error
+      await delay(60)
+    }
+  }
+  try { return await start() }
+  finally { retireWriter(path) }
+}
+
 const sign = (key, value) => createHmac('sha256', key).update(value).digest('hex')
 export function registerControl(server, opts, key) {
   const port = server.address().port
   const path = join(
     directory(true),
     (opts.desktop || opts.terminal ? 'app-' : '') +
-      hash(opts.root) +
+      hash(opts.detached ? '' : opts.root) +
       '-' +
       port +
       '-' +
       randomUUID(),
   )
-  fs.writeFileSync(
-    path,
-    JSON.stringify({ key, home: hash(opts.home), pid: process.pid, terminal: !!opts.terminal }),
-    {
-      flag: 'wx',
-      mode: 0o600,
-    },
-  )
+  atomic(path, {
+    key,
+    home: hash(opts.home),
+    pid: process.pid,
+    terminal: !!opts.terminal,
+    product: !!opts.composition,
+  })
   server.once('close', () => fs.rmSync(path, { force: true }))
 }
 
@@ -61,10 +81,11 @@ async function findInstances(root, home, selected) {
       .filter((name) =>
         root
           ? name.startsWith(prefix) || name.startsWith('app-' + prefix)
-          : name.startsWith('app-'),
+          : !!selected || name.startsWith('app-'),
       )
       .map(async (name) => {
-        const [workspace, rawPort] = name.replace(/^app-/, '').split('-')
+        if (!/^(?:app-)?[a-f0-9]{64}-\d+-[a-f0-9-]{36}$/.test(name)) return
+        const [directoryHash, rawPort] = name.replace(/^app-/, '').split('-')
         const port = Number(rawPort)
         if (!port || (selected && port !== Number(selected))) return
         try {
@@ -93,7 +114,7 @@ async function findInstances(root, home, selected) {
               JSON.stringify({ issue: true, mode, source, nonce: randomUUID(), time: Date.now() }),
               2000,
             )
-          const rootPath =
+          const rootPath = selected && !root ? '' :
             root ||
             (
               await post(
@@ -101,14 +122,14 @@ async function findInstances(root, home, selected) {
                 1500,
               )
             ).root
-          if (!root && hash(rootPath) !== workspace) return
+          if (!root && !selected && hash(rootPath) !== directoryHash) return
           return {
             grant,
             instanceId: hash(name),
             terminal: entry.terminal,
+            product: entry.product,
             root: rootPath,
             status,
-            workspace,
             environment: entry.home,
             url,
             waitForTab: (mode) =>
@@ -116,6 +137,11 @@ async function findInstances(root, home, selected) {
                 JSON.stringify({ wait: true, mode, nonce: randomUUID(), time: Date.now() }),
                 11000,
               ),
+            dispatch: async (call) => {
+              const response=await post(JSON.stringify({call,nonce:randomUUID(),time:Date.now()}),16000)
+              if(response.error)throw Error(response.error)
+              return response.value
+            },
             open: (paths) =>
               post(
                 JSON.stringify({
@@ -134,7 +160,7 @@ async function findInstances(root, home, selected) {
   return matches.filter(Boolean)
 }
 
-export function controlChannel(files, provider, readonly, desktop = false, root) {
+export function controlChannel(files, provider, readonly, desktop = false, root, dispatch, singleFile) {
   const key = randomUUID()
   const tabs = new Map(),
     used = new Set()
@@ -224,7 +250,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root)
       if (lastSeen - grant.seen > 30 * 60000) sessions.delete(key)
     switchedAt = undefined
     const mode = windowMode === true ? 'window' : 'browser'
-    if (root && app) app = authorized(session, mode)
+    if (app) app = authorized(session, mode)
     if (desktop && app === true && ready?.mode === mode) ready('ok')
     tabs.set(tab, {
       app: desktop && app === true,
@@ -259,7 +285,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root)
     req.setEncoding('utf8')
     for await (const part of req) {
       body += part
-      check(body.length < 65536, 'Too large')
+      check(body.length < 5 * 1024 * 1024, 'Too large')
     }
     check(req.headers['x-studio-control'] === sign(key, body), 'Forbidden')
     const live = clients()
@@ -285,20 +311,28 @@ export function controlChannel(files, provider, readonly, desktop = false, root)
         },
       }
     }
-    const { paths, nonce, time, source, wait, mode, issue, describe } = JSON.parse(body)
+    const { call, paths, nonce, time, source, wait, mode, issue, describe } = JSON.parse(body)
     check(
       Number.isFinite(time) && Math.abs(time - Date.now()) < 5000 && !used.has(nonce),
       'Expired',
     )
     used.add(nonce)
     setTimeout(() => used.delete(nonce), 11000).unref()
+    if(call){
+      check(dispatch,'UNAVAILABLE')
+      try{return {value:await dispatch(call)}}catch(error){
+        return {error:/^[A-Z_]{2,50}$/.test(error.message)?error.message:'CALL_FAILED'}
+      }
+    }
     const expected = mode === 'window' ? 'window' : 'browser'
     if (describe) {
-      check(desktop && root, 'Forbidden')
-      return { root }
+      check(desktop, 'Forbidden')
+      return { root: singleFile ? '' : root || '' }
     }
     if (issue) {
-      check(desktop && root, 'Forbidden')
+      check(desktop && (root || source === undefined), 'Forbidden')
+      switchedAt = undefined
+      lastSeen = Date.now()
       const ticket = randomUUID()
       grants.set(ticket, { mode: expected, expires: Date.now() + 30000 })
       setTimeout(() => grants.delete(ticket), 30000).unref()
@@ -328,12 +362,13 @@ export function controlChannel(files, provider, readonly, desktop = false, root)
       if (
         typeof path !== 'string' ||
         !path ||
-        /[\\:\x00-\x1f]/.test(path) ||
-        path.split('/').some((x) => !x || x === '.' || x === '..')
+        /[\\\x00-\x1f]/.test(path) || (!root && !path.startsWith('/'))
       )
         return 'blocked'
       try {
-        const parent = path.slice(0, Math.max(0, path.lastIndexOf('/')))
+        const absolute = resolve(root || '/',path)
+        path = root && !singleFile && inside(root, absolute) ? relative(root,absolute) : absolute
+        const parent = path.slice(0, Math.max(0, path.lastIndexOf('/'))) || (path.startsWith('/') ? '/' : '')
         if (!folders.has(parent)) folders.set(parent, files.list(parent))
         const item = folders.get(parent).find((i) => i.path === path)
         if (!item) return 'failed'

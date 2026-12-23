@@ -20,14 +20,13 @@ test('CLI matches one root, validates targets and waits for the chosen tab', asy
     process.env.HOME = before
     fs.rmSync(temp, { recursive: true, force: true })
   })
-  const root = join(temp, 'workspace'),
+  const root = join(temp, 'explorer'),
     home = join(temp, '.studio')
   fs.mkdirSync(join(root, 'docs'), { recursive: true })
   fs.writeFileSync(join(root, 'docs/a b.md'), 'fictional body')
   fs.symlinkSync(join(root, 'docs/a b.md'), join(root, 'alias'))
-  const opts = { root, home, wid: hash(root), base }
+  const opts = { root, home, base }
   const env = environment(opts)
-  env.sync()
   const cli = async (...args) => {
     const { stdout } = await promisify(execFile)(process.execPath, [
       join(base, 'packages/cli/index.mjs'),
@@ -92,18 +91,12 @@ test('CLI matches one root, validates targets and waits for the chosen tab', asy
   assert.equal(JSON.parse(await opening).status, 'ok')
   assert.equal(await poll(), undefined)
   const client = await discover(root)
-  assert.deepEqual((await client.open(['../bad', '/abs', 'alias', 'missing'])).results, [
-    'blocked',
-    'blocked',
+  assert.deepEqual((await client.open(['../bad', join(temp,'absent'), 'alias', 'missing'])).results, [
+    'failed',
+    'failed',
     'blocked',
     'failed',
   ])
-  await cli('init')
-  await cli('skill', 'select', 'studio-workbench')
-  assert(
-    JSON.parse(await cli('skill', 'active', '--json')).some((s) => s.id === 'studio-workbench'),
-  )
-  assert.match(await cli('skill', 'show', 'studio-workbench'), /studio open --json/)
-  await cli('skill', 'unselect', 'studio-workbench')
-  await assert.rejects(cli('skill', 'show', 'studio-workbench'))
+  await cli('extension','list')
+  assert.match(await cli('extension','skill','studio'), /studio open --json/)
 })

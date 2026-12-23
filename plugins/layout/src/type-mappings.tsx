@@ -8,7 +8,7 @@ import {
   useSlotMappings,
   type SlotChoice,
 } from '@studio/sdk'
-import { Input, SelectField, useLabels, Button } from '@studio/ui'
+import { ActionTooltip, Input, SelectField, useLabels, Button } from '@studio/ui'
 const value = (r: Partial<SlotChoice>) => JSON.stringify([r.owner, r.id])
 export function TypeMappings({ initial, initialKind }: { initial: string; initialKind: string }) {
   const { rows, set } = useSlotMappings(),
@@ -127,39 +127,40 @@ export function TypeMappings({ initial, initialKind }: { initial: string; initia
           return (
             <div key={r.token} className="flex items-center flex-wrap gap-2 p-2">
               <Icon size={17} aria-hidden className="shrink-0 text-muted-foreground" />
-              <div
-                className="min-w-24 flex-1 break-all"
-                title={r.slot + ' · ' + [...r.owners].join(', ')}
-              >
-                <b>{r.type}</b>
-                <div className="text-xs text-muted-foreground">
-                  {r.slot === 'resource.converters' && translate("Resource conversion") + ' · '}
-                  {r.slot === 'resource.types' && translate("Resource creation") + ' · '}
-                  {kinds[r.kind]} · {owners.join(', ')}
-                  <div>
-                    {['resource.types', 'resource.converters'].includes(r.slot) && !r.preferred
-                      ? r.automatic
-                        ? auto
-                        : missing
-                      : r.preferred
-                        ? t('User default')
-                        : r.reason === 'editor'
-                          ? t('Text editor')
-                          : r.reason === 'fallback'
-                            ? t('Fallback viewer')
-                            : r.reason === 'unavailable'
-                              ? missing
-                              : t('Primary viewer')}
-                    {r.diagnostics.includes('multiplePrimary') &&
-                      ' · ' + t('Multiple primary choices')}
+              <ActionTooltip label={r.slot + ' · ' + [...r.owners].join(', ')}>
+                <div
+                  className="min-w-24 flex-1 break-all"
+               >
+                  <b>{r.type}</b>
+                  <div className="text-xs text-muted-foreground">
+                    {r.slot === 'resource.converters' && translate("Resource conversion") + ' · '}
+                    {r.slot === 'resource.types' && translate("Resource creation") + ' · '}
+                    {kinds[r.kind]} · {owners.join(', ')}
+                    <div>
+                      {['resource.types', 'resource.converters'].includes(r.slot) && !r.preferred
+                        ? r.automatic
+                          ? auto
+                          : missing
+                        : r.preferred
+                          ? t('User default')
+                          : r.reason === 'editor'
+                            ? t('Text editor')
+                            : r.reason === 'fallback'
+                              ? t('Fallback viewer')
+                              : r.reason === 'unavailable'
+                                ? missing
+                                : t('Primary viewer')}
+                      {r.diagnostics.includes('multiplePrimary') &&
+                        ' · ' + t('Multiple primary choices')}
+                    </div>
                   </div>
+                  {stale && (
+                    <small>
+                      {missing} · {r.saved.owner} → {fallback}
+                    </small>
+                  )}
                 </div>
-                {stale && (
-                  <small>
-                    {missing} · {r.saved.owner} → {fallback}
-                  </small>
-                )}
-              </div>
+              </ActionTooltip>
               <div className="max-w-full min-w-0">
                 <SelectField
                   label={[r.type, kinds[r.kind], operation(r.slot)].join(' · ')}

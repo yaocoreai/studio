@@ -23,9 +23,8 @@ test('Privacy model key settings and sample requests on narrow screens', async (
   })
   const root = join(temp, 'work')
   fs.mkdirSync(root)
-  const opts = { base, root, home: join(temp, '.studio'), wid: hash(root) }
+  const opts = { base, root, home: join(temp, '.studio') }
   const env = environment(opts)
-  env.sync()
   app = await serve(opts, env, 0, true)
   browser = await chromium.launch(
     process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
@@ -43,7 +42,7 @@ test('Privacy model key settings and sample requests on narrow screens', async (
   const panel = layout.frameLocator('[data-plugin="privacy"][data-surface="settings"]')
   await panel.locator('[name=password]').fill('fictional-only')
   await panel.locator('[name=repeat]').fill('fictional-only')
-  await panel.locator('[type=submit]').first().click()
+  await panel.locator('[type=submit]').first().press('Enter')
   await button(panel, 'Lock').waitFor()
   const sent = []
   const original = globalThis.fetch

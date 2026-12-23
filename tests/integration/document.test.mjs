@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseBoard, packBoard, template } from '../../plugins/interactive-document/src/model.ts'
+import { parseBoard, packBoard, template } from '../../plugins/document/src/model.ts'
 test('Stable column IDs take precedence over conflicting labels and completion flags', () => {
   const ids = ['todo', 'in-progress', 'done']
   const input = {
@@ -48,7 +48,7 @@ test('Fixed board columns preserve attachments and custom metadata', () => {
   assert.equal(template['canvas.json'].nodes[0].component, 'Program')
 })
 
-import { documentEntries } from '../../plugins/interactive-document/src/document-entry.ts'
+import { documentEntries } from '../../plugins/document/src/document-entry.ts'
 test('MDX resolves exact, primary and default without crossing directory or protection boundaries', async () => {
   const root = ['index.mdx', 'index-zh.mdx', 'index-zh-CN.mdx', 'index.jsx'].map((name) => ({
     name,
@@ -63,7 +63,8 @@ test('MDX resolves exact, primary and default without crossing directory or prot
   assert.equal(await get({ language: 'zh-TW' }), 'index-zh.mdx')
   assert.equal(await get({ language: 'fr' }), 'index.mdx')
   assert.equal(await get({ followDocumentLanguage: false }), 'index.mdx')
-  assert.equal(await get({ documentEntry: 'index.jsx' }), 'index.jsx')
+  assert.equal(await get({ documentEntry: 'index.jsx' }), 'index-zh-CN.mdx')
+  await assert.rejects(documentEntries(root, './index.jsx', {}, () => []))
   assert.equal(
     await get({ documentEntry: '../foo.mdx' }, [...root, { name: 'index-zh-cn.mdx' }]),
     'index-zh.mdx',

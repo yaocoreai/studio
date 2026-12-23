@@ -80,7 +80,7 @@ export function Breadcrumb({ items, label }: { items: Action[]; label: string })
 }
 export function StatusBar({ children }: React.PropsWithChildren) {
   return (
-    <div role="status" className="flex gap-2">
+    <div role="status" className="flex w-full min-w-0 items-center gap-1.5 overflow-hidden text-xs text-[var(--muted)]">
       {children}
     </div>
   )

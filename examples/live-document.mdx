@@ -1,0 +1,37 @@
+# 车辆调试
+
+改变挡位和发动机转速，查看估算车速。这里使用固定轮径和传动比，数据仅用于演示。
+
+```tsx live
+export default function Dashboard() {
+  const [rpm, setRpm] = React.useState<number>(3200)
+  const [gear, setGear] = React.useState<number>(2)
+  const ratios = [2.7, 2.0, 1.6, 1.35, 1.18, 1.04]
+  const speed = Math.round(rpm * 1.92 * 0.06 / (4.4 * ratios[gear - 1]))
+  return (
+    <section style={{ padding: 20, borderRadius: 14, background: '#15252d', color: '#f6fffc' }}>
+      <strong style={{ fontSize: 32, color: '#83edbb' }}>{speed} km/h</strong>
+      <p>
+        <button onClick={() => setGear(gear - 1)} disabled={gear === 1}>降挡</button>
+        <span style={{ margin: '0 16px' }}>{gear} 挡</span>
+        <button onClick={() => setGear(gear + 1)} disabled={gear === 6}>升挡</button>
+      </p>
+      <label>发动机转速 {rpm} rpm
+        <input style={{ width: '100%', accentColor: '#83edbb' }} type="range"
+          min="1000" max="10000" step="100" value={rpm}
+          onChange={event => setRpm(Number(event.target.value))} />
+      </label>
+    </section>
+  )
+}
+```
+
+## 直接操作 DOM
+
+```ts live
+const button = document.createElement('button')
+let count: number = 0
+button.textContent = '记录一圈'
+button.onclick = () => { button.textContent = '已完成 ' + (++count) + ' 圈' }
+document.getElementById('root').append(button)
+```

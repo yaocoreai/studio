@@ -3,8 +3,8 @@ import { EmptyState } from '@studio/ui'
 import { FileSummary } from './file-summary'
 
 const actions = [
-  { title: "Extract here", command: 'workspace.extract' },
-  { title: "Extract to “{stem}”", command: 'workspace.extractFolder' },
+  { title: "Extract here", command: 'explorer.extract' },
+  { title: "Extract to “{stem}”", command: 'explorer.extractFolder' },
 ]
 export const extractMenu = {
   slot: 'file.menu',

@@ -1,7 +1,7 @@
 import { useReview, useReadingPosition } from './reading'
-import { prettyJSON, reference } from './text-tools'
-import { copyText } from '@studio/sdk'
-import { Braces, Link2 } from 'lucide-react'
+import { prettyJSON } from './text-tools'
+import { aiInstructions, fileSelection, resourceAddress, copyText } from '@studio/sdk'
+import { Braces, Link2, Sparkles } from 'lucide-react'
 import { useKeybinding } from '@studio/sdk'
 import { preparePatch } from './patch'
 import { usePublicAction } from '@studio/sdk'
@@ -38,10 +38,10 @@ function Editor({ item }: { item: Item }) {
   const restoreScroll = useRef((node: HTMLTextAreaElement | null) => {
     if (node) node.scrollTop = position.initial
   }).current
-  const caret = useRef({ start: 0, end: 0 })
+  const [caret, move] = useState({ start: 0, end: 0 })
   const [selection, select] = useState<{ start: number; end: number }>()
   function onRange(start: number, end: number) {
-    caret.current = { start, end }
+    move({ start, end })
     select(start < end ? { start, end } : undefined)
   }
   const [reveal, show] = useState(false)
@@ -50,7 +50,7 @@ function Editor({ item }: { item: Item }) {
     if (!events.some((e) => e.type === 'reset' || e.path === item.path)) return
     if (draft === null) refresh((n) => n + 1)
     else if (events.some((e) => e.path === item.path))
-      s.notice("File changed on disk. Draft preserved.", 'warning')
+      s.notice('File changed on disk. Draft preserved.', 'warning')
   })
   const ready = useReadStart(item, onFileChange)
   useEffect(() => {
@@ -76,13 +76,13 @@ function Editor({ item }: { item: Item }) {
   const occupied = s.state[dirty] && s.state[dirty] !== owner
   const readOnlyReason =
     item.sourceBlob || item.readOnly
-      ? data?.readOnlyReason || "Read-only · Preview"
+      ? data?.readOnlyReason || 'Read-only · Preview'
       : s.readonly
-        ? "Read-only · Workspace opened in read-only mode"
+        ? 'Read-only · Explorer opened in read-only mode'
         : data?.editableText === false
-          ? "Read-only · File service blocks changes to this path"
+          ? 'Read-only · File service blocks changes to this path'
           : draft === null && occupied
-            ? "Read-only · Another window has unsaved changes"
+            ? 'Read-only · Another window has unsaved changes'
             : undefined
   const back = usePreviewAction()
   const [preview, setPreview] = useState(false)
@@ -200,10 +200,10 @@ function Editor({ item }: { item: Item }) {
       base.current = null
       type(null)
       s.set(dirty, false)
-      feedback.saved("File saved", automatic)
+      feedback.saved('File saved', automatic)
     } catch (e: any) {
       failed.current = generation
-      feedback.failed("Autosave failed. Your draft was kept." + e.message)
+      feedback.failed('Autosave failed. Your draft was kept.' + e.message)
     } finally {
       writing.current = false
       setSaving(false)
@@ -250,10 +250,22 @@ function Editor({ item }: { item: Item }) {
     if (!result) return false
     propose({ caller, revision: baseRevision, ...result })
   })
-  if (draft === null && error === "Binary file") return <FileSummary item={item} />
+  if (draft === null && error === 'Binary file') return <FileSummary item={item} />
   if (error && draft === null) return <ErrorState>{error}</ErrorState>
   if (!data) return <LoadingState>Reading…</LoadingState>
   if (data.preview && !draft) return <TextPreview key={data.revision} item={item} first={data} />
+  const address = !reveal && !draft && !current?.protectedFields && resourceAddress(item, s.root)
+  const point =
+    address && address.uri.startsWith('studio://file/')
+      ? fileSelection(address.uri, current!.text, caret.start, caret.end)
+      : undefined
+  function copyLocation(ai: boolean) {
+    if (point)
+      void copyText(ai ? aiInstructions(point.uri) : point.uri).then(
+        () => s.notice(t('Copied'), 'success'),
+        (e) => s.notice(e.message, 'error'),
+      )
+  }
   return (
     <FileFrame
       item={item}
@@ -261,7 +273,20 @@ function Editor({ item }: { item: Item }) {
       readOnlyReason={readOnlyReason}
       busy={draft !== null}
       suspended={suspended}
+      selectionUri={point?.length ? point.uri : undefined}
       counts={stats.counts}
+      status={
+        <>
+          {saving ? <span>{t('Saving…')}</span> : draft && <span>{t('Unsaved')}</span>}
+          {current?.protectedFields && <span>{t('Protected fields')}</span>}
+          {point && (
+            <span>
+              L{point.line}:{point.column}{point.endLine>point.line && '–L'+point.endLine}
+              {point.length ? ' · ' + point.length + ' ' + t('characters') : ''}
+            </span>
+          )}
+        </>
+      }
       editor={
         !reveal && !locked
           ? {
@@ -274,33 +299,27 @@ function Editor({ item }: { item: Item }) {
       leading={
         current!.protectedFields && (
           <Button disabled={draft !== null} onClick={() => show(!reveal)}>
-            {reveal ? "Back to redacted source" : "View original temporarily"}
+            {reveal ? 'Back to redacted source' : 'View original temporarily'}
           </Button>
         )
       }
       tools={
         <>
           {review.button}
-          {!reveal && !item.sourceBlob && !item.guarded && (
-            <IconButton
-              label={t('Copy selection location')}
-              onClick={async () => {
-                const { start, end } = caret.current
-                try {
-                  await copyText(
-                    reference(item.path, draft?.snapshot() ?? current!.text, start, end),
-                  )
-                  s.notice(t('Path copied'), 'success')
-                } catch {
-                  s.notice(
-                    t('Could not copy. Check clipboard permissions.'),
-                    'error',
-                  )
-                }
-              }}
-            >
-              <Link2 />
-            </IconButton>
+          {point && (
+            <>
+              <IconButton label={t('Copy selection location')} onClick={() => copyLocation(false)}>
+                <Link2 />
+              </IconButton>
+              {point.length > 0 && (
+                <IconButton
+                  label={t('Copy selection AI instructions')}
+                  onClick={() => copyLocation(true)}
+                >
+                  <Sparkles />
+                </IconButton>
+              )}
+            </>
           )}
           {!reveal && !locked && item.ext.toLowerCase() === '.json' && (
             <IconButton
@@ -324,7 +343,7 @@ function Editor({ item }: { item: Item }) {
           )}
           {!reveal && (back || !readOnlyReason) && (
             <IconButton
-              label={preview ? "Edit" : "Preview"}
+              label={preview ? 'Edit' : 'Preview'}
               disabled={draft !== null || saving || !!patch}
               onClick={togglePreview}
             >
@@ -333,7 +352,7 @@ function Editor({ item }: { item: Item }) {
           )}
           {(!item.toolbarInsets || draft !== null) && (
             <IconButton
-              label={"Reload"}
+              label={'Reload'}
               disabled={saving}
               onClick={() => (draft === null ? reload() : confirm(true))}
             >
@@ -347,9 +366,9 @@ function Editor({ item }: { item: Item }) {
       {discard && (
         <GlobalPrompt
           destructive
-          message={"Unsaved changes will be lost."}
-          title={"Discard unsaved changes?"}
-          confirm={"Discard and reload"}
+          message={'Unsaved changes will be lost.'}
+          title={'Discard unsaved changes?'}
+          confirm={'Discard and reload'}
           onCancel={() => confirm(false)}
           onConfirm={reload}
         />
@@ -397,6 +416,10 @@ function Editor({ item }: { item: Item }) {
           wrap={!light && s.config.wrapLines !== false}
           onEdit={change}
           update={(value) => change(() => value)}
+          selectionActions={[
+            { title: t('Copy selection location'), run: () => copyLocation(false) },
+            { title: t('Copy selection AI instructions'), run: () => copyLocation(true) },
+          ]}
           onRange={onRange}
         />
       ) : (
@@ -406,7 +429,7 @@ function Editor({ item }: { item: Item }) {
           onScroll={(e) => position.record(e.currentTarget.scrollTop)}
           spellCheck={false}
           wrap={s.config.wrapLines === false ? 'off' : 'soft'}
-          aria-label={"Text content"}
+          aria-label={'Text content'}
           onSelect={({ currentTarget: el }) => onRange(el.selectionStart, el.selectionEnd)}
           readOnly={locked}
           value={draft?.snapshot() ?? current!.text}
@@ -422,7 +445,7 @@ function Editor({ item }: { item: Item }) {
 export default definePlugin([
   ...[
     ['markdown', 'Markdown', '.md'],
-    ['text', "Text", '.txt'],
+    ['text', 'Text', '.txt'],
     ['json', 'JSON', '.json'],
   ].map(([id, title, ext]) => ({
     slot: 'resource.types',
@@ -443,73 +466,76 @@ export default definePlugin([
     viewerCapabilities: { preview: true, edit: true },
     inlineToolbar: true,
     id: 'text-editor',
-    title: "Text editor",
-    match: { dir: false, extensions: [
-      '',
-      '.txt',
-      '.text',
-      '.log',
-      '.md',
-      '.mdx',
-      '.markdown',
-      '.rst',
-      '.adoc',
-      '.csv',
-      '.tsv',
-      '.json',
-      '.jsonc',
-      '.jsonl',
-      '.xml',
-      '.yaml',
-      '.yml',
-      '.toml',
-      '.ini',
-      '.conf',
-      '.cfg',
-      '.properties',
-      '.sql',
-      '.graphql',
-      '.svg',
-      '.html',
-      '.htm',
-      '.css',
-      '.scss',
-      '.sass',
-      '.less',
-      '.js',
-      '.jsx',
-      '.mjs',
-      '.cjs',
-      '.ts',
-      '.tsx',
-      '.mts',
-      '.cts',
-      '.vue',
-      '.svelte',
-      '.py',
-      '.rb',
-      '.php',
-      '.java',
-      '.kt',
-      '.go',
-      '.rs',
-      '.c',
-      '.cpp',
-      '.h',
-      '.hpp',
-      '.cs',
-      '.swift',
-      '.lua',
-      '.sh',
-      '.bash',
-      '.zsh',
-      '.ps1',
-      '.bat',
-      '.diff',
-      '.patch',
-      '.obj',
-      '.dxf',
-    ] },
+    title: 'Text editor',
+    match: {
+      dir: false,
+      extensions: [
+        '',
+        '.txt',
+        '.text',
+        '.log',
+        '.md',
+        '.mdx',
+        '.markdown',
+        '.rst',
+        '.adoc',
+        '.csv',
+        '.tsv',
+        '.json',
+        '.jsonc',
+        '.jsonl',
+        '.xml',
+        '.yaml',
+        '.yml',
+        '.toml',
+        '.ini',
+        '.conf',
+        '.cfg',
+        '.properties',
+        '.sql',
+        '.graphql',
+        '.svg',
+        '.html',
+        '.htm',
+        '.css',
+        '.scss',
+        '.sass',
+        '.less',
+        '.js',
+        '.jsx',
+        '.mjs',
+        '.cjs',
+        '.ts',
+        '.tsx',
+        '.mts',
+        '.cts',
+        '.vue',
+        '.svelte',
+        '.py',
+        '.rb',
+        '.php',
+        '.java',
+        '.kt',
+        '.go',
+        '.rs',
+        '.c',
+        '.cpp',
+        '.h',
+        '.hpp',
+        '.cs',
+        '.swift',
+        '.lua',
+        '.sh',
+        '.bash',
+        '.zsh',
+        '.ps1',
+        '.bat',
+        '.diff',
+        '.patch',
+        '.obj',
+        '.dxf',
+      ],
+    },
     order: 1000,
     view: Editor,
   },

@@ -1,7 +1,8 @@
+import {resolveContract} from '../contracts/resources.mjs'
 import { matches } from '../contracts/descriptors.mjs'
 import { check, idPattern } from '../contracts/index.mjs'
 
-export function extensionServices(getPlugins, invoke) {
+export function extensionServices(getPlugins, invoke, bindings = {}) {
   const registry = () => {
     const services = new Map()
     for (const plugin of getPlugins().filter((p) => p.active)) {
@@ -16,19 +17,25 @@ export function extensionServices(getPlugins, invoke) {
   return {
     list: () =>
       [...registry()]
-        .filter(([, r]) => !r.service.kind || r.service.kind === 'service')
+        .filter(([, r]) => r.service.visibility!=='private' && (!r.service.kind || r.service.kind === 'service'))
         .map(([id, { plugin, service }]) => ({
           id,
           owner: plugin.id,
           title: service.title || id,
         })),
-    async call(caller, id, payload) {
+    async call(caller, id, payload, nested=false) {
+      const dependency = typeof id === 'object' && id
+      if (dependency) {
+        const {owner,row} = resolveContract(getPlugins(),dependency,bindings)
+        id = owner.id + '.' + row.id
+      }
       const target = registry().get(id)
       check(target, "Service unavailable " + id)
       check(
         caller &&
           caller.active !== false &&
-          (caller.id === target.plugin.id || caller.consumes?.includes(id)),
+          (caller.id === target.plugin.id || (target.service.visibility !== 'private' && (caller.consumes?.includes(id) || (dependency && caller.consumes?.some(d =>
+            d?.contract === dependency.contract && d.version === dependency.version))))),
         "Unauthorized service call",
       )
       check(target.service.runtime !== 'view', 'VIEW_UNAVAILABLE')
@@ -38,7 +45,7 @@ export function extensionServices(getPlugins, invoke) {
         kind: 'service-call',
         command: target.service.command,
         payload,
-      })
+      },{nested,effect:target.service.effect})
       if (output) check(matches(output, value), 'Invalid service output')
       return value
     },

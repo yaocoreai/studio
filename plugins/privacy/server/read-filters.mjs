@@ -1,6 +1,6 @@
-import { check } from '@studio/sdk/server.mjs'
+import { check } from '@studio/sdk/server'
 import { identify } from './envelope.mjs'
-import { eligible, hasFields, previewText } from './fields.mjs'
+import { eligible, hasFields, previewText, rangeGuard, maskSensitiveText, modelText } from './fields.mjs'
 
 // Full-file access is handled by the protected view. Normal reads never reveal fields.
 export function readFilters(previewSettings) {
@@ -34,8 +34,18 @@ export function readFilters(previewSettings) {
       slot: 'file.afterRead',
       partial: true,
       guardsPartial: true,
+      createRangeGuard: path => rangeGuard(path,previewSettings),
       match: () => true,
       apply: (path, result, context) => {
+        if (context?.range && eligible(path)) {
+          const settings = previewSettings()
+          // Structured masks can shift offsets. Never return a misaligned selection.
+          if (/\.(json|[ct]sv|[jt]sx)$/i.test(path)) {
+            check(modelText(result.text,settings,path)===result.text,'RANGE_FILTER_REJECTED')
+          }
+          const text=maskSensitiveText(result.text,settings,true)
+          if(text!==result.text) return {...result,text,editableText:false,protectedFields:true}
+        }
         if (!context?.partial)
           return eligible(path) && hasFields(result.text)
             ? { ...result, protectedFields: true }

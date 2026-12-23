@@ -74,7 +74,7 @@ test('Workspace and environment overrides support unbinding, conflicts, reset an
   assert.equal(binding.keys, 'Mod+P')
 })
 test('All six official manifests match generated shortcut documentation and mounted SDK handlers', () => {
-  const catalog = JSON.parse(fs.readFileSync('dist/official.json'))
+  const catalog = JSON.parse(fs.readFileSync('dist/catalog.json'))
   for (const id of JSON.parse(fs.readFileSync('presets/default.json'))) {
     const p = catalog[id]
     validateBindings(p)
@@ -154,7 +154,7 @@ test('Both columns compete by override level for all four collision combinations
     }
 })
 test('All 27 default mappings have two usable accelerators', () => {
-  const plugins = Object.values(JSON.parse(fs.readFileSync('dist/official.json'))).map((p) => ({
+  const plugins = Object.values(JSON.parse(fs.readFileSync('dist/catalog.json'))).map((p) => ({
     ...p,
     active: true,
   }))
@@ -190,7 +190,7 @@ test('Pending sequences allow another chord, a fresh leader and Backspace as a s
 })
 
 test('An existing project mapping stays local when its value passes through the global default', async () => {
-  const { editMapping } = await import('../../plugins/layout/src/key-settings.ts')
+  const { editMapping } = await import('../../packages/contracts/keybindings.mjs')
   const global = { $secondary: true, $delay: 3000, 'probe.open': 'F7' }
   let project = { $secondary: false, $delay: 1000, 'probe.open': 'F6' }
   for (const [key, value] of Object.entries(global)) {
@@ -208,4 +208,30 @@ test('An existing project mapping stays local when its value passes through the 
   assert.equal(fresh.local, false)
   assert.equal(fresh.next['$probe.open'], 'Leader G')
   assert.equal(global['$probe.open'], undefined)
+})
+
+test('Core resolves primary, secondary and leader conflicts without any layout', async () => {
+  const { shortcutConflicts, validShortcutSettings } =
+    await import('../../packages/contracts/keybindings.mjs')
+  const rows = resolveBindings([
+    plugin(
+      { ...binding, secondary: 'Leader X' },
+      { ...binding, id: 'probe.other', secondary: 'Mod+P' },
+      { ...binding, id: 'probe.single', keys: 'Alt+J' },
+    ),
+  ])
+  assert.equal(shortcutConflicts(rows, 'probe.open', 'Alt+J').length, 2)
+  assert.equal(shortcutConflicts(rows, '$probe.other', 'Alt+J').length, 2)
+  assert.equal(shortcutConflicts(rows, '$probe.open', 'Alt+J')[0].id, 'probe.single')
+  assert.equal(shortcutConflicts(rows, 'probe.single', 'Alt+J')[0].id, 'probe.open')
+  assert(validShortcutSettings({ 'probe.open': 'F4', '$probe.open': 'Leader C', $delay: 750 }))
+  for (const bad of [
+    null,
+    [],
+    { $delay: 1 },
+    { $leader: 'Delete' },
+    { 'probe.open': 'bad' },
+    { $primary: 1 },
+  ])
+    assert(!validShortcutSettings(bad))
 })

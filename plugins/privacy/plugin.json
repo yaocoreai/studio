@@ -1,4 +1,7 @@
 {
+  "permissions": [
+    "read"
+  ],
   "contributes": {
     "keybindings": [
       {
@@ -38,6 +41,12 @@
   "id": "privacy",
   "title": "Privacy",
   "server": {
+    "verifier": true,
+    "roles": [
+      "authorization",
+      "secrets",
+      "protection"
+    ],
     "endpoint": "/vault",
     "uploadHeader": "x-vault",
     "commands": [
@@ -54,5 +63,6 @@
   "services": [
     "watch"
   ],
-  "description": "Locked files show an encrypted status or a redacted preview. The vault locks after 30 idle minutes by default. Use the file menu for in-place encryption and decryption. Importing a copy keeps the original."
+  "description": "Locked files show an encrypted status or a redacted preview. The vault locks after 30 idle minutes by default. Use the file menu for in-place encryption and decryption. Importing a copy keeps the original.",
+  "viewBundle": "view.js"
 }

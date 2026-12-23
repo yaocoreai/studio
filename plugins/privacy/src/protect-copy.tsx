@@ -2,7 +2,7 @@ import { useKeybinding } from '@studio/sdk'
 import { usePublicAction } from '@studio/sdk'
 import { ProtectFields } from './fields'
 import { useState } from 'react'
-import { DialogActions, Modal } from '@studio/ui'
+import { InlineMessage, DialogActions, Modal } from '@studio/ui'
 import { useCommand, useData, useStudio, type Item } from '@studio/sdk'
 import { useAccess } from './access'
 import { Vault } from './vault'
@@ -30,7 +30,7 @@ export function ProtectCopy() {
   function start(target: Item, action: 'encrypt' | 'decrypt' | 'fields') {
     if (item || busy || !target?.path || target.dir || target.blocked) return false
     if (s.readonly || s.state['dirty:' + target.path]) {
-      s.notice(s.readonly ? "Read-only workspace" : "Save the file first", 'warning')
+      s.notice(s.readonly ? "Read-only window" : "Save the file first", 'warning')
       return false
     }
     if (action === 'decrypt' ? !target.guarded : target.readOnly || target.guarded) return false
@@ -41,7 +41,7 @@ export function ProtectCopy() {
   function activeFile(operation: 'encrypt' | 'fields') {
     const target = (s.state.tabs || []).find((tab: Item) => tab.path === s.state.active)
     if (
-      s.page !== 'workspace' ||
+      s.page !== 'explorer' ||
       !target ||
       target.dir ||
       target.blocked ||
@@ -102,7 +102,7 @@ export function ProtectCopy() {
                 })
                 choose(undefined)
                 s.notice(decrypt ? "File decrypted" : "File encrypted", 'success')
-                s.run('workspace.encrypted', { previous: item.path, ref })
+                s.run('explorer.encrypted', { previous: item.path, ref })
               } catch (e: any) {
                 fail(e.message)
                 s.notice(e.message || "Save failed", 'error')
@@ -114,7 +114,7 @@ export function ProtectCopy() {
         ) : (
           <Vault unlockOnly />
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && <InlineMessage as="p" kind="alert">{error}</InlineMessage>}
       </div>
     </Modal>
   )

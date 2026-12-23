@@ -19,3 +19,16 @@ export function shortcutStroke(
   waiting: boolean,
 ): { key: string; continuation: boolean }
 export function passwordTarget(event: KeyboardEvent): boolean
+type Mappings = Record<string, string | number | boolean>
+export function editMapping(
+  global: Mappings | undefined,
+  project: Mappings | undefined,
+  id: string,
+  value?: string | number | boolean,
+): { local: boolean; next: Mappings }
+export function shortcutConflicts<T extends import('../sdk').Keybinding>(
+  rows: T[],
+  id: string,
+  leader: string,
+): T[]
+export function validShortcutSettings(value: unknown): boolean

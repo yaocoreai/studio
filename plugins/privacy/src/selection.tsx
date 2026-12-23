@@ -3,6 +3,7 @@ import { ScanText, LockKeyhole, LockKeyholeOpen, Trash2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useCommand, useData, useStudio, type Item } from '@studio/sdk'
 import {
+  InlineMessage,
   DialogActions,
   Modal,
   IconButton,
@@ -159,7 +160,7 @@ export function Review({
   }
   return (
     <>
-      <p role="status">
+      <InlineMessage as="p" kind="status">
         {!current
           ? "Checking selection…"
           : target.reveal
@@ -171,7 +172,7 @@ export function Review({
               : excluded.length
                 ? "All matches removed. The file will stay unchanged."
                 : scope + " contains no detected sensitive text."}
-      </p>
+      </InlineMessage>
       <small>
         {target.reveal
           ? "The original is visible only here and will not be saved."
@@ -230,7 +231,7 @@ export function Review({
           />
         </>
       )}
-      {message && <p role="alert">{message}</p>}
+      {message && <InlineMessage as="p" kind="alert">{message}</InlineMessage>}
       <DialogActions
         busy={busy}
         disabled={!current || !count}

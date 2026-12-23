@@ -1,7 +1,7 @@
 import {
   definePlugin,
   useStudio,
-  workspaceFiles,
+  fileSystem,
   usePluginSettings,
   useOverlayForm,
   useOverlayLauncher,
@@ -34,7 +34,7 @@ function decode(text: unknown): Profile {
 
 function Launcher() {
   const settings = usePluginSettings('probe')
-  const files = workspaceFiles(useStudio())
+  const files = fileSystem(useStudio())
   const open = useOverlayLauncher<Draft, Profile>(id)
   const [profile, setProfile] = useState(initial)
   const [status, show] = useState('Ready')
@@ -104,7 +104,7 @@ function Editor({
   cancel: () => void
 }) {
   const settings = usePluginSettings('probe')
-  const files = workspaceFiles(useStudio())
+  const files = fileSystem(useStudio())
   const [busy, setBusy] = useState(false)
   const [failure, fail] = useState('')
   async function commit(value: Profile) {

@@ -5,3 +5,5 @@ studio-debug/
 .test-output/
 *.log
 .DS_Store
+
+/studio-core/

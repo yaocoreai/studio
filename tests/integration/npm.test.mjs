@@ -8,9 +8,9 @@ import { createInterface } from 'node:readline'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
-import { environment, workspaceExtensions } from '../../packages/services/environment.mjs'
+import { environment, directoryExtensions } from '../../packages/services/environment.mjs'
 import * as tar from 'tar'
-test('npm installation and removal preserve workspace data', (t) => {
+test('npm installation and removal preserve explorer data', (t) => {
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-npm-'))
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
   const env = {
@@ -68,30 +68,28 @@ test('npm installation and removal preserve workspace data', (t) => {
     }
   `,
   )
-  run(project, local, 'plugin', 'create', 'sample')
+  run(project, local, 'extension', 'create', 'sample', '--project')
   assert(fs.existsSync(join(project, 'sample/types/sdk/project.d.ts')))
   assert(fs.existsSync(join(project, 'node_modules/@yaocoreai/studio/dist/plugin-sdk/sdk.js')))
   const alias = join(temp, 'home-alias')
   fs.symlinkSync(temp, alias, 'dir')
   const throughAlias = (...args) =>
     execFileSync(local, args, { cwd: root, encoding: 'utf8', env: { ...env, HOME: alias } })
-  throughAlias('sync')
   assert(throughAlias('doctor', '--global').includes('Studio environment ' + join(temp, '.studio')))
-  run(root, local, 'sync')
+  run(root, local, 'extension','list')
   assert.deepEqual(fs.readdirSync(root), [])
-  assert(fs.existsSync(join(temp, '.studio/plugins/layout/plugin.json')))
-  run(project, local, 'sync', '-w', root, '--local')
-  assert(fs.existsSync(join(root, '.studio/skills/official/studio-document/SKILL.md')))
+  assert(!fs.existsSync(join(temp, '.studio/plugins/layout/plugin.json')))
+  run(project, local, 'extension','disable','document','-w',root,'--local')
+  assert(!fs.existsSync(join(root,'.studio/plugins')))
   const localHome = join(root, '.studio')
   assert(run(root, local, 'doctor').includes('Studio environment ' + localHome))
   assert(run(project, local, 'doctor', '-w', root).includes('Studio environment ' + localHome))
-  run(project, local, 'skill', 'disable', 'studio-document', '-w', root)
   assert.equal(
-    environment({ home: localHome }).load().entries['skill:studio-document'].enabled,
+    environment({ home: localHome }).inspect().find(r=>r.id==='document').enabled,
     false,
   )
   assert.equal(
-    environment({ home: join(temp, '.studio') }).load().entries['skill:studio-document'].enabled,
+    environment({ home: join(temp, '.studio') }).inspect().find(r=>r.id==='document').enabled,
     true,
   )
   assert(
@@ -106,38 +104,32 @@ test('npm installation and removal preserve workspace data', (t) => {
   assert(
     run(nested, local, 'doctor', '--home', localHome).includes('Studio environment ' + localHome),
   )
-  run(project, local, 'init', '-w', root)
-  run(project, local, 'init', '-w', root)
-  assert.doesNotMatch(
-    fs.readFileSync(join(root, 'AGENTS.md'), 'utf8'),
-    /studio skill (active|show)/,
-  )
-  assert.equal(fs.readFileSync(join(root, 'AGENTS.md'), 'utf8').match(/studio:begin/g).length, 1)
-  assert(fs.existsSync(join(localHome, 'skills/official/studio-workbench/SKILL.md')))
+  assert(!fs.existsSync(join(root,'AGENTS.md')))
+  assert.match(run(root, local, 'extension', 'skill', 'studio'), /studio open/)
   run(project, 'npm', 'uninstall', '@yaocoreai/studio', '--ignore-scripts')
   assert.equal(JSON.parse(fs.readFileSync(join(project, 'package.json'))).scripts.dev, 'example')
   run(temp, 'npm', 'install', '--prefix', prefix, '-g', pkg, '--ignore-scripts', '--prefer-offline')
   if (process.platform === 'darwin') {
     const cli = join(prefix, 'bin/studio')
     assert.equal(JSON.parse(run(root, cli, 'app', 'status')).installed, false)
-    const bundle = run(root, cli, 'app', 'install', '--window', '-w', root).trim()
+    const bundle = run(root, cli, 'app', 'install', '--window').trim()
     assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/packages/cli/mac-window.js')))
     assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/packages/cli/mac-choose.js')))
     assert(fs.statSync(join(bundle, 'Contents/Resources/Studio.icns')).size > 0)
-    assert(fs.readFileSync(join(bundle, 'Contents/MacOS/Studio'), 'utf8').includes(prefix))
+    assert(fs.readFileSync(join(bundle, 'Contents/Resources/Studio.sh'), 'utf8').includes(prefix))
     run(root, cli, 'app', 'uninstall')
     assert(!fs.existsSync(bundle))
   }
-  run(root, join(prefix, 'bin/studio'), 'sync', '--home', join(temp, 'custom'))
+  run(root, join(prefix, 'bin/studio'), 'extension','disable','dashboard', '--home', join(temp, 'custom'))
   run(temp, 'npm', 'uninstall', '--prefix', prefix, '-g', '@yaocoreai/studio', '--ignore-scripts')
   assert(fs.existsSync(join(temp, 'custom/extensions.lock.json')))
-  assert(fs.existsSync(join(root, '.studio/plugins/privacy/plugin.json')))
+  assert(!fs.existsSync(join(root, '.studio/plugins')))
 })
 // Use an actual CLI launch so implicit environment selection and startup order are covered.
 async function launchWorkspace(root, env, ...flags) {
   const child = spawn(
     process.execPath,
-    [resolve('packages/cli/index.mjs'), '-p', '0', '--no-open', ...flags],
+    [resolve('packages/cli/index.mjs'), '-w', '.', '-p', '0', '--no-open', ...flags],
     { cwd: root, env, timeout: 15000, stdio: ['ignore', 'pipe', 'inherit'] },
   )
   const exit = once(child, 'exit')
@@ -160,7 +152,6 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const home = join(root, 'home'),
     manager = environment({ home })
-  manager.sync()
   const artifacts = new Map()
   const reg = createServer((req, res) => {
     const out = artifacts.get(req.url)
@@ -186,9 +177,10 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
   })
   const pkg = join(root, 'package')
   fs.mkdirSync(pkg)
-  for (const type of ['plugin', 'skill']) {
-    const name = 'fixture-studio-' + type,
-      id = 'demo-' + type,
+  for (const label of ['plugin', 'guide']) {
+    const type = 'plugin'
+    const name = 'fixture-studio-' + label,
+      id = 'demo-' + label,
       versions = {}
     for (const version of ['1.0.0', '1.1.0']) {
       const meta = {
@@ -205,10 +197,11 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
           version,
           apiVersion: 1,
           title: 'Fixture',
-          description: 'Release ' + version,
+          description: 'Release ' + version, skill: 'skill/SKILL.md',
         }),
       )
-      fs.writeFileSync(join(pkg, 'SKILL.md'), '# fixture ' + version)
+      fs.mkdirSync(join(pkg, 'skill'), { recursive: true })
+      fs.writeFileSync(join(pkg, 'skill/SKILL.md'), '# fixture ' + version)
       const fname = name + '-' + version + '.tgz'
       await tar.create({ cwd: root, file: join(root, fname), gzip: true }, ['package'])
       const bytes = fs.readFileSync(join(root, fname))
@@ -223,31 +216,31 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
     }
     artifacts.set('/' + name, JSON.stringify({ name, 'dist-tags': { latest: '1.1.0' }, versions }))
   }
-  const workspace = join(root, 'workspace')
-  fs.mkdirSync(workspace)
+  const explorer = join(root, 'explorer')
+  fs.mkdirSync(explorer)
   for (const [scope, type] of [
     ['--local', 'plugin'],
-    ['--global', 'skill'],
+    ['--global', 'guide'],
   ]) {
     execFileSync(
       process.execPath,
       [
-        resolve('packages/cli/index.mjs'),
-        type,
+        '--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, resolve('packages/cli/index.mjs'),
+        'extension',
         'install',
         join(root, 'fixture-studio-' + type + '-1.0.0.tgz'),
         scope,
       ],
       {
-        cwd: workspace,
+        cwd: explorer,
         env: { ...process.env, HOME: root, npm_config_fetch_retries: '0' },
         timeout: 20000,
       },
     )
   }
   for (const [base, type] of [
-    [workspace, 'plugin'],
-    [root, 'skill'],
+    [explorer, 'plugin'],
+    [root, 'guide'],
   ]) {
     const installed = environment({ home: join(base, '.studio') })
       .inspect()
@@ -255,51 +248,35 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
     assert(installed.some((r) => r.id === 'layout'))
     assert.deepEqual(
       installed.filter((r) => r.id.startsWith('demo-')).map((r) => r.type),
-      [type],
+      ['plugin'],
     )
   }
-  const local = environment({ home: join(workspace, '.studio') })
+  const local = environment({ home: join(explorer, '.studio') })
   const globalEnv = environment({ home: join(root, '.studio') })
   const doctor = (...flags) =>
     execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), 'doctor', ...flags], {
-      cwd: workspace,
+      cwd: explorer,
       encoding: 'utf8',
       env: { ...process.env, HOME: root },
     })
   const detected = doctor()
   assert.match(detected, /demo-plugin/)
-  assert.match(detected, /demo-skill/)
-  assert.doesNotMatch(doctor('--local'), /demo-skill/)
+  assert.match(detected, /demo-guide/)
+  assert.throws(() => doctor('--local'), /extension management/)
   assert.doesNotMatch(doctor('--global'), /demo-plugin/)
-  const combined = workspaceExtensions(local, globalEnv)
+  const combined = directoryExtensions(local, globalEnv)
   const merged = combined.inspect()
   assert(merged.some((r) => r.id === 'demo-plugin' && r.active && !r.global))
-  assert(merged.some((r) => r.id === 'demo-skill' && r.active && r.global))
-  assert.equal(merged.filter((r) => r.id === 'studio-document').length, 1)
-  assert.deepEqual(
-    Object.fromEntries(
-      local
-        .inspect()
-        .filter((r) => r.type === 'skill' && r.source === 'builtin')
-        .map((r) => [r.id, r.active]),
-    ),
-    {
-      'studio-document': true,
-      'studio-workbench': true,
-      'studio-plugin-dev': false,
-      'studio-skill-dev': false,
-    },
-  )
-  local.toggle('skill', 'studio-plugin-dev', true)
-  local.sync()
-  assert(local.inspect().find((r) => r.id === 'studio-plugin-dev').active)
-  local.toggle('skill', 'studio-document', false)
-  assert(!combined.inspect().find((r) => r.id === 'studio-document').active)
-  assert(globalEnv.inspect().find((r) => r.id === 'studio-document').active)
+  assert(merged.some((r) => r.id === 'demo-guide' && r.active && r.global))
+  assert.equal(merged.filter((r) => r.id === 'document').length, 1)
+  assert(merged.every(r => r.type === 'plugin'))
+  local.toggle('plugin', 'document', false)
+  assert(!combined.inspect().find((r) => r.id === 'document').active)
+  assert(globalEnv.inspect().find((r) => r.id === 'document').active)
   const before = combined.load()
-  globalEnv.toggle('skill', 'demo-skill', false)
+  globalEnv.toggle('plugin', 'demo-guide', false)
   assert.notDeepEqual(combined.load(), before)
-  assert(!combined.inspect().find((r) => r.id === 'demo-skill').active)
+  assert(!combined.inspect().find((r) => r.id === 'demo-guide').active)
   const project = join(root, 'index-project')
   fs.mkdirSync(project)
   const guide = join(project, 'AGENTS.md')
@@ -316,7 +293,7 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
   fs.mkdirSync(second)
   const isolated = { ...process.env, HOME: root, npm_config_fetch_retries: '0' }
   const cli = (cwd, ...args) =>
-    promisify(execFile)(process.execPath, [resolve('packages/cli/index.mjs'), ...args], {
+    promisify(execFile)(process.execPath, ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, resolve('packages/cli/index.mjs'), ...args], {
       cwd,
       env: isolated,
       timeout: 30000,
@@ -325,49 +302,50 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
   const secondIndex = () => fs.readFileSync(secondGuide, 'utf8')
   const prefix = 'Custom rules  \r\n<!-- studio:begin -->\r\n'
   const suffix = '<!-- studio:end -->\r\nKeep this too.'
-  await cli(workspace, 'skill', 'enable', 'demo-skill', '--global')
-  for (const cwd of [workspace, second]) {
+  await cli(explorer, 'extension', 'enable', 'demo-guide', '--global')
+  for (const cwd of [explorer, second]) {
     fs.writeFileSync(join(cwd, 'AGENTS.md'), prefix + suffix)
-    await cli(cwd, 'skill', 'select', 'demo-skill')
+    await launchWorkspace(cwd, isolated)
   }
   const initial = secondIndex()
-  assert.match(initial, /Release 1\.0\.0/)
+  assert.match(initial, /studio extension resolve/)
   const selection = join(second, '.studio', 'skills.json')
-  const selected = fs.readFileSync(selection)
-  await cli(workspace, 'skill', 'update', 'demo-skill', '--global')
-  assert.match(fs.readFileSync(join(workspace, 'AGENTS.md'), 'utf8'), /Release 1\.1\.0/)
+  assert(!fs.existsSync(selection))
+  await cli(explorer, 'extension', 'update', 'demo-guide', '--global')
+  assert.equal(fs.readFileSync(join(explorer, 'AGENTS.md'), 'utf8'), initial)
   assert.equal(secondIndex(), initial)
   for (const mode of ['--readonly', '--dry-run']) {
     await launchWorkspace(second, isolated, mode)
     assert.equal(secondIndex(), initial)
   }
   await launchWorkspace(second, isolated)
-  assert.equal(secondIndex(), initial.replace('Release 1.0.0', 'Release 1.1.0'))
+  assert.equal(secondIndex(), initial)
   const updated = fs.statSync(secondGuide)
   await launchWorkspace(second, isolated)
   assert.equal(fs.statSync(secondGuide).ino, updated.ino)
   assert.equal(fs.statSync(secondGuide).mtimeMs, updated.mtimeMs)
-  await cli(workspace, 'skill', 'disable', 'demo-skill', '--global')
+  await cli(explorer, 'extension', 'disable', 'demo-guide', '--global')
   await launchWorkspace(second, isolated)
-  assert.equal(secondIndex(), prefix + suffix)
-  await cli(workspace, 'skill', 'enable', 'demo-skill', '--global')
+  assert.equal(secondIndex(), initial)
+  await cli(explorer, 'extension', 'enable', 'demo-guide', '--global')
   await launchWorkspace(second, isolated)
-  assert.match(secondIndex(), /Release 1\.1\.0/)
-  await cli(workspace, 'skill', 'uninstall', 'demo-skill', '--global')
-  assert.match(secondIndex(), /Release 1\.1\.0/)
+  assert.equal(secondIndex(),initial)
+  await cli(explorer, 'extension', 'uninstall', 'demo-guide', '--global')
+  assert.equal(secondIndex(),initial)
   await launchWorkspace(second, isolated)
-  assert.equal(secondIndex(), prefix + suffix)
-  assert.deepEqual(fs.readFileSync(selection), selected)
+  assert.equal(secondIndex(), initial)
+  assert(!fs.existsSync(selection))
   assert(!fs.existsSync(join(second, '.studio', 'extensions.lock.json')))
-  for (const type of ['plugin', 'skill']) {
+  await launchWorkspace(project, isolated)
+  for (const type of ['plugin']) {
     const id = 'demo-' + type
     const run = async (...args) =>
       promisify(execFile)(
         process.execPath,
-        [resolve('packages/cli/index.mjs'), type, ...args, '--home', home, '-w', project],
+        ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, resolve('packages/cli/index.mjs'), 'extension', ...args, '--home', home, '-w', project],
         {
           timeout: 30000,
-          env: { ...process.env, npm_config_fetch_retries: '0' },
+          env: { ...process.env, HOME:root, npm_config_fetch_retries: '0' },
         },
       )
     await run('install', 'fixture-studio-' + type + '@1.0.0')
@@ -381,7 +359,11 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
       })
       const pending = () => inherited.inspect().find((item) => item.id === id)
       assert(!pending().active)
-      inherited.toggle(type, id, true)
+      assert.throws(()=>inherited.toggle(type,id,true),/local terminal/)
+      execFileSync(process.execPath,['--import',new URL('../fixtures/install-terminal.mjs',import.meta.url).href,'--input-type=module','-e',`
+        import {environment} from './packages/services/environment.mjs'
+        await environment(${JSON.stringify({home,inherited:true,root:project,trustDir:join(root,'receipts')})}).manage('${type}','enable','${id}')
+      `],{env:{...process.env,HOME:root},stdio:'pipe'})
       assert(pending().active)
       if (type === 'plugin') {
         const original = fs.readFileSync(inherited.lock)
@@ -404,28 +386,28 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
         assert(pending().active)
       }
     }
-    if (type === 'skill') {
-      await run('select', id)
-      assert.match(index(), /studio skill show demo-skill.*Release 1\.0\.0/)
+    {
+      assert.match((await cli(project,'extension','skill',id,'--home',home)).stdout, /1.0.0/)
+      assert.match(index(), /studio extension resolve/)
       await run('update', id, '--dry-run')
-      assert.match(index(), /Release 1\.0\.0/)
+      assert.match(index(), /studio extension resolve/)
       await run('update', id)
-      assert.match(index(), /Release 1\.1\.0/)
+      assert.match(index(), /studio extension resolve/)
       assert.doesNotMatch(index(), /Release 1\.0\.0|# fixture|skill active/)
       await run('rollback', id)
-      assert.match(index(), /Release 1\.0\.0/)
+      assert.match(index(), /studio extension resolve/)
     }
     await run('disable', id)
-    if (type === 'skill') assert.doesNotMatch(index(), /demo-skill/)
+    await assert.rejects(cli(project,'extension','skill',id,'--home',home))
     await run('update', id)
     assert.equal(row().version, '1.1.0')
     assert(!row().active)
     await run('rollback', id)
     assert.equal(row().version, '1.0.0')
     await run('enable', id)
-    if (type === 'skill') assert.match(index(), /Release 1\.0\.0/)
+    assert.match(index(), /studio extension resolve/)
     assert(row().active)
-    const file = join(row().path, 'SKILL.md')
+    const file = join(row().path, 'skill/SKILL.md')
     const before = fs.readFileSync(file)
     fs.writeFileSync(file, 'user change')
     await assert.rejects(run('uninstall', id))
@@ -433,15 +415,14 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
     fs.writeFileSync(file, before)
     await run('uninstall', id)
     assert(!fs.existsSync(file))
-    if (type === 'skill')
       assert.equal(
         index(),
-        'user prefix\r\n<!-- studio:begin -->\r\n<!-- studio:end -->\r\nuser suffix',
+        initial.replace('Custom rules  ', 'user prefix').replace('Keep this too.', 'user suffix'),
       )
   }
 })
 
-test('Development defaults to the selected workspace root', (t) => {
+test('Development defaults to the selected explorer root', (t) => {
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-dev-'))
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
   const cwd = join(temp, 'project')
@@ -459,13 +440,77 @@ test('Development defaults to the selected workspace root', (t) => {
     })
       .split('\n')
       .slice(0, 2)
-  assert.deepEqual(run(), ['Workspace ' + cwd, 'Studio environment ' + join(cwd, '.studio')])
+  assert.deepEqual(run(), ['Folder ' + cwd, 'Studio environment ' + join(cwd, '.studio')])
   assert(!fs.existsSync(join(cwd, 'studio-debug')))
   const other = join(cwd, 'demo')
   fs.mkdirSync(other)
-  for (const args of [['-w', 'demo'], ['--workspace=demo']])
+  for (const args of [['-w', 'demo'], ['--cwd=demo']])
     assert.deepEqual(run(...args), [
-      'Workspace ' + other,
+      'Folder ' + other,
       'Studio environment ' + join(other, '.studio'),
     ])
+})
+
+test('Project environment supplements global extensions only with a managed lock', t => {
+  const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-optional-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const cwd = join(home, 'project')
+  const local = join(cwd, '.studio')
+  const globalHome = join(home, '.studio')
+  fs.mkdirSync(cwd)
+  const cli = (...args) => execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), ...args], {
+    cwd, env: { ...process.env, HOME: home, LANG: 'en_US.UTF-8' }, encoding: 'utf8', stdio: 'pipe',
+  })
+  const current = () => cli('doctor').split('\n')[1]
+  assert.equal(current(), 'Studio environment ' + globalHome)
+  assert(!fs.existsSync(local))
+  fs.mkdirSync(local)
+  assert.equal(current(), 'Studio environment ' + globalHome)
+  fs.writeFileSync(join(local, 'keep'), 'unchanged')
+  assert.equal(current(), 'Studio environment ' + globalHome)
+  assert.throws(() => cli('.', '--local'), /extension management/)
+  assert.deepEqual(fs.readdirSync(local), ['keep'])
+  assert.equal(fs.readFileSync(join(local, 'keep'), 'utf8'), 'unchanged')
+  const lock = join(local, 'extensions.lock.json')
+  fs.symlinkSync(join(home, 'missing'), lock)
+  assert.throws(current, /Linked configuration/)
+  fs.unlinkSync(lock)
+  fs.writeFileSync(lock, '{}')
+  assert.throws(current, /Invalid environment manifest/)
+  fs.writeFileSync(lock, JSON.stringify({ format: 1, entries: {} }))
+  assert.equal(current(), 'Studio environment ' + local)
+})
+
+test('Unified CLI loads defaults directly and limits project changes to explicit management', t => {
+  const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-commands-'))
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const cwd = join(home, 'project')
+  fs.mkdirSync(cwd)
+  const cli = (...args) => execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), ...args], {
+    cwd, env: { ...process.env, HOME: home, LANG: 'en_US.UTF-8' }, encoding: 'utf8', stdio: 'pipe',
+  })
+  const run = (...args) => cli('extension', ...args)
+  assert.equal(JSON.parse(run('list')).length, 6)
+  assert.deepEqual(JSON.parse(run('list','--local')), [])
+  assert(!fs.existsSync(join(home,'.studio')))
+  assert(!fs.existsSync(join(cwd,'.studio')))
+  run('disable','dashboard','--local')
+  run('disable','files')
+  assert(!JSON.parse(run('info','dashboard')).active)
+  assert(JSON.parse(run('info','dashboard','--global')).active)
+  assert(!JSON.parse(run('info','files')).active)
+  assert.deepEqual(JSON.parse(run('list','--local')).map(r => r.id), ['dashboard'])
+  for (const parent of [cwd,home]) {
+    const dir = join(parent,'.studio')
+    assert(!fs.existsSync(join(dir,'plugins')))
+    assert.deepEqual(JSON.parse(fs.readFileSync(join(dir,'extensions.lock.json'))).entries,{})
+  }
+  assert.match(cli('docs','interfaces','layout'), /layout/)
+  for (const command of ['sync','rollback','plugin','toolkit','init','dev','rotate'])
+    assert.throws(() => cli(command))
+  assert.throws(() => cli('update','--check'))
+  assert.throws(() => cli('update','--global'))
+  assert.throws(() => cli('open','--start','test.md'))
+  assert.throws(() => run('run','unknown','rotate'))
+  assert(!fs.existsSync(join(cwd,'AGENTS.md')))
 })

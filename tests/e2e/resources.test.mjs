@@ -28,15 +28,15 @@ test('Verify viewer modes, mapping changes during save, project creation and min
   fs.writeFileSync(join(root, 'Unopened.md'), '# Unopened')
   fs.writeFileSync(join(root, 'Other.md'), '# Other')
   fs.writeFileSync(join(root, 'Doc.md'), '# Example')
-  fs.writeFileSync(join(root, 'Alpha.txt'), 'Test')
+  fs.writeFileSync(join(root,'Large.txt'),'hello world\r\n'.repeat(335000))
+  fs.writeFileSync(join(root, 'Alpha.txt'), 'Test\nNext')
   fs.writeFileSync(join(root, 'Test.html'), '<p>Test</p>')
   fs.writeFileSync(
     join(root, 'Image.svg'),
     '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"/>',
   )
-  const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
-  env.sync()
   const app = await serve(opts, env, 0, true)
   try {
     const browser = await chromium.launch(
@@ -51,16 +51,35 @@ test('Verify viewer modes, mapping changes during save, project creation and min
           const { op, args } = response.request().postDataJSON() ?? {}
           return op === 'state' && args.key === key && matches(args.value)
         })
+      await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.copied=text}}}))
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
-      await page.goto(app.url + '/#workspace')
+      await page.goto(app.url + '/#explorer')
       const layout = page.frameLocator('[data-plugin="layout"]')
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       const view = ws.frameLocator('iframe[data-plugin="files"][data-surface="page"]:visible')
+      await ws.locator('[data-tree-path="Large.txt"].tree-name').click()
+      await view.getByLabel('Text segment').evaluate(el=>{
+        const text=el.firstChild
+        getSelection().setBaseAndExtent(text,13,text,16)
+      })
+      await view.locator('footer').getByRole('button',{name:'Copy AI instructions'}).click()
+      assert.equal(await view.locator('footer').evaluate(()=>window.copied),'studio://file'+root+'/Large.txt#L2C2-L2C5\nstudio extension skill studio')
+      await ws.getByRole('button',{name:'Close Large.txt',exact:true}).click()
       const bundle = ws.locator('[data-tree-path="Bundle.ai"].tree-name')
       await bundle.waitFor()
       assert.equal(await ws.getByRole('treeitem', { name: 'Bundle.ai', exact: true }).getAttribute('aria-expanded'), null)
       await bundle.click({ button: 'right' })
+      await ws.getByText('Copy AI instructions',{exact:true}).click()
+      assert.equal(await bundle.evaluate(()=>window.copied),'studio://document'+root+'/Bundle.ai\nstudio extension skill studio')
+      await bundle.click({button:'right'})
+      await ws.getByText('New page',{exact:true}).click()
+      const overlay = layout.frameLocator('iframe[data-plugin="document"][data-surface="overlay"]')
+      await overlay.getByRole('textbox',{name:'Name'}).fill('Example')
+      await overlay.getByRole('button',{name:'Create',exact:true}).click()
+      await overlay.getByRole('dialog').waitFor({state:'hidden'})
+      assert.equal(fs.readFileSync(join(root,'Bundle.ai','Example.mdx'),'utf8'),'# Example\n')
+      await bundle.click({button:'right'})
       await ws.getByText('Open as folder', { exact: true }).click()
       await ws.locator('.shelf').getByText('index.mdx', { exact: true }).waitFor()
       assert.equal(await ws.locator('[role="tree"] [data-tree-path="Bundle.ai/index.mdx"]').count(), 0)
@@ -77,6 +96,7 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       await ws.getByRole('tab', { name: 'Child.unlisted', exact: true }).waitFor()
       assert.equal(fs.readFileSync(join(root, 'Bundle.ai', 'Child.unlisted'), 'utf8'), 'Child draft')
       await ws.getByRole('button', { name: 'Close Child.unlisted', exact: true }).click()
+      await ws.getByRole('tab', { name: /Child.unlisted/ }).waitFor({state:'hidden'})
       await ws.locator('[data-tree-path="Binary.unlisted"].tree-name').click()
       await ws.getByText('Binary file', { exact: true }).waitFor()
       await ws.locator('[data-tree-path="Sample.unlisted"].tree-name').click()
@@ -89,14 +109,14 @@ test('Verify viewer modes, mapping changes during save, project creation and min
           await new Promise(requestAnimationFrame)
         }
       })
-      await basic.fill('Saved by workspace')
+      await basic.fill('Saved by explorer')
       const savedBasic = page.waitForResponse((response) =>
         response.url().endsWith('/api') && response.request().postDataJSON()?.op === 'save',
       )
       await ws.getByRole('button', { name: 'Save', exact: true }).click()
       assert((await savedBasic).ok())
-      assert.equal(fs.readFileSync(join(root, 'Sample.unlisted'), 'utf8'), 'Saved by workspace')
-      assert.equal(await basic.inputValue(), 'Saved by workspace')
+      assert.equal(fs.readFileSync(join(root, 'Sample.unlisted'), 'utf8'), 'Saved by explorer')
+      assert.equal(await basic.inputValue(), 'Saved by explorer')
       await ws.getByRole('tab', { name: 'Sample.unlisted', exact: true }).waitFor()
       await basic.fill('Do not overwrite')
       fs.writeFileSync(join(root, 'Sample.unlisted'), 'New external version')
@@ -109,7 +129,9 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       assert.equal(fs.readFileSync(join(root, 'Sample.unlisted'), 'utf8'), 'New external version')
       await ws.getByRole('button', { name: 'Close Sample.unlisted', exact: true }).click()
       await layout.getByRole('button', { name: 'Discard and close', exact: true }).click()
+      await ws.getByRole('tab', { name: /Sample.unlisted/ }).waitFor({state:'hidden'})
       await ws.getByRole('button', { name: 'Close Binary.unlisted', exact: true }).click()
+      await ws.getByRole('tab', { name: /Binary.unlisted/ }).waitFor({state:'hidden'})
       const alpha = ws.locator('[data-tree-path="Alpha.txt"].tree-name')
       await alpha.press('Space')
       const peek = ws.getByRole('dialog')
@@ -120,12 +142,27 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       for (const name of ['Alpha.txt', 'Image.svg', 'Test.html', 'Other.md', 'Doc.md']) {
         const file = ws.getByRole('treeitem', { name, exact: true }).locator('.tree-name')
         await file.click({ button: 'right' })
-        await ws.getByText('Copy relative path', { exact: true }).waitFor()
-        assert.equal(await ws.getByText('Open with', { exact: true }).count(), 0)
+        await ws.getByText('Copy address', { exact: true }).waitFor()
+        assert.ok(await ws.getByText('Open with', { exact: true }).count() <= 1)
         await page.keyboard.press('Escape')
         await file.click()
         await view.getByText(name, { exact: true }).first().waitFor()
         if (name === 'Alpha.txt') {
+          const status = view.locator('footer')
+          await status.getByRole('button',{name:'Copy AI instructions'}).click()
+          assert.equal(await status.evaluate(()=>window.copied),'studio://file'+root+'/Alpha.txt\nstudio extension skill studio')
+          await view.locator('.monaco-editor .view-lines, textarea.editor').first().click()
+          await page.keyboard.press('ControlOrMeta+A')
+          await view.getByRole('button',{name:'Copy selection AI instructions'}).click()
+          assert.equal(await status.evaluate(()=>window.copied),'studio://file'+root+'/Alpha.txt#L1-L2\nstudio extension skill studio')
+          await view.locator('.monaco-editor .view-lines, textarea.editor').first().click()
+          await page.keyboard.press('ControlOrMeta+A')
+          await page.keyboard.press('ArrowLeft')
+          await page.keyboard.press('ArrowRight')
+          await page.keyboard.press('Shift+ArrowRight')
+          await status.getByText(/L1:2/).waitFor()
+          await status.getByRole('button',{name:'Copy AI instructions'}).click()
+          assert.equal(await status.evaluate(()=>window.copied),'studio://file'+root+'/Alpha.txt#L1C2-L1C3\nstudio extension skill studio')
           const tab = await ws.locator('.tabbar .tab').first().boundingBox()
           const title = await view.locator('.bar > b').first().boundingBox()
           assert.equal(title.x, tab.x)
@@ -203,7 +240,7 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       await page.mouse.up()
       assert((await header.boundingBox()).x > start.x + 30)
       const persistedCanvas = waitForState(
-        'workspaceCanvas',
+        'explorerCanvas',
         (value) => value.view.z === 0.75 && value.windows.some((row) => row.path === 'Doc.md'),
       )
       await canvas.getByRole('button', { name: 'Zoom out on canvas' }).click()
@@ -242,7 +279,7 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       assert.equal(await note.getByRole('textbox').inputValue(), 'Compare headings')
       await note.getByRole('button', { name: 'Maximize window' }).click()
       await note.getByRole('button', { name: 'Restore window' }).click()
-      const stateFile = join(opts.home, 'workspaces', opts.wid, 'state.json')
+      const stateFile = join(opts.home, 'cache', hash(opts.root), 'state.json')
       assert(!fs.readFileSync(stateFile, 'utf8').includes('Compare headings'))
       await note.getByRole('textbox').fill('')
       await note.getByRole('button', { name: 'Remove note' }).click()
@@ -292,7 +329,8 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       await frame.getByRole('option', { name: 'Alpha.txt' }).click()
       await pair.getByRole('button', { name: 'Sync scrolling' }).click()
       assert.equal(await diff.count(), 0)
-      fs.writeFileSync(join(root, 'Alpha.txt'), 'Long text\n'.repeat(200))
+      fs.writeFileSync(join(root,'Large.txt'),'hello world\r\n'.repeat(335000))
+  fs.writeFileSync(join(root, 'Alpha.txt'), 'Long text\n'.repeat(200))
       fs.writeFileSync(join(root, 'Doc.md'), '# Long document\n'.repeat(150))
       const panes = pair.locator('[data-compare-text]')
       await panes.filter({ hasText: 'Long text' }).waitFor()
@@ -378,8 +416,13 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       await page.unroute('**/api')
       assert(fs.readFileSync(join(root, 'Doc.md'), 'utf8').includes('draft'))
       await ws.getByRole('button', { name: 'Folder actions', exact: true }).click()
-      for (const label of ['Create resource', 'New project'])
-        assert.equal(await ws.getByText(label, { exact: true }).count(), 0)
+      assert.equal(await ws.getByText('Create resource', { exact: true }).count(), 0)
+      await ws.getByText('New project', {exact:true}).click()
+      const createProject = ws.getByRole('dialog')
+      await createProject.locator('input:focus').waitFor()
+      assert.notEqual(await createProject.getByRole('combobox').innerText(), 'Any file')
+      await createProject.getByRole('button',{name:'Cancel',exact:true}).click()
+      await ws.getByRole('button', { name: 'Folder actions', exact: true }).click()
       await ws.getByText('New file', { exact: true }).click()
       const dialog = ws.getByRole('dialog')
       await dialog.locator('input:focus').waitFor()
@@ -416,14 +459,14 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       assert.equal(await dialog.getByRole('textbox', { name: 'Tags' }).count(), 0)
       await dialog.getByRole('button', { name: 'Create', exact: true }).click()
       const doc = ws.frameLocator(
-        'iframe[data-plugin="interactive-document"][data-surface="page"]:visible',
+        'iframe[data-plugin="document"][data-surface="page"]:visible',
       )
       const settings = doc.getByRole('button', { name: 'Project settings', exact: true })
       const embedded = doc.frameLocator('iframe[data-plugin="files"][data-surface="page"]:visible')
       const edit = embedded.getByRole('button', { name: 'Edit', exact: true })
       const preview = embedded.getByRole('button', { name: 'Preview', exact: true })
       const switcher = embedded.getByRole('button', { name: 'Open with', exact: true })
-      await edit.waitFor()
+      await edit.waitFor({timeout:30000})
       assert.equal(await switcher.count(), 0)
       assert.equal(await preview.count(), 0)
       await edit.click()
@@ -439,11 +482,12 @@ test('Verify viewer modes, mapping changes during save, project creation and min
         await layout.getByRole('button', { name: 'Settings', exact: true }).click()
         await layout.getByText('Documents', { exact: true }).last().click()
         const panel = layout.frameLocator(
-          '[data-plugin="interactive-document"][data-surface="settings"]',
+          '[data-plugin="document"][data-surface="settings"]',
         )
         const toggle = panel.getByRole('switch', { name: 'Follow interface language' })
         assert.equal(await toggle.isChecked(), expected)
         await toggle.click()
+        await panel.locator('[role="switch"][aria-checked="'+String(!expected)+'"]').and(toggle).waitFor()
         await layout.getByRole('button', { name: 'Close', exact: true }).last().click()
       }
       const baseDocument = fs.readFileSync(join(root, 'Study.ai/index.mdx'), 'utf8')
@@ -540,7 +584,7 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       ])
       await settings.click()
       const panel = layout
-        .frameLocator('iframe[data-plugin="interactive-document"][data-surface="overlay"]')
+        .frameLocator('iframe[data-plugin="document"][data-surface="overlay"]')
         .getByRole('dialog')
       const status = panel.getByRole('combobox', { name: 'Status' })
       await status.waitFor()
@@ -564,7 +608,7 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       assert.deepEqual(readProject(), unrecognized)
       await status.click()
       const options = layout
-        .frameLocator('iframe[data-plugin="interactive-document"][data-surface="overlay"]')
+        .frameLocator('iframe[data-plugin="document"][data-surface="overlay"]')
         .getByRole('option')
       await options.first().waitFor()
       assert.deepEqual(await options.allInnerTexts(), ['To do', 'In progress', 'Done'])

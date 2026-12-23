@@ -41,6 +41,12 @@
     ]
   },
   "id": "layout",
+  "permissions": [
+    "read",
+    "write",
+    "manage",
+    "keybindings.settings.write"
+  ],
   "title": "Layout",
   "viewDefaults": {
     "page": [
@@ -161,11 +167,12 @@
   "services": [
     "toggle",
     "skillText",
-    "connectSkills",
+    "connectDiscovery",
     "reference",
     "extension",
     "download",
     "upload"
   ],
-  "description": "Navigation, pages, settings and workbench layout."
+  "description": "Navigation, pages, settings and workbench layout.",
+  "viewBundle": "view.js"
 }

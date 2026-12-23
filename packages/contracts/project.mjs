@@ -1,7 +1,7 @@
 // Installed views may describe data formats, never server code or hidden file exceptions.
 const file = /^[a-zA-Z0-9][\w-]{0,95}\.[a-zA-Z0-9]{1,16}$/
 const field = /^[a-zA-Z][\w-]{0,63}$/
-export function installedFormat(meta) {
+export function installedFormat(meta, product = false) {
   const format = meta.portable
   if (format === undefined) return
   const invalid = () => {
@@ -12,7 +12,8 @@ export function installedFormat(meta) {
     !format ||
     typeof format.extension !== 'string' ||
     !/^\.[a-z][a-z0-9_-]{0,31}$/.test(format.extension) ||
-    format.includeHidden !== undefined ||
+    (format.includeHidden !== undefined && (!product || !Array.isArray(format.includeHidden) ||
+      !format.includeHidden.every(name=>typeof name==='string' && /^\.[a-z][\w-]*\.json$/i.test(name)))) ||
     (format.plugin !== undefined && format.plugin !== meta.id)
   )
     invalid()
@@ -56,6 +57,7 @@ export function installedFormat(meta) {
     alternateEntries,
     ...(entryExtensions.length ? { entryExtensions } : {}),
     metadata,
+    ...(product && format.includeHidden ? {includeHidden:format.includeHidden}:{}),
     plugin: meta.id,
   }
 }
@@ -69,7 +71,7 @@ export function viewAssets(meta) {
     Object.keys(meta.assets).length > 32 ||
     !Object.entries(meta.assets).every(
       ([name, asset]) =>
-        /^[a-zA-Z0-9_-]{1,96}\.m?js$/.test(name) &&
+        name.length <= 100 && /^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.m?js$/.test(name) &&
         name !== 'app.js' &&
         ![meta.host, meta.viewBundle, meta.viewScript].includes(name) &&
         typeof asset?.entry === 'string' &&

@@ -1,0 +1,2 @@
+.scene canvas { display: block; width: 100%; aspect-ratio: 5/3; border-radius: 12px }
+.scene button { margin-top: 10px; padding: 8px 14px; border: 0; border-radius: 8px; color: white; background: #176787; cursor: pointer }

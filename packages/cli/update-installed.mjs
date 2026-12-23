@@ -1,7 +1,6 @@
 import fs from 'node:fs'
 import { registerWorker } from '../services/update-lock.mjs'
 import { join, resolve } from 'node:path'
-import { main } from './main.mjs'
 import { check } from '../contracts/index.mjs'
 import { base, environment, version } from '../services/environment.mjs'
 import { cliText } from '../services/language.mjs'
@@ -50,7 +49,6 @@ try {
         JSON.stringify(json(marker)) === JSON.stringify({ ...journal, committed: true }),
         'Invalid transaction record',
       )
-      await main(['update', ...args], false, '', true)
       if (!process.exitCode) fs.renameSync(marker, join(mutex, 'release.json'))
     }
   }

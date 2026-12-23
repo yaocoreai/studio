@@ -12,15 +12,22 @@ function collect(dir, result) {
     else if (entry.isFile()) result[path] = metadata(fs.statSync(path))
   }
 }
-export function inputs() {
+export function inputs(coreOnly = false) {
   const result = { node: process.version + process.platform + process.arch }
-  for (const dir of ['packages', 'plugins', 'languages', 'skills', 'presets', 'tools'])
-    collect(dir, result)
+  for (const dir of ['packages', 'plugins', 'languages', 'presets', 'tools'])
+    if (!(coreOnly && ['plugins', 'presets'].includes(dir)) && fs.existsSync(dir))
+      collect(dir, result)
   for (const path of [
     'package.json',
     'package-lock.json',
     'tsconfig.json',
     'node_modules/.package-lock.json',
+    ...(coreOnly || !fs.existsSync('plugins')
+      ? []
+      : fs
+          .readdirSync('plugins', { withFileTypes: true })
+          .filter((entry) => entry.isDirectory())
+          .map((entry) => join('plugins', entry.name, 'node_modules/.package-lock.json'))),
   ]) {
     const stat = fs.statSync(path, { throwIfNoEntry: false })
     if (stat) result[path] = metadata(stat)
@@ -35,7 +42,7 @@ export function changes(before, after) {
 export function cached() {
   try {
     const data = JSON.parse(fs.readFileSync(cache, 'utf8'))
-    if (!data.inputs || !data.outputs?.['app.js'] || !data.outputs['official.json']) return
+    if (!data.inputs || !data.outputs?.['app.js'] || !data.outputs['catalog.json']) return
     for (const [name, signature] of Object.entries(data.outputs)) {
       const file = fs.lstatSync(join('dist', name), { throwIfNoEntry: false })
       if (!file?.isFile() || metadata(file) !== signature) return
@@ -73,7 +80,13 @@ export function plan(paths, full = false, graph = {}) {
         restart = true
       } else {
         plugins.add(id)
-        if (sub === 'capabilities.mjs' || sub === 'plugin.json' || sub === 'package.json') {
+        if (
+          sub === 'capabilities.mjs' ||
+          sub === 'plugin.json' || sub === 'skill' ||
+          sub === 'package.json' ||
+          sub === 'package-lock.json' ||
+          sub === 'node_modules'
+        ) {
           providers.add(id)
           restart = true
         }
@@ -88,8 +101,12 @@ export function plan(paths, full = false, graph = {}) {
       } else if (id === 'contracts') {
         restart = shared = shell = true
         providers.add('*')
+      } else if (path === 'packages/ui/shadcn/theme.css') {
+        shared = true
       } else if (!path.endsWith('.css')) {
         const consumers = Object.entries(graph).filter(([, sources]) => sources.includes(path))
+        // Compiled views import the generated SDK, so their metafiles omit its original sources.
+        if (consumers.length === 1 && consumers[0][0] === 'app.js') shared = true
         // New files and resolution changes may introduce previously unknown imports.
         if (!consumers.length) shared = shell = true
         for (const [owner] of consumers) {
@@ -97,7 +114,7 @@ export function plan(paths, full = false, graph = {}) {
           else plugins.add(owner)
         }
       }
-    } else if (dir === 'skills' || dir === 'presets') restart = true
+    }
     else full = true
   }
   return {

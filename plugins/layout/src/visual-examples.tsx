@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useStudio } from '@studio/sdk'
 import {
+  InlineMessage,
   ConfirmDialog,
   AspectRatio,
   Alert,
@@ -8,7 +9,7 @@ import {
   Badge,
   Button,
   Disclosure,
-  Dialog,
+  Sheet,
   Direction,
   HoverCard,
   IconButton,
@@ -96,6 +97,7 @@ export function Notifications() {
     <div className="demo-stack">
       <Alert tone="success">{t('Changes saved')}</Alert>
       <Alert tone="warning">{t('Storage almost full')}</Alert>
+      <InlineMessage kind="alert">{t('Could not load')}</InlineMessage>
       <div className="flex flex-wrap gap-2">
         <Button onClick={() => s.notice(t('Notification'))}>
           {t('Send notification')}
@@ -186,44 +188,29 @@ export function SheetDemo({ bottom = false }) {
       </UI.Drawer>
     )
   return (
-    <Dialog.Root open={open} onOpenChange={set}>
-      <Dialog.Trigger asChild>
-        <Button variant="outline">
-          {title}
-          <ChevronRight />
-        </Button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="veil" />
-        <Dialog.Content className={'demo-sheet ' + (bottom ? 'bottom' : 'right')}>
-          <div className="demo-line">
-            <Dialog.Title>{title}</Dialog.Title>
-            <Dialog.Close asChild>
-              <IconButton label={t('Close')}>
-                <X />
-              </IconButton>
-            </Dialog.Close>
-          </div>
-          <Dialog.Description>
-            {t('Switch the content state below')}
-          </Dialog.Description>
-          <div className="demo-row">
-            {[t('Content'), t('Loading'), t('Error')].map((v, i) => (
-              <Button key={v} aria-pressed={mode === i} onClick={() => pick(i)}>
-                {v}
-              </Button>
-            ))}
-          </div>
-          {mode === 0 ? (
-            <Input aria-label={t('Name')} defaultValue="Studio" />
-          ) : mode === 1 ? (
-            <Loading />
-          ) : (
-            <Alert tone="warning">{t('Could not load')}</Alert>
-          )}
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+    <>
+      <Button variant="outline" onClick={() => set(true)}>
+        {title}
+        <ChevronRight />
+      </Button>
+      <Sheet title={title} open={open} onOpenChange={set}>
+        <p className="text-sm text-muted-foreground">{t('Switch the content state below')}</p>
+        <div className="demo-row">
+          {[t('Content'), t('Loading'), t('Error')].map((v, i) => (
+            <Button key={v} aria-pressed={mode === i} onClick={() => pick(i)}>
+              {v}
+            </Button>
+          ))}
+        </div>
+        {mode === 0 ? (
+          <Input aria-label={t('Name')} defaultValue="Studio" />
+        ) : mode === 1 ? (
+          <Loading />
+        ) : (
+          <Alert tone="warning">{t('Could not load')}</Alert>
+        )}
+      </Sheet>
+    </>
   )
 }
 export function ConfirmDemo() {
@@ -298,9 +285,9 @@ export function Challenge() {
         }}
         onValueCommit={(v) => finish(Math.abs(v[0] * 0.9 - 70) < 3)}
       />
-      <small role="status">
+      <InlineMessage as="small" kind="status">
         {ok ? t('Aligned') : t('Move the block to the outline')}
-      </small>
+      </InlineMessage>
     </div>
   )
 }

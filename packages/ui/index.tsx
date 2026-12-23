@@ -1,3 +1,6 @@
+import { Copy, Sparkles } from 'lucide-react'
+import { StatusBar } from './workbench'
+import { useResources, toFileUri, resourceAddress, aiInstructions, copyText } from '@studio/sdk'
 export { ResourceLinks } from './resource-links'
 export { SchemaForm } from './schema-form'
 export { MermaidDiagram, useDiagrams } from './diagrams'
@@ -54,14 +57,16 @@ export const Tabs = {
 export { Tooltip, Select, Popover, ContextMenu, Accordion, Dialog, Menu }
 export function ActionTooltip({
   label,
+  dense = false,
   children,
 }: {
   label: string
+  dense?: boolean
   children: React.ReactElement
 }) {
   const t = useTranslation()
-  // An isolated button surface is only 38px tall. Keep the native hint inside it.
-  if (typeof document !== 'undefined' && document.documentElement.dataset.surface === 'button')
+  // Avoid a portal per grid cell, or a clipped tooltip in a 38px button frame.
+  if (dense || (typeof document !== 'undefined' && document.documentElement.dataset.surface === 'button'))
     return <PrimitiveSlot.Root title={t(label)}>{children}</PrimitiveSlot.Root>
   return (
     <UI.TooltipProvider delayDuration={350} disableHoverableContent>
@@ -80,6 +85,50 @@ export function ActionTooltip({
   )
 }
 
+/** Inline validation and status text, distinct from transient notifications. */
+export function InlineMessage({
+  kind, as: Tag = 'div', className, children, ...props
+}: React.HTMLAttributes<HTMLElement> & {
+  kind: 'alert' | 'status'
+  as?: 'small' | 'p' | 'span' | 'div'
+}) {
+  return (
+    <Tag {...props} role={kind} className={clsx('wrap-anywhere', kind === 'alert' && 'text-destructive', className)}>
+      {children}
+    </Tag>
+  )
+}
+
+export function SidebarBackdrop({ onDismiss }: { onDismiss: () => void }) {
+  return <div className="shade" aria-hidden="true" onClick={onDismiss} />
+}
+
+/** Open the platform picker from an action such as a menu command. */
+export function pickFiles(directory: boolean, onSelect: (files: File[]) => void) {
+  const input = document.createElement('input')
+  input.type = 'file'
+  input.multiple = true
+  input.webkitdirectory = directory
+  input.onchange = () => {
+    if (input.files?.length) onSelect(Array.from(input.files))
+  }
+  input.click()
+}
+
+/** Download already prepared data. No filesystem reads or remote requests. */
+export function downloadFile(data: Blob | string, name: string) {
+  if (typeof data === 'string' && !data.startsWith('data:')) throw Error('Invalid download data')
+  const link = document.createElement('a')
+  const url = typeof data === 'string' ? data : URL.createObjectURL(data)
+  link.href = url
+  link.download = name
+  try {
+    link.click()
+  } finally {
+    if (typeof data !== 'string') setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+}
+
 export function Button({
   tooltip,
   variant = 'ghost',
@@ -93,9 +142,10 @@ export function Button({
     React.ComponentProps<typeof UI.Button>['variant'] | 'primary' | 'danger' | 'icon' | 'unstyled'
 }) {
   const t = useTranslation()
+  const hint = tooltip ?? p.title
   const withHint = (button: React.ReactElement) =>
-    tooltip ? <ActionTooltip label={tooltip}>{button}</ActionTooltip> : button
-  if (tooltip) delete p.title
+    hint ? <ActionTooltip label={hint}>{button}</ActionTooltip> : button
+  delete p.title
   if (variant === 'unstyled')
     return withHint(
       <button type="button" {...p} className={className}>
@@ -119,11 +169,11 @@ export function Button({
       className={clsx(
         'btn',
         variant === 'outline' ? 'outline-btn' : variant,
-        tooltip && 'disabled:pointer-events-auto',
+        hint && 'disabled:pointer-events-auto',
         className,
       )}
     >
-      {React.Children.map(children, (child) =>
+      {p.asChild ? children : React.Children.map(children, (child) =>
         typeof child === 'string' ? t(child.trim()) : child,
       )}
     </UI.Button>,
@@ -155,12 +205,12 @@ export function CanvasWindowHeader({
 }) {
   return (
     <header>
-      <span className="window-grip" title={title}>
-        <GripVertical size={16} />
-      </span>
-      <span className="truncate" title={title}>
-        {title}
-      </span>
+      <ActionTooltip label={title}>
+        <span className="window-grip"><GripVertical size={16} /></span>
+      </ActionTooltip>
+      <ActionTooltip label={title}>
+        <span className="truncate">{title}</span>
+      </ActionTooltip>
       <IconButton label={maximized ? 'Restore window' : 'Maximize window'} onClick={onToggle}>
         {maximized ? <Minimize2 /> : <Maximize2 />}
       </IconButton>
@@ -184,6 +234,7 @@ export function Switch({
   return <UI.Switch aria-label={t(label)} checked={value} onCheckedChange={onChange} />
 }
 export type Action = {
+  separator?: boolean
   checked?: boolean
   title: string
   run: () => void
@@ -281,7 +332,7 @@ export function MoreMenu({
   const entries = (
     <>
       {items.map((a, i) =>
-        a.children?.length ? (
+        a.separator ? (context ? <UI.ContextMenuSeparator key={i}/> : <UI.DropdownMenuSeparator key={i}/>) : a.children?.length ? (
           <Sub key={i}>
             <SubTrigger disabled={a.disabled}>{translate(a.title)}</SubTrigger>
             <Portal>
@@ -344,19 +395,29 @@ export function MoreMenu({
     </Menu.Root>
   )
 }
-export function Modal({
+type DialogProps = React.PropsWithChildren<{
+  title: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}>
+
+export function Modal(props: DialogProps & { wide?: boolean }) {
+  return <DialogSurface {...props} />
+}
+
+/** A side panel sharing Modal focus restoration, Escape and pending-form behavior. */
+export function Sheet({ side = 'right', ...props }: DialogProps & { side?: 'left' | 'right' }) {
+  return <DialogSurface {...props} side={side} />
+}
+
+function DialogSurface({
   title,
   open,
   onOpenChange,
   children,
   wide = false,
-}: {
-  title: string
-  open: boolean
-  onOpenChange: (b: boolean) => void
-  children: React.ReactNode
-  wide?: boolean
-}) {
+  side,
+}: DialogProps & { wide?: boolean; side?: 'left' | 'right' }) {
   const t = useLabels()
   const translate = useTranslation()
   const before = useRef<HTMLElement | null>(null)
@@ -396,7 +457,8 @@ export function Modal({
               changeOpen(false)
             }
           }}
-          className={'modal ' + (wide ? 'wide' : '')}
+          data-side={side}
+          className={side ? 'modal studio-sheet' : 'modal ' + (wide ? 'wide' : '')}
           aria-describedby={undefined}
         >
           <header>
@@ -407,11 +469,63 @@ export function Modal({
               </IconButton>
             </Dialog.Close>
           </header>
-          <DialogPending.Provider value={changePending}>{children}</DialogPending.Provider>
+          <DialogPending.Provider value={changePending}>
+            {side ? <div className="grid min-h-0 gap-4 overflow-auto p-5">{children}</div> : children}
+          </DialogPending.Provider>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   )
+}
+/** An anchored panel with a shared dismiss layer and viewport bounds. */
+export function PopoverPanel({ open, onOpenChange, trigger, label, children }: React.PropsWithChildren<{
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  trigger: React.ReactElement
+  label: string
+}>) {
+  return (
+    <Popover.Root open={open} onOpenChange={onOpenChange} modal>
+      <Popover.Trigger asChild>{trigger}</Popover.Trigger>
+      <Popover.Portal>
+        {/* A click can arrive before the outside listener is attached. */}
+        <div aria-hidden="true" onClick={() => onOpenChange(false)}
+          className="pointer-events-auto fixed inset-0 z-20 bg-transparent" />
+      </Popover.Portal>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          sideOffset={10}
+          collisionPadding={8}
+          className="z-30 flex w-[368px] max-w-[calc(100vw-16px)] flex-col rounded-xl border bg-popover p-2.5 text-popover-foreground shadow-lg"
+          style={{ maxHeight: 'min(80vh, var(--radix-popover-content-available-height))' }}
+          aria-label={label}
+          onOpenAutoFocus={event => {
+            event.preventDefault()
+            if (event.target instanceof HTMLElement) event.target.focus({ preventScroll: true })
+          }}
+        >
+          {children}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+/** Non-interactive contextual hints. Use the notice service for transient messages. */
+export function StatusOverlay({ children }: React.PropsWithChildren) {
+  return (
+    <div role="status" className="pointer-events-none fixed inset-x-3 bottom-4 z-50 mx-auto max-w-2xl rounded-xl border bg-background p-3 shadow-lg">
+      {children}
+    </div>
+  )
+}
+export function Icon({name,size=18,label,children}:{name:string;size?:number;label?:string;children?:React.ReactNode}){
+  const {registry,config}=useStudio()
+  const pack=registry.get('ui.icons').find(row=>row.owner+':'+row.id===config.iconId)
+  const path=pack?.paths?.[name]
+  if(typeof path!=='string')return children??<File size={size} aria-label={label}/>
+  return <svg width={size} height={size} aria-label={label} aria-hidden={!label} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d={path}/></svg>
 }
 export function FileIcon({
   item,
@@ -444,11 +558,11 @@ export function FileIcon({
             '.css': FileType2,
           } as any
         )[item.ext] || File
-  return React.createElement(glyph, {
+  return <Icon name={item.dir&&open?'folder-open':kind} size={size}>{React.createElement(glyph, {
     size,
     fill: item.dir ? 'var(--yellow)' : 'none',
     className: item.dir ? 'folder-icon' : 'file-icon',
-  })
+  })}</Icon>
 }
 export function Splitter({
   label,
@@ -498,25 +612,31 @@ export function FileTree({
   items,
   expanded,
   active,
+  selected,
+  onPick,
   select,
   toggle,
   actions,
   dragFile,
   depth = 0,
   compactRootFiles = false,
+  renderBranch,
 }: {
   items: Item[]
   expanded: Record<string, Item[]>
   active: string
+  selected?: Set<string>
+  onPick?: (item: Item, multi: boolean) => void
   select: (i: Item) => void
   toggle: (i: Item) => void
   actions: (i: Item) => Action[]
   dragFile?: (item: Item, transfer: DataTransfer) => void
   depth?: number
   compactRootFiles?: boolean
+  renderBranch?: (item:Item,depth:number)=>React.ReactNode
 }) {
   const t = useLabels()
-  const expandable = (item: Item) => item.dir && (!item.project || item.presentation === 'folder')
+  const expandable = (item: Item) => item.dir && (!item.project || item.presentation === 'folder' || (!!renderBranch && item.hostedTree===true))
   const reserveToggle = !compactRootFiles || items.some(expandable)
   return (
     <div aria-label={depth ? undefined : t('File tree')} role={depth ? 'group' : 'tree'}>
@@ -528,12 +648,12 @@ export function FileTree({
           <React.Fragment key={i.path}>
             <div
               className="tree-row"
-              data-selected={active === i.path}
+              data-selected={(selected?.size ? selected.has(i.path) : active === i.path)}
               style={{ paddingLeft: depth * 13 + 3 }}
               role="treeitem"
               aria-level={depth + 1}
               aria-label={i.name}
-              aria-selected={active === i.path}
+              aria-selected={(selected?.size ? selected.has(i.path) : active === i.path)}
               aria-expanded={folder ? shown : undefined}
             >
               {folder ? (
@@ -551,12 +671,13 @@ export function FileTree({
                 context
                 items={menu}
                 trigger={
-                  <button
+                  <Button
+                    variant="unstyled"
                     className="tree-name"
                     data-tree-path={i.path}
                     draggable={!!dragFile && !i.dir && !i.blocked}
                     onDragStart={(e) => dragFile?.(i, e.dataTransfer)}
-                    title={i.name}
+                    tooltip={i.name}
                     onKeyDown={(e) => {
                       const nodes = Array.from(
                         e.currentTarget
@@ -591,19 +712,20 @@ export function FileTree({
                       )
                         toggle(i)
                     }}
-                    onClick={() => select(i)}
+                    onClick={(e) => { const multi = !!onPick && (e.metaKey || e.ctrlKey); onPick?.(i, multi); if (!multi) select(i) }}
                   >
                     <FileIcon item={i} open={shown} />
                     <span className="truncate">{i.name}</span>
-                  </button>
+                  </Button>
                 }
               />
               <MoreMenu label={i.name + t(' actions')} items={menu} />
             </div>
-            {folder && shown && (
-              <FileTree
+            {folder && shown && (i.hostedTree && renderBranch ? renderBranch(i,depth+1) :
+              <FileTree selected={selected} onPick={onPick}
                 {...{
                   items: expanded[i.path],
+                  renderBranch,
                   expanded,
                   active,
                   select,
@@ -672,7 +794,7 @@ export function PreferenceGroup({
   const t = useTranslation()
   return (
     <div className="preference-group min-w-0">
-      <h4 className="mb-3 text-sm font-semibold">{t(title)}</h4>
+      <h4 className="text-sm font-semibold">{t(title)}</h4>
       <div
         className={
           card ? 'preference-card rounded-md border border-border bg-background px-3' : 'space-y-3'
@@ -684,13 +806,32 @@ export function PreferenceGroup({
   )
 }
 
-export function PreferenceSwitch({ label, value, onChange }: React.ComponentProps<typeof Switch>) {
+/** A setting with its description and controls kept together at narrow widths. */
+export function PreferenceRow({
+  label,
+  description,
+  htmlFor,
+  children,
+}: React.PropsWithChildren<{ label: string; description?: string; htmlFor?: string }>) {
   const t = useTranslation()
   return (
-    <div className="setting">
-      <span>{t(label)}</span>
-      <Switch label={label} value={value} onChange={onChange} />
+    <div className="setting preference-row">
+      <div className="preference-label">
+        {htmlFor ? <label htmlFor={htmlFor}>{t(label)}</label> : <span>{t(label)}</span>}
+        {description && <small>{t(description)}</small>}
+      </div>
+      <div className="preference-control">{children}</div>
     </div>
+  )
+}
+
+export function PreferenceSwitch({
+  label, value, onChange, description,
+}: React.ComponentProps<typeof Switch> & { description?: string }) {
+  return (
+    <PreferenceRow label={label} description={description}>
+      <Switch label={label} value={value} onChange={onChange} />
+    </PreferenceRow>
   )
 }
 
@@ -747,12 +888,14 @@ export function OrderSettings({
             />
             <span className="whitespace-normal wrap-anywhere">{t(row.title || row.id)}</span>
           </label>
-          <Button disabled={!i} onClick={() => move(i, -1)}>
-            Move up
-          </Button>
-          <Button disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
-            Move down
-          </Button>
+          <div className="preference-control">
+            <Button disabled={!i} onClick={() => move(i, -1)}>
+              Move up
+            </Button>
+            <Button disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
+              Move down
+            </Button>
+          </div>
         </div>
       ))}
       {showReset && (
@@ -765,10 +908,11 @@ export function OrderSettings({
 }
 export { CodeEditor, preloadCodeEditor } from './code-editor'
 
-export function SiteneraLogo({ label }: { label?: string }) {
+export function ProductLogo({ label, src }: { label?: string; src?: string }) {
   return (
     <span
-      className="sitenera-logo"
+      className="product-logo"
+      style={src ? {maskImage:'url('+JSON.stringify(src)+')'} : undefined}
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
@@ -781,7 +925,8 @@ export function Disclosure({
   title,
   children,
   defaultOpen = false,
-}: React.PropsWithChildren<{ title: React.ReactNode; defaultOpen?: boolean }>) {
+  lazy = false,
+}: React.PropsWithChildren<{ title: React.ReactNode; defaultOpen?: boolean; lazy?: boolean }>) {
   return (
     <UI.Collapsible
       defaultOpen={defaultOpen}
@@ -798,7 +943,7 @@ export function Disclosure({
         />
       </UI.CollapsibleTrigger>
       <UI.CollapsibleContent
-        forceMount
+        forceMount={lazy ? undefined : true}
         className="min-w-0 border-t border-border p-4 data-[state=closed]:hidden"
       >
         {children}
@@ -814,3 +959,87 @@ export { QuickList, ShortcutBadge } from './quick-list'
 
 export { useCanvasElements } from './canvas-elements'
 export { readCanvasLines, resolveLines, lineBounds, type CanvasLine } from './canvas-lines'
+
+/** Separate non-empty groups without changing provider order. */
+export function menuGroups(...groups: Action[][]): Action[] {
+  return groups.filter(group => group.length).flatMap((group, i) =>
+    i ? [{ title: '', separator: true, run() {} }, ...group] : group)
+}
+
+export function resourceCopyActions(item: Item, root: string, copy: (text: string) => void, batch?: string[]): Action[] {
+  const address = resourceAddress(item, root)
+  if (!address) return []
+  const action = (title: string, value: string): Action => ({ title, run: () => copy(value) })
+  if (batch && batch.length > 1) return [
+    action('Copy AI instructions', aiInstructions(...batch)),
+    action('Copy Studio address', batch.join('\n')),
+  ]
+  return [
+    action('Copy AI instructions', aiInstructions(address.uri)),
+    { title: 'Copy address', run() {}, children: [
+      action('Copy file name', item.name),
+      ...(address.relative ? [action('Copy relative path', address.relative)] : []),
+      ...(address.absolute ? [action('Copy absolute path', address.absolute)] : []),
+      action('Copy Studio address', address.uri),
+    ] },
+  ]
+}
+
+/** Shared status surface. The viewer supplies the reveal command and format-specific indicators. */
+export function ResourceStatus({item, reveal, selectionUri, children}: React.PropsWithChildren<{item: Item; selectionUri?: string; reveal?: () => void}>) {
+  const s = useStudio()
+  const t = useLabels()
+  const target = resourceAddress(item, s.root)
+  const copy = (value: string) => copyText(value).then(() => s.notice(t('Copied'), 'success'), e => s.notice(e.message, 'error'))
+  const path = target?.relative ?? item.path
+  const [ai, addresses] = resourceCopyActions(item, s.root, copy)
+  return <StatusBar>
+    <FileIcon item={item} size={14}/>
+    <Button size="xs" className="min-w-0 shrink justify-start font-normal" tooltip={target?.absolute ?? path}
+      disabled={!target} onClick={reveal ?? (() => target && copy(target.uri))}>
+      <span className="truncate">{path.slice(0, -item.name.length)}</span><span className="max-w-full truncate">{item.name}</span>
+    </Button>
+    {target && <>
+      <MoreMenu items={selectionUri ? [{title:'Copy selection location',run:()=>copy(selectionUri)},...addresses.children ?? []] : addresses.children ?? []}
+        trigger={<IconButton size="xs" label={t('Copy address')}><Copy size={14}/></IconButton>}/>
+      <IconButton size="xs" label={t('Copy AI instructions')} title={selectionUri ? t('Copy selection AI instructions') : undefined} onPointerDown={event=>{if(selectionUri) event.preventDefault()}} onClick={selectionUri ? ()=>copy(aiInstructions(selectionUri)) : ai.run}><Sparkles size={14}/></IconButton>
+    </>}
+    <div className="ml-auto flex min-w-0 items-center gap-3 overflow-x-auto whitespace-nowrap [&>*]:shrink-0">{children}</div>
+  </StatusBar>
+}
+
+export function ResourceProperties({item, close, children}:React.PropsWithChildren<{item:Item; close:()=>void}>) {
+  const s = useStudio()
+  const t = useLabels()
+  const target = resourceAddress(item, s.root)
+  const copy = (value: string) => copyText(value).then(() => s.notice(t('Copied'), 'success'), e => s.notice(e.message, 'error'))
+  const resources = useResources()
+  const [meta,setMeta] = useState<{size?:number;modified?:number}>()
+  React.useEffect(()=>{
+    setMeta(undefined)
+    if(!target?.absolute) return
+    const controller = new AbortController()
+    resources.call('stat',toFileUri(target.absolute),{},controller.signal).then(result=>{
+      if(!controller.signal.aborted) setMeta(result as typeof meta)
+    }).catch(()=>{})
+    return ()=>controller.abort()
+  },[target?.absolute])
+  return <Sheet title={t('Properties')} open onOpenChange={open=>{if(!open) close()}}>
+    <div className="grid min-w-0 gap-4 text-sm wrap-anywhere">
+      <strong className="flex items-center gap-2"><FileIcon item={item}/>{item.name}</strong>
+      {item.guarded && <span>{t('Protected fields')}</span>}
+      {meta?.size !== undefined && <span>{t('File size')} · {meta.size.toLocaleString()} B</span>}
+      {meta?.modified && <span>{t('Modified')} · {new Date(meta.modified).toLocaleString()}</span>}
+      {target && <code>studio://{target.uri.split('/')[2]}</code>}
+      <span>{item.projectType ?? item.ext} {item.readOnly || s.readonly ? t('Read only') : null}</span>
+      {target && <>
+        {[target.relative,target.absolute,target.uri].map((value,i)=>value && <div key={i} className="flex items-center gap-2">
+          <code className="min-w-0 flex-1 whitespace-pre-wrap">{value}</code>
+          <IconButton label={t(['Copy relative path','Copy absolute path','Copy Studio address'][i])} onClick={()=>copy(value)}><Copy/></IconButton>
+        </div>)}
+        <Button variant="outline" onClick={()=>copy(aiInstructions(target.uri))}>{t('Copy AI instructions')}</Button>
+      </>}
+      {children}
+    </div>
+  </Sheet>
+}

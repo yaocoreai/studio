@@ -20,13 +20,12 @@ test('Independent board plugins use scoped SDK calls, events and confirmed delet
   const { hash } = await import('../../packages/services/files.mjs')
   const root = join(temp, 'work')
   fs.mkdirSync(root)
-  const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
-  env.sync()
   const cli = (...args) =>
     execFileSync(
       process.execPath,
-      [join(opts.base, 'packages/cli/index.mjs'), 'plugin', ...args, '--local'],
+      ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, join(opts.base, 'packages/cli/index.mjs'), 'extension', ...args, '--local'],
       { cwd: root, env: { ...process.env, NODE_PATH: join(opts.base, 'node_modules') } },
     )
 
@@ -78,12 +77,12 @@ test('Independent board plugins use scoped SDK calls, events and confirmed delet
         console.log(e.message)
         errors.push(e.message)
       })
-      await page.goto(app.url + '/#workspace')
+      await page.goto(app.url + '/#explorer')
       const layout = page.frameLocator('[data-plugin="layout"]')
 
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       await ws.getByRole('treeitem', { name: 'Probe.ai' }).locator('.tree-name').click()
-      const doc = ws.frameLocator('[data-plugin="interactive-document"][data-surface="page"]')
+      const doc = ws.frameLocator('[data-plugin="document"][data-surface="page"]')
       await doc.getByRole('tab', { name: 'Board' }).click()
       const probe = doc.frameLocator('[data-plugin="board-probe"]')
       const reader = doc.frameLocator('[data-plugin="task-reader"]')
@@ -128,7 +127,7 @@ test('Independent board plugins use scoped SDK calls, events and confirmed delet
         }
         await doc.getByRole('button', { name: 'Project settings', exact: true }).click()
         const overlay = layout.frameLocator(
-          '[data-plugin="interactive-document"][data-surface="overlay"]',
+          '[data-plugin="document"][data-surface="overlay"]',
         )
         const status = overlay.getByRole('combobox', { name: 'Status' })
         await status.waitFor()

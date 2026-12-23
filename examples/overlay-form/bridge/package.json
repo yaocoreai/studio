@@ -7,6 +7,6 @@
   },
   "private": true,
   "scripts": {
-    "build": "studio plugin build"
+    "build": "studio extension build ."
   }
 }

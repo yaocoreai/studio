@@ -2,11 +2,11 @@ import terms from '../languages/zh-CN.json' with { type: 'json' }
 import { parser } from '@lezer/javascript'
 import { randomBytes } from 'node:crypto'
 import { runInNewContext } from 'node:vm'
-import { check } from '@studio/sdk/server.mjs'
+import { check } from '@studio/sdk/server'
 
 export const eligible = (path) =>
   /\.(?:txt|md|mdx|markdown|json|csv|tsv|jsx|tsx|log)$/i.test(path) &&
-  !/(?:^|\/)(?:studio|canvas|\.studio-board|package(?:-lock)?|tsconfig|plugin|skill)\.json$/i.test(
+  !/(?:^|\/)(?:studio|canvas|\.studio-board|package(?:-lock)?|tsconfig|plugin)\.json$/i.test(
     path,
   )
 const passwordTerms = terms.passwordTerms.join('|')
@@ -177,10 +177,11 @@ function scan(text, settings, extra = []) {
   return merged
 }
 // Preserve UTF-16 offsets until the selection has been applied.
-export function maskSensitiveText(text, settings) {
+export function maskSensitiveText(text, settings, preserveLines=false) {
   const chars = text.split('')
   for (const { start, end } of scan(text, settings)) chars.fill('█', start, end)
   for (const hit of fieldReferences(text)) chars.fill('█', hit.index, hit.index + hit[0].length)
+  if (preserveLines) for (const hit of text.matchAll(/[\r\n]/g)) chars[hit.index]=hit[0]
   const masked = chars.join('')
   check(!hasFields(masked), 'Keep existing redaction references intact')
   return masked
@@ -467,4 +468,27 @@ export function previewText(path, prefix, settings) {
   if (line >= end - 2048 && line >= 0) end = line + 1
   if (/[\uD800-\uDBFF]/.test(masked[end - 1] || '')) end--
   return { text: masked.slice(0, end), redacted }
+}
+
+// Only plain text with built-in rules can be validated in independent records.
+// Fail closed at boundaries where a credential could continue after whitespace.
+export function rangeGuard(path, settings) {
+  if (!eligible(path)) return () => true
+  function verify() {
+    const config=settings()
+    check(!/\.(?:json|[ct]sv|[jt]sx)$/i.test(path) && !config.words &&
+      JSON.stringify(configuredRules(config))===JSON.stringify(presetRules),'RANGE_FILTER_LIMIT')
+  }
+  verify()
+  let pending=''
+  return (chunk,final)=>{
+    if(final) verify()
+    const input=pending+chunk
+    const split=final ? input.length : Math.max(input.lastIndexOf('\n'),input.lastIndexOf('\r'))+1
+    pending=input.slice(split)
+    check(pending.length<=1024*1024,'RANGE_FILTER_LIMIT')
+    const text=input.slice(0,split)
+    if(!text) return true
+    return !hasFields(text) && !/Bearer\s*$/i.test(text) && !scan(text+(final?'':':probe'),{}).length
+  }
 }

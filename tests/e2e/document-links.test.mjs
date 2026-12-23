@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -27,8 +28,65 @@ async function verifyLinks(t, readonly) {
   fs.mkdirSync(root)
   const project = join(root, 'Book.ai')
   fs.mkdirSync(project)
+  const table = [
+    '| Name | Value | A | B | C | D | E | F | G | H | I | J |',
+    '| --- | ---: |' + ' --- |'.repeat(10),
+    '| Sample | 42 |' + ' Data |'.repeat(10),
+    '| Second | 43 |' + ' Data |'.repeat(10),
+    '| Third | 44 |' + ' Data |'.repeat(10),
+  ].join('\n')
+  const examples = [
+    table,
+    '',
+    '```js',
+    'throw Error("static example")',
+    '```',
+    '',
+    '```tsx live',
+    'const broken = ;',
+    '```',
+    '',
+    '```js live',
+    "document.getElementById('root').textContent = 'Running JS'",
+    '```',
+    '',
+    '```ts live',
+    "import { speed } from './speed'",
+    'const value: number = speed',
+    "document.getElementById('root').textContent = 'Speed ' + value",
+    '```',
+    '',
+    '```tsx live',
+    'export default function Demo(){',
+    'const [n,set] = React.useState<number>(1)',
+    'return <button onClick={()=>set(n+1)}>Gear {n}</button>}',
+    '```',
+  ].join('\n')
+  for (const directory of [root, project])
+    fs.writeFileSync(join(directory, 'speed.ts'), 'export const speed: number = 45')
+  fs.writeFileSync(join(root, 'Demo.mdx'), examples)
   const padding = 'paragraph\n\n'.repeat(70)
-  fs.writeFileSync(join(project, 'index.mdx'), '[chapter](./chapter.markdown#café-1)')
+  const game = createServer((req, res) => {
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+    if (req.url === '/game.js') {
+      res.setHeader('Content-Type', 'text/javascript')
+      return res.end(
+        "document.querySelector('button').onclick = e => e.target.textContent = 'Speed 20'",
+      )
+    }
+    res.setHeader('Content-Type', 'text/html')
+    res.end('<button>Accelerate</button><script type="module" src="/game.js"></script>')
+  })
+  await new Promise((resolve) => game.listen(0, '127.0.0.1', resolve))
+  t.after(() => game.close())
+  const origin = 'http://127.0.0.1:' + game.address().port
+  fs.writeFileSync(
+    join(project, 'index.mdx'),
+    '[chapter](./chapter.markdown#café-1)\n\n<iframe title="game" src="' +
+      origin +
+      '/?tab=debug" />\n\n' +
+      examples,
+  )
   fs.writeFileSync(
     join(project, 'chapter.markdown'),
     '# café\n\n' +
@@ -43,7 +101,7 @@ async function verifyLinks(t, readonly) {
   )
   fs.writeFileSync(
     join(root, 'outside.md'),
-    padding + '# Result\n\n[next](./next.html#end)\n\n' + padding,
+    padding + '# Result\n\n' + table + '\n\n[next](./next.html#end)\n\n' + padding,
   )
   fs.writeFileSync(
     join(root, 'next.html'),
@@ -57,8 +115,7 @@ async function verifyLinks(t, readonly) {
     }),
   )
   const original = fs.readFileSync(join(project, 'canvas.json'), 'utf8')
-  const opts = { readonly, base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
-  environment({ ...opts, readonly: false }).sync()
+  const opts = { readonly, base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
   const app = await serve(opts, env, 0, true)
   try {
@@ -73,11 +130,11 @@ async function verifyLinks(t, readonly) {
       page.setDefaultTimeout(10000)
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
-      await page.goto(app.url + '/#workspace')
+      await page.goto(app.url + '/#explorer')
       const layout = page.frameLocator('[data-plugin="layout"]')
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       const canvas = ws.frameLocator(
-        'iframe[data-plugin="interactive-document"][data-surface="page"]:visible',
+        'iframe[data-plugin="document"][data-surface="page"]:visible',
       )
       const file = 'iframe[data-plugin="files"][data-surface="page"]:visible'
       const windowAt = (i) => canvas.frameLocator(`[data-note="${i}"] ${file}`)
@@ -111,10 +168,72 @@ async function verifyLinks(t, readonly) {
         )
         assert(shown, 'anchor should scroll into view')
       }
+      const verifyTable = async (doc) => {
+        const header = doc.getByRole('columnheader', { name: 'Name' })
+        const cell = doc.getByRole('cell', { name: 'Sample' })
+        await header.waitFor()
+        await cell.waitFor()
+        const styles = await header.evaluate((el) => {
+          const style = getComputedStyle(el)
+          return { border: style.borderTopStyle, width: style.borderTopWidth, background: style.backgroundColor }
+        })
+        assert.equal(styles.border, 'solid')
+        assert.equal(styles.width, '1px')
+        assert.notEqual(styles.background, 'rgba(0, 0, 0, 0)')
+        assert.equal(await cell.evaluate((el) => getComputedStyle(el).borderTopStyle), 'solid')
+        const backgrounds = await doc.locator('table tbody tr').evaluateAll((rows) =>
+          rows.map((row) => getComputedStyle(row).backgroundColor),
+        )
+        assert.equal(backgrounds.length, 3)
+        assert.equal(backgrounds[0], backgrounds[2])
+        assert.notEqual(backgrounds[0], backgrounds[1])
+        const scroll = await doc.locator('.document-table-scroll').evaluate((el) => {
+          el.scrollLeft = el.scrollWidth
+          const result = {
+            scrollable: el.scrollWidth > el.clientWidth && el.scrollLeft > 0,
+            insidePage: el.getBoundingClientRect().right <= document.documentElement.clientWidth,
+            cellWidth: el.querySelector('td').getBoundingClientRect().width,
+            fontSize: parseFloat(getComputedStyle(el.querySelector('td')).fontSize),
+          }
+          el.scrollLeft = 0
+          return result
+        })
+        assert(scroll.scrollable, 'wide table should scroll independently')
+        assert(scroll.insidePage, 'table scroll container should fit the page')
+        assert(scroll.cellWidth >= scroll.fontSize * 8, 'table cells should retain their minimum width')
+      }
+      const verifyLive = async (doc) => {
+        await verifyTable(doc)
+        await doc.locator('pre').filter({ hasText: 'SyntaxError' }).waitFor()
+        await doc.locator('pre').filter({ hasText: 'static example' }).waitFor()
+        await doc.frameLocator('iframe[title="live:2"]').getByText('Running JS').waitFor()
+        await doc.frameLocator('iframe[title="live:3"]').getByText('Speed 45').waitFor()
+        const demo = doc.frameLocator('iframe[title="live:4"]')
+        await demo.getByText('Gear 1').click()
+        await demo.getByText('Gear 2').waitFor()
+      }
+      for (const name of ['Demo.mdx']) {
+        await ws.getByRole('treeitem', { name, exact: true }).locator('.tree-name').click()
+        await verifyLive(
+          ws
+            .frameLocator(file)
+            .frameLocator('[data-plugin="document"]')
+            .frameLocator('iframe[sandbox~="allow-scripts"]'),
+        )
+      }
       await ws.getByRole('treeitem', { name: 'Book.ai', exact: true }).locator('.tree-name').click()
       const entry = windowAt(0)
-        .frameLocator('[data-plugin="interactive-document"]')
-        .frameLocator('iframe[sandbox="allow-scripts"]')
+        .frameLocator('[data-plugin="document"]')
+        .frameLocator('iframe[sandbox~="allow-scripts"]')
+      assert.equal(await entry.locator('body').evaluate(() => window.origin), 'null')
+      const button = entry.frameLocator('iframe[title="game"]').locator('button')
+      assert.equal(await button.evaluate(() => window.origin), origin)
+      await button.click()
+      await entry.frameLocator('iframe[title="game"]').getByText('Speed 20').waitFor()
+      await verifyLive(entry)
+      await canvas.getByRole('button', { name: 'Restore window', exact: true }).click()
+      await canvas.getByRole('button', { name: 'Maximize window', exact: true }).waitFor()
+      assert.equal(fs.readFileSync(join(project, 'canvas.json'), 'utf8'), original)
       await follow(entry, 'chapter')
       const chapter = windowAt(1)
       await canvas.locator('.board-world[aria-busy="false"]').waitFor()
@@ -209,6 +328,7 @@ async function verifyLinks(t, readonly) {
       await follow(chapter, 'out')
       const tab = ws.frameLocator(file)
       await visible(tab.locator('#result'))
+      await verifyTable(tab)
       if (!readonly) {
         const path = join(root, 'outside.md')
         fs.writeFileSync(path, fs.readFileSync(path, 'utf8').replace('# Result', '# Revised'))
@@ -217,6 +337,7 @@ async function verifyLinks(t, readonly) {
       }
       if (readonly) await ws.getByRole('button', { name: 'Collapse sidebar' }).click()
       await page.setViewportSize({ width: 420, height: 680 })
+      await verifyTable(tab)
       await follow(tab, 'next')
       await visible(tab.frameLocator('iframe[title="next.html"]').locator('#end'))
       const saved = fs.readFileSync(join(project, 'canvas.json'), 'utf8')

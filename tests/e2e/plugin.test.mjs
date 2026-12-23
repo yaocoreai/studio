@@ -29,13 +29,12 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
   )
   for (const suffix of ['', '-zh', '-en'])
     fs.writeFileSync(join(root, 'Probe.ai/docs/home' + suffix + '.mdx'), '# Probe')
-  const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
-  env.sync()
   const cli = (...args) =>
     execFileSync(
       process.execPath,
-      [join(opts.base, 'packages/cli/index.mjs'), 'plugin', ...args, '--local'],
+      ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, join(opts.base, 'packages/cli/index.mjs'), 'extension', ...args, '--local'],
       { cwd: root, env: { ...process.env, NODE_PATH: join(opts.base, 'node_modules') } },
     )
   cli('create', 'resource-probe')
@@ -81,9 +80,8 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
       await layout.getByRole('button', { name: 'Settings', exact: true }).click()
       await layout.getByText('Privacy', { exact: true }).last().click()
       const privacy = layout.frameLocator('[data-plugin="privacy"][data-surface="settings"]')
-      await privacy.locator('[name=password]').fill('fictional-only')
-      await privacy.locator('[name=repeat]').fill('fictional-only')
-      await privacy.locator('[type=submit]').first().click()
+      await privacy.locator('[name=password]').fill('Fictional Vault 2026')
+      await privacy.locator('[type=submit]').first().press('Enter')
       await privacy.getByRole('button', { name: 'Lock', exact: true }).waitFor()
       await page.reload()
       const overlay = layout.frameLocator('[data-plugin="privacy"][data-surface="overlay"]')
@@ -116,7 +114,7 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
         await layout.getByRole('button', { name: 'Settings', exact: true }).click()
         await layout.getByText('Documents', { exact: true }).last().click()
         const panel = layout.frameLocator(
-          '[data-plugin="interactive-document"][data-surface="settings"]',
+          '[data-plugin="document"][data-surface="settings"]',
         )
         const toggle = panel.getByRole('switch', { name: 'Follow interface language' })
         assert.equal(await toggle.isChecked(), !following)
@@ -140,8 +138,8 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
       }
       assert.equal(fs.readFileSync(join(root, 'Note.ai'), 'utf8'), '# Test\nMessage body')
       assert.equal(fs.readFileSync(join(root, 'ByDefault.md'), 'utf8'), '# Test\nMessage body')
-      await page.goto(app.url + '/#workspace')
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      await page.goto(app.url + '/#explorer')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       await ws.getByRole('button', { name: 'Folder actions', exact: true }).click()
       await ws.getByText('New file', { exact: true }).click()
       const dialog = ws.getByRole('dialog')

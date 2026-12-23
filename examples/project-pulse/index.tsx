@@ -16,7 +16,7 @@ function Project({ project }: { project: string }) {
   const [version, bump] = useState(0)
   const [notice, setNotice] = useState('')
   useExtensionEvent(
-    'interactive-document.board-changed',
+    'document.board-changed',
     () => bump((n) => n + 1),
     () => setNotice('Refresh unavailable'),
     { project },
@@ -24,7 +24,7 @@ function Project({ project }: { project: string }) {
   const { data, error } = useData(
     async (signal) => {
       const summary = await api.call(
-        'interactive-document.get-board-summary',
+        'document.get-board-summary',
         { project },
         { signal, version: 1 },
       )
@@ -63,8 +63,8 @@ function Pulse() {
   const { data, error } = useData(async (signal) => {
     const widgets = await api.call('dashboard.list-widgets', {}, { signal })
     if (!widgets.some((w) => w.owner === manifest.id)) return []
-    const result = await api.call('workspace.list-projects', {}, { signal })
-    return result.projects.filter((p) => p.projectType === 'interactive-document:ai').slice(0, 5)
+    const result = await api.call('explorer.list-projects', {}, { signal })
+    return result.projects.filter((p) => p.projectType === 'document:ai').slice(0, 5)
   }, [])
   return (
     <section data-theme={theme}>

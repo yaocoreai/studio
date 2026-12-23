@@ -1,3 +1,4 @@
+import { resolveContract } from '../contracts/resources.mjs'
 import { interfaceLanguage } from '../contracts/configuration.mjs'
 import { check } from '../contracts/index.mjs'
 import { matches } from '../contracts/descriptors.mjs'
@@ -14,20 +15,35 @@ export function publicAPI({
   setting,
   verify,
   invoke,
+  bindings = {},
+  modules = new Map(),
 }) {
   function resolve(caller, { id, version, payload = {}, kind = 'service' }, probe = false) {
     const { plugins } = snapshot()
     check(caller?.active && plugins.includes(caller), 'PROVIDER_INACTIVE')
-    check(typeof id === 'string', 'INVALID_INPUT')
+    const contract = typeof id === 'object' && id
+    if (contract) {
+      const target = resolveContract(plugins, id, bindings)
+      check(
+        caller.consumes?.some((d) => d?.contract === id.contract && d.version === id.version),
+        'PERMISSION_DENIED',
+      )
+      check((target.row.kind ?? 'service') === kind && target.row.runtime !== 'view', 'UNSUPPORTED')
+      version = id.version
+      id = target.owner.id + '.' + target.row.id
+    } else {
+      check(typeof id === 'string', 'INVALID_INPUT')
+    }
     const owner = plugins.find((p) => p.id === id.split('.')[0])
     check(!owner || owner.active, 'PROVIDER_INACTIVE')
     const row = owner?.provides?.find(
       (r) => owner.id + '.' + r.id === id && (r.kind || 'service') === kind,
     )
     check(row, 'SERVICE_NOT_FOUND')
-    check(row.runtime !== 'server' || owner.official, 'PERMISSION_DENIED')
+    check(row.runtime !== 'server' || modules.get(owner.id)?.active === true, 'PERMISSION_DENIED')
     check(
-      caller === owner || (row.visibility !== 'private' && caller.consumes?.includes(id)),
+      caller === owner ||
+        (row.visibility !== 'private' && (contract || caller.consumes?.includes(id))),
       'PERMISSION_DENIED',
     )
     check(
@@ -51,9 +67,8 @@ export function publicAPI({
       const { owner, row } = resolve(caller, args)
       if (row.runtime === 'view') throw Error('VIEW_UNAVAILABLE')
       if (row.runtime !== 'server') return host.call(caller, args.id, args.payload)
-      const module = await import(
-        new URL('../../dist/providers/' + owner.id + '.public.mjs', import.meta.url)
-      )
+      const module = modules.get(owner.id)
+      check(typeof module.execute === 'function', 'UNAVAILABLE')
       const { plugins, state, config, name } = snapshot()
       check(plugins.includes(owner) && plugins.includes(caller), 'PROVIDER_INACTIVE')
       const active = plugins.filter((p) => p.active)
@@ -66,7 +81,10 @@ export function publicAPI({
       const context = {
         name,
         readonly,
-        config: { ...config, language: interfaceLanguage(config.language, entries('ui.languages')) },
+        config: {
+          ...config,
+          language: interfaceLanguage(config.language, entries('ui.languages')),
+        },
         state,
         entries,
         identify,
@@ -85,7 +103,6 @@ export function publicAPI({
           check(next.owner.id === provider && next.row.effect === 'write', 'PERMISSION_DENIED')
           return call(caller, target, host, true)
         },
-        official: (id) => active.some((p) => p.id === id && p.official),
         setting: (key) => setting(owner, key),
         plugins: active.map(({ id, title }) => ({ id, title: title || id })),
         files: {

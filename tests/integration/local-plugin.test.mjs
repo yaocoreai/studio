@@ -4,17 +4,17 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { execFileSync } from 'node:child_process'
-import { environment, workspaceExtensions } from '../../packages/services/environment.mjs'
+import { environment, directoryExtensions } from '../../packages/services/environment.mjs'
 
 function fixture(t) {
   const home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'studio-private-')))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
-  const root = join(home, 'workspace')
+  const root = join(home, 'explorer')
   fs.mkdirSync(root)
   const local = join(root, '.studio'),
     global = join(home, '.studio')
   const cli = (...args) =>
-    execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), 'plugin', ...args], {
+    execFileSync(process.execPath, ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, resolve('packages/cli/index.mjs'), 'extension', ...args], {
       cwd: root,
       env: { ...process.env, HOME: home },
       encoding: 'utf8',
@@ -45,14 +45,14 @@ test('Local plugin dry runs enforce source and build restrictions', (t) => {
   const dir = source(global)
   assert(fs.existsSync(join(dir, 'index.tsx')))
   assert.throws(() => cli('create', 'journal', '--global'))
-  const initial = read(global, 'extensions.lock.json')
+  assert(!fs.existsSync(join(global,'extensions.lock.json')))
   for (const action of ['dev', 'deploy']) {
     const plan = JSON.parse(cli(action, 'journal', '--global', '--dry-run'))
     assert.deepEqual(plan.permissions, ['read', 'write'])
     assert.equal(plan.source, dir)
     assert.throws(() => cli(action, 'journal', '--global'), /--yes/)
   }
-  assert.equal(read(global, 'extensions.lock.json'), initial)
+  assert(!fs.existsSync(join(global,'extensions.lock.json')))
   assert(!fs.existsSync(join(dir, 'view.js')))
   fs.symlinkSync(global, local)
   assert.throws(() => cli('deploy', 'journal', '--local', '--yes'))
@@ -107,7 +107,7 @@ test('Personal and project deployment respect disabled overrides', (t) => {
     JSON.parse(read(local, 'extensions.lock.json')).entries['plugin:journal'].enabled,
     false,
   )
-  const merged = workspaceExtensions(environment({ home: local }), environment({ home: global }))
+  const merged = directoryExtensions(environment({ home: local }), environment({ home: global }))
   const matches = merged.inspect().filter((row) => row.id === 'journal')
   assert.equal(matches.length, 1)
   assert.equal(matches[0].active, false)
@@ -170,8 +170,8 @@ test('Dry runs enforce dependencies, collisions and source boundaries', (t) => {
       manifest({ requires: [dep] })
       assert.throws(preview)
     }
-    manifest({ requires: ['workspace'] })
-    assert.deepEqual(JSON.parse(preview()).requires, ['workspace'])
+    manifest({ requires: ['explorer'] })
+    assert.deepEqual(JSON.parse(preview()).requires, ['explorer'])
     manifest({ host: 'missing.js' })
     assert.throws(preview)
     manifest({ entry: 'missing.tsx', viewBundle: 'view.js' })

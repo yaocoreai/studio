@@ -20,9 +20,8 @@ test('Documentation projects resolve language, headings and confirmed local link
   const root = join(temp, 'work')
   fs.mkdirSync(root)
   fs.cpSync('docs', root, { recursive: true })
-  const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
-  env.sync()
   const app = await serve(opts, env, 0, true)
   try {
     const browser = await chromium.launch(
@@ -33,15 +32,15 @@ test('Documentation projects resolve language, headings and confirmed local link
       page.setDefaultTimeout(10000)
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
-      await page.goto(app.url + '/#workspace')
+      await page.goto(app.url + '/#explorer')
       const layout = page.frameLocator('[data-plugin="layout"]')
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       const rendered = (view) =>
         view
-          .frameLocator('[data-plugin="interactive-document"]')
-          .frameLocator('iframe.plugin-frame[sandbox="allow-scripts"]:visible')
+          .frameLocator('[data-plugin="document"]')
+          .frameLocator('iframe.plugin-frame[sandbox~="allow-scripts"]:visible')
       const project = ws.frameLocator(
-        'iframe[data-plugin="interactive-document"][data-surface="page"]:visible',
+        'iframe[data-plugin="document"][data-surface="page"]:visible',
       )
       const file = 'iframe[data-plugin="files"][data-surface="page"]:visible'
       const inner = rendered(project.frameLocator('[data-note="0"] ' + file))
@@ -56,6 +55,12 @@ test('Documentation projects resolve language, headings and confirmed local link
           .locator('.tree-name')
           .click()
         await inner.getByRole('heading', { name: title, exact: true }).first().waitFor()
+        await project.getByRole('button', { name: 'Restore window', exact: true }).waitFor()
+        if (slug === 'privacy-acceptance') {
+          assert.equal(await project.locator('[data-note]:visible').count(), 1)
+          await project.getByRole('button', { name: 'Restore window', exact: true }).click()
+          assert.equal(await project.locator('[data-note]:visible').count(), 2)
+        }
       }
       await inner.getByRole('link', { name: 'Package a plugin' }).click()
       assert(

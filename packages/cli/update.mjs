@@ -13,7 +13,7 @@ const name = '@yaocoreai/studio'
 const globalOnly = 'Run studio update from the npm global installation.'
 const restart = 'Save your work and restart running Studio servers and windows.'
 
-// Run npm away from the workspace so a project .npmrc cannot redirect a global upgrade.
+// Run npm away from the folder so a project .npmrc cannot redirect a global upgrade.
 export async function updateProgram(env, flags, dry) {
   const cwd = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-update-'))
   try {
@@ -51,27 +51,8 @@ export async function updateProgram(env, flags, dry) {
       console.log(cliText(restart))
       return
     }
-    const latest = resolveLatest()
-    if (latest === version) return await updateEnvironment(env, flags, true)
-    if (dry) {
-      // Read only the release data needed for comparison. Never load downloaded code.
-      const [pkg] = JSON.parse(npm('pack', name + '@' + latest, '--ignore-scripts', '--json'))
-      check(
-        pkg.name === name && pkg.version === latest && /^[\w.-]+\.tgz$/.test(pkg.filename),
-        'Version mismatch',
-      )
-      const tar = await import('tar')
-      await tar.x({
-        cwd,
-        file: join(cwd, pkg.filename),
-        strict: true,
-        filter: (path, entry) =>
-          /^package\/(presets\/|dist\/plugins\/|skills\/official\/)/.test(path) &&
-          !path.split('/').includes('..') &&
-          ['Directory', 'File'].includes(entry.type),
-      })
-      return await updateEnvironment(env, flags, true, join(cwd, 'package'))
-    }
+    resolveLatest()
+    return await updateEnvironment(env, flags, true)
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true })
   }
@@ -96,7 +77,6 @@ export async function updateExtensions(env, flags, dry) {
   return failed
 }
 
-export async function updateEnvironment(env, flags, dry, preview) {
-  console.log(JSON.stringify({ sync: env.sync(dry, preview) }))
+export async function updateEnvironment(env, flags, dry) {
   if (flags.all && (await updateExtensions(env, flags, dry))) process.exitCode = 1
 }

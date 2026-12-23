@@ -1,0 +1,60 @@
+{
+  "layout": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send",
+    "resource.links",
+    "clipboard.write",
+    "shortcuts.hints"
+  ],
+  "dashboard": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send",
+    "resource.links",
+    "clipboard.write"
+  ],
+  "explorer": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send",
+    "resource.links",
+    "clipboard.write"
+  ],
+  "privacy": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send",
+    "resource.links",
+    "clipboard.write",
+    "activity.receive",
+    "protection.filter"
+  ],
+  "files": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send",
+    "resource.links",
+    "clipboard.write",
+    "protection.viewer"
+  ],
+  "document": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send",
+    "resource.links",
+    "clipboard.write"
+  ]
+}

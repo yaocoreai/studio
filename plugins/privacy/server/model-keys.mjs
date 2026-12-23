@@ -1,4 +1,4 @@
-import { check, hash } from '@studio/sdk/server.mjs'
+import { check, hash } from '@studio/sdk/server'
 import { crypt } from './grants.mjs'
 import { modelEndpoint, sendMessages } from './local-review.mjs'
 

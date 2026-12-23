@@ -56,8 +56,8 @@ test('Office uploads once without a listener, callback URL or result download', 
     requests.push(request)
     return response()
   })
-  const call = (args, provider = service, workspace = files) =>
-    provider.handle(workspace, JSON.stringify(args))
+  const call = (args, provider = service, explorer = files) =>
+    provider.handle(explorer, JSON.stringify(args))
   const settings = { action: 'save', endpoint: origin, previous: '' }
   const job = {
     action: 'convert',

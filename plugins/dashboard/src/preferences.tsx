@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { useStudio } from '@studio/sdk'
 import {
-  PreferenceGroup,
+  InlineMessage,
+  PreferenceGroup, PreferenceRow,
   OrderSettings,
   PreferenceSwitch,
   Input,
@@ -75,9 +76,9 @@ function Illustration({ field, label }: { field: string; label: string }) {
         </div>
       </div>
       {error && (
-        <small role="alert">
+        <InlineMessage as="small" kind="alert">
           {t('Use PNG, JPEG or WebP up to 5 MB')}
-        </small>
+        </InlineMessage>
       )}
     </>
   )
@@ -91,22 +92,20 @@ export default function Preferences() {
   const visible = !hidden.includes('greeting')
   function input(key: string, label: string, placeholder = '', limit = 100) {
     return (
-      <label className="setting">
-        {label}
+      <PreferenceRow label={label} htmlFor={key}>
         <Input
-          className="max-w-60"
+          id={key} className="max-w-60"
           placeholder={placeholder}
           maxLength={limit}
           value={config[key] || ''}
           onChange={(e) => configure(key, e.target.value)}
         />
-      </label>
+      </PreferenceRow>
     )
   }
   function select(key: string, label: string, choices: Record<string, string>) {
     return (
-      <div className="setting">
-        <span>{label}</span>
+      <PreferenceRow label={label}>
         <SelectField
           className="w-40"
           label={label}
@@ -114,7 +113,7 @@ export default function Preferences() {
           value={config[key] || Object.keys(choices)[0]}
           onValueChange={(v) => configure(key, v)}
         />
-      </div>
+      </PreferenceRow>
     )
   }
   const custom = t('Custom')
@@ -140,9 +139,9 @@ export default function Preferences() {
               (!/^\d\d-\d\d$/.test(birthday) ||
                 new Date('2000-' + birthday + 'T12:00:00').toLocaleDateString('sv-SE').slice(-5) !==
                   birthday) && (
-                <small role="alert">
+                <InlineMessage as="small" kind="alert">
                   {t('Enter a valid date such as 02-29')}
-                </small>
+                </InlineMessage>
               )}
             {select('greetingMode', t('Greeting'), {
               auto: t('Automatic'),
@@ -161,28 +160,32 @@ export default function Preferences() {
                 {t('Variables')} {'{name} · {date} · {weekday} · {greeting}'}
               </p>
             )}
-            {select('greetingBackground', t('Card background'), {
-              auto: t('Match theme'),
-              sage: t('Sage'),
-              plain: t('Plain'),
-            })}
-            {select('greetingArt', t('Illustration'), {
-              auto: t('Time of day'),
-              morning: t('Morning'),
-              day: t('Day'),
-              evening: t('Sunset'),
-              night: t('Night'),
-            })}
-            <Illustration field="greetingLight" label={t('Light illustration')} />
-            <Illustration field="greetingDark" label={t('Dark illustration')} />
-            <small>
-              {t(
-                'Uploaded images override the built-in illustration until removed.',
-              )}
-            </small>
           </>
         )}
       </PreferenceGroup>
+      {visible && (
+        <PreferenceGroup title="Illustration">
+          {select('greetingBackground', t('Card background'), {
+            auto: t('Match theme'),
+            sage: t('Sage'),
+            plain: t('Plain'),
+          })}
+          {select('greetingArt', t('Illustration'), {
+            auto: t('Time of day'),
+            morning: t('Morning'),
+            day: t('Day'),
+            evening: t('Sunset'),
+            night: t('Night'),
+          })}
+          <Illustration field="greetingLight" label={t('Light illustration')} />
+          <Illustration field="greetingDark" label={t('Dark illustration')} />
+          <small>
+            {t(
+              'Uploaded images override the built-in illustration until removed.',
+            )}
+          </small>
+        </PreferenceGroup>
+      )}
       <PreferenceGroup title={"Dashboard cards"}>
         <OrderSettings
           configKey="widgets"

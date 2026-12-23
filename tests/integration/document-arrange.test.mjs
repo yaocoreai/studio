@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { arrangeWindows } from '../../plugins/interactive-document/src/arrange.ts'
+import { arrangeWindows } from '../../plugins/document/src/arrange.ts'
 
 const nodes = [
   { id: 'a', component: 'File', width: 480, height: 300, props: { src: './a.txt' } },

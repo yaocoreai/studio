@@ -85,7 +85,7 @@ export function validateDescriptors(m) {
     check(safeKey(r.id) && typeof r.title === 'string' && /^[^\p{C}]{1,100}$/u.test(r.title),
       'Invalid authorization')
   })
-  for (const values of [m.consumes, m.services, m.requires])
+  for (const values of [m.services, m.requires])
     if (values !== undefined)
       check(
         Array.isArray(values) && values.every((v) => typeof v === 'string'),
@@ -134,6 +134,7 @@ export function validateDescriptors(m) {
     schema({ type: r.type, enum: r.enum })
     check(matches(r, r.default) && JSON.stringify(r.default).length <= 8192, 'Invalid default')
   })
+  if (m.consumes !== undefined) check(Array.isArray(m.consumes), "Invalid capability list")
   unique(m.provides, 'id', (r) => {
     check(idPattern.test(r.id) && typeof r.command === 'string')
     check(
@@ -147,13 +148,13 @@ export function validateDescriptors(m) {
     if (r.kind === 'context') check(r.effect !== 'write' && r.output, 'Invalid context')
     if (r.visibility !== undefined) {
       check(
-        r.kind === 'action' && ['private', 'public'].includes(r.visibility),
+        ['action','service'].includes(r.kind ?? 'service') && ['private', 'public'].includes(r.visibility) && !(r.visibility==='private' && (r.expose || r.resourceOperation || r.implements)),
         'Invalid action visibility',
       )
       if (r.visibility === 'private')
         check(
           !m.provides.some(
-            (other) => other !== r && other.kind === 'action' && other.command === r.command,
+            (other) => other !== r && other.command === r.command,
           ),
           'Private action cannot share a command',
         )
@@ -228,6 +229,9 @@ export function descriptor(p) {
         'title',
         'role',
         'identify',
+        'tree',
+        'acceptsUri',
+        'replaces',
         'presentation',
         'projectType',
         'viewerCapabilities',
@@ -245,7 +249,7 @@ export function descriptor(p) {
           (p.provides || []).filter(
             (r) => r.visibility !== 'private' && (r.kind || 'service') === kind,
           ),
-          ['input', 'output', 'version', 'permissions', 'effect', 'runtime', 'exampleConsumes'],
+          ['input', 'output', 'version', 'permissions', 'effect', 'runtime', 'exampleConsumes', 'implements', 'protocol', 'resourceOperation', 'expose'],
         ),
       ]),
     ),
@@ -267,14 +271,14 @@ export function descriptor(p) {
 export function grantedHostServices(m, permissions) {
   return (m.services || []).filter(
     (service) =>
-      (['list', 'overview', 'read', 'search', 'watch', 'download'].includes(service) &&
+      (['resource','list', 'overview', 'read', 'search', 'watch', 'download', 'archive'].includes(service) &&
         permissions?.includes('read')) ||
-      (['save', 'rename', 'transfer', 'upload'].includes(service) &&
+      (['save', 'rename', 'transfer', 'upload','remove','chooseProject'].includes(service) &&
         permissions?.includes('write')) ||
       (m.portable && service === 'pack' && permissions?.includes('read')) ||
       (m.portable && service === 'unpack' && permissions?.includes('write')) ||
       (service === 'pluginStorage' && permissions?.includes('plugin.storage.read')) ||
       service === 'execute' ||
-      (['toggle', 'extension'].includes(service) && permissions?.includes('manage')),
+      (['toggle', 'extension','manageFolders','skillText','connectDiscovery','reference'].includes(service) && permissions?.includes('manage')),
   )
 }

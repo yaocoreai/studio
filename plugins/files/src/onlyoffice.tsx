@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestProvider, useAuthorization, useStudio, type Item } from '@studio/sdk'
-import { Button, DialogForm, Input, PreferenceGroup, Switch, useLabels } from '@studio/ui'
+import { InlineMessage, Button, DialogForm, Input, PreferenceGroup, Switch, useLabels } from '@studio/ui'
 import { PreviewControls } from './preview-slots'
 import { PDF } from './pdf'
 
@@ -225,9 +225,9 @@ function SettingsForm({ config }: { config: Config }) {
           {t('Test connection')}
         </Button>
       </div>
-      <span className="break-words" role="status">
+      <InlineMessage className="break-words empty:hidden" as="span" kind="status">
         {busy ? t('Working…') : message}
-      </span>
+      </InlineMessage>
     </fieldset>
   )
 }

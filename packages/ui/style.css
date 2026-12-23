@@ -4,7 +4,6 @@
 @import './shadcn/theme-palette.css';
 @import './controls.css';
 @source "../**/*.tsx";
-@source "../../plugins/*/src/**/*.tsx";
 :root,
 [data-theme] {
   --paper: hsl(var(--sidebar-background));
@@ -24,12 +23,14 @@
   --hard-shadow: var(--shadow);
   --bar: 44px;
   --studio-font: 14px;
+  --preference-gap: 24px;
   color: var(--ink);
   background: var(--surface);
 }
 :root[data-density='compact'] {
   --bar: 38px;
   --studio-font: 13px;
+  --preference-gap: 16px;
   --text-sm: 0.8125rem;
 }
 :root[data-density='compact'] :where([data-slot], .btn, .demo-stack) {
@@ -269,15 +270,15 @@ kbd {
   background: var(--surface);
   border-bottom: 1px solid var(--line);
 }
-.sitenera-logo {
+.product-logo {
   display: inline-block;
   flex: none;
   width: 32px;
   height: 28px;
   background: currentColor;
-  mask: url('/sitenera-logo.svg') center / contain no-repeat;
+  mask: url('/product-logo.svg') center / contain no-repeat;
 }
-.brand .sitenera-logo {
+.brand .product-logo {
   width: 35px;
   height: 32px;
 }
@@ -307,13 +308,6 @@ kbd {
 }
 .utilities:empty {
   display: none;
-}
-.workspace {
-  display: flex;
-  flex: 1;
-  overflow: hidden;
-  position: relative;
-  min-height: 0;
 }
 .side {
   position: relative;
@@ -634,6 +628,21 @@ kbd {
   max-height: 86dvh;
   overflow: auto;
 }
+.modal.studio-sheet {
+  display: flex;
+  flex-direction: column;
+  inset: 0 0 0 auto;
+  transform: none;
+  width: min(100vw, 400px);
+  max-height: 100dvh;
+  overflow: hidden;
+  border-radius: 0;
+  border-width: 0 0 0 1px;
+}
+.modal.studio-sheet[data-side='left'] {
+  inset: 0 auto 0 0;
+  border-width: 0 1px 0 0;
+}
 .modal.wide {
   width: min(900px, 94vw);
   height: min(690px, 88dvh);
@@ -717,11 +726,11 @@ kbd {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.settings-body section h3,
-.settings-body section p {
+.settings-body section h3:not(.extension-summary h3),
+.settings-body section p:not(.extension-summary p, .workbench-settings p) {
   margin-bottom: 14px;
 }
-.settings-body code {
+.settings-body code:not(pre code, .extension-summary code, .workbench-settings code) {
   display: block;
   margin-bottom: 28px;
   color: var(--muted);
@@ -733,31 +742,164 @@ kbd {
   padding: 10px 0;
   font-size: var(--studio-font);
 }
+.extension-summary {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: minmax(0, 1fr);
+  margin-bottom: var(--preference-gap);
+  font-size: var(--studio-font);
+}
+.extension-summary h3 {
+  margin-bottom: 6px;
+}
+.extension-summary [data-slot='badge'] {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.extension-summary .preference-row {
+  border-block: 1px solid var(--line);
+}
+.extension-settings > [data-developer],
+.preference-stack > * + *,
 .preference-group + .preference-group {
-  margin-top: calc(var(--spacing) * 5);
+  margin-top: var(--preference-gap);
 }
-.preference-card .setting {
+.preference-group > h4 {
+  margin-bottom: 10px;
+}
+.preference-card,
+.guide-entry,
+.preference-row {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--studio-font);
+}
+.preference-card .setting,
+.preference-row,
+.preference-control {
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+.preference-label {
+  flex: 1 1 9rem;
+  min-width: 0;
+}
+.preference-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  margin-inline-start: auto;
 }
-.preference-card .setting:last-child {
+.preference-control > * {
+  max-width: 100%;
+}
+.preference-control:has(> input:not([type='file'])) {
+  flex: 1 1 12rem;
+  max-width: 15rem;
+}
+.preference-card .setting:last-child,
+.preference-card .setting:has(+ small),
+.guide-entry .preference-row {
   border-bottom: 0;
 }
-.preference-card > small {
+.preference-card small,
+html[data-surface='settings'] small,
+.workbench-settings code:not(pre code) {
   display: block;
-  padding-block: 8px;
+  font-size: 0.875em;
   color: var(--muted);
-  line-height: 1.5;
+  line-height: 1.55;
 }
-.preference-card .setting > input {
-  min-width: 0;
-  flex: 1;
+.preference-label small {
+  margin-top: 4px;
 }
-.preference-card .setting > div {
+.preference-card > small {
+  padding-block: 0 12px;
+}
+.preference-card > small:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.preference-card small[role='alert'] {
+  color: hsl(var(--destructive));
+}
+.preference-card .setting:not(.preference-row) > div {
   max-width: 100%;
   flex-wrap: wrap;
 }
 .setting small {
   display: block;
+}
+.guide-entry {
+  padding-block: 12px;
+}
+.guide-entry:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.guide-entry .preference-row {
+  padding: 0;
+  min-height: 0;
+  margin-bottom: 8px;
+}
+.workbench-settings .preference-card [data-slot='collapsible'] {
+  border: 0;
+  background: transparent;
+}
+.workbench-settings .preference-card > [data-slot='collapsible'] {
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  padding-block: 6px;
+}
+.workbench-settings [data-slot='collapsible-trigger'] {
+  padding-inline: 0;
+}
+.workbench-settings [data-slot='collapsible-content'] {
+  padding: 10px 0 0;
+  border: 0;
+}
+.extension-summary [data-slot='collapsible-content'] > code {
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.workbench-settings .preference-control:has(code) {
+  flex: 3 1 15rem;
+  text-align: end;
+}
+.workbench-settings code {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.workbench-settings {
+  container-type: inline-size;
+}
+@container (max-width: 30rem) {
+  .workbench-settings .preference-row:has(code) > * {
+    flex: 0 0 100%;
+    justify-content: flex-start;
+    text-align: start;
+  }
+}
+@media (max-width: 420px) {
+  .preference-row:has(input:not([type='file']), [data-slot='select-trigger'], [data-slot='slider']) {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .preference-row:has(input:not([type='file']), [data-slot='select-trigger'], [data-slot='slider']) > * {
+    flex: none;
+    width: 100%;
+    max-width: none;
+  }
+  .preference-control > :is(input, [data-slot='select-trigger']) {
+    width: 100%;
+    max-width: none;
+  }
+  .preference-control > [data-slot='slider'] {
+    flex: 1;
+  }
 }
 .theme-picks {
   margin-bottom: 16px;
@@ -934,7 +1076,7 @@ textarea.editor {
   .brand {
     font-size: 18px;
   }
-  .brand .sitenera-logo {
+  .brand .product-logo {
     width: 27px;
   }
   .mast .brand {

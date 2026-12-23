@@ -76,7 +76,7 @@ export function DifferenceMode() {
     )
   }
   return (
-    <ResourceLinks open={(file) => s.run('workspace.open', file)}>
+    <ResourceLinks open={(file) => s.run('explorer.open', file)}>
       <div className="column" data-difference-mode>
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 border-b p-2">
           {picker(true)}

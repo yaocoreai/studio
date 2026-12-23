@@ -20,7 +20,7 @@ export function requestProvider(endpoint: string, options: RequestInit) {
 }
 
 export async function previewAsset(name: string) {
-  if (!/^[a-zA-Z0-9_-]+\.m?js$/.test(name)) throw Error("Invalid resource path")
+  if (!/^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)*\.m?js$/.test(name)) throw Error("Invalid resource path")
   const nonce = document.querySelector<HTMLMetaElement>('meta[name=frame]')!.content
   const response = await fetch('/' + name, { redirect: 'error' })
   if (!response.ok) throw Error("Preview runtime unavailable")

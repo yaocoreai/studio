@@ -1,6 +1,7 @@
+import { rangeIO } from './range-io.mjs'
 import fs from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve, relative, sep, dirname, basename, extname } from 'node:path'
+import { join, resolve, isAbsolute, relative, sep, dirname, basename, extname } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 import { decodePreview, textPreviewRange } from '../contracts/text-preview.mjs'
 import { check } from '../contracts/index.mjs'
@@ -9,6 +10,16 @@ export const userStudioHome = (base = homedir()) => join(fs.realpathSync(base), 
 export const streamRevision = (s) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join('-')
 export const hash = (x) => createHash('sha256').update(x).digest('hex')
 export const exists = (p) => !!fs.lstatSync(p, { throwIfNoEntry: false })
+// A folder named .studio alone does not opt a project into local configuration.
+export function managedProjectEnvironment(home) {
+  if (!exists(home)) return false
+  check(fs.lstatSync(home).isDirectory(), 'Folder .studio must be a directory, not a file or symbolic link')
+  const lock = join(home, 'extensions.lock.json')
+  if (!exists(lock)) return false
+  const stat = fs.lstatSync(lock)
+  check(stat.isFile() && stat.nlink === 1, 'Linked configuration rejected')
+  return true
+}
 export const mkdir = (p) => fs.mkdirSync(p, { recursive: true, mode: 0o700 })
 export function json(p, fallback) {
   if (!exists(p)) return fallback
@@ -31,10 +42,10 @@ export const inside = (base, p) => {
   return rel === '' || (!rel.startsWith('..' + sep) && rel !== '..' && !rel.startsWith(sep))
 }
 const privateName =
-  /^(?:\.studio|\.studio-plugin-storage|\.studio-trust|\.protected|\.privacy|\.git|\.ssh|\.aws|\.env(?:\..*)?|id_rsa|id_ed25519|\.npmrc|\.gnupg)$|\.(?:secret|pem|key|studio-key|studio-ref)(?:[.-]|$)/i
+  /^(?:\.studio|\.studio-distributions|\.studio-plugin-storage|\.studio-trust|\.protected|\.privacy|\.git|\.ssh|\.aws|\.env(?:\..*)?|id_rsa|id_ed25519|\.npmrc|\.gnupg)$|\.(?:secret|pem|key|studio-key|studio-ref)(?:[.-]|$)/i
 const gitName = (name) => name.toLowerCase() === '.git'
 export const reservedName = (name) => privateName.test(name)
-export function filesystem({ root, home, readonly, dev, base, filters = [], fileRules }) {
+export function filesystem({ root, singleFile, detached = false, home, readonly, filters = [], fileRules }) {
   // CLI operations use the same environment defaults as the running server.
   if (!fileRules) {
     const saved = home && json(join(home, 'config.json'), {}).fileRules
@@ -76,7 +87,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
   }
   function checkDeletion(path, directory) {
     refreshRules()
-    const parts = path.split('/')
+    const parts = path.split('/').filter(Boolean)
     const match = parts.findIndex((name, i) =>
       (directory || i < parts.length - 1 ? deletionDirectories : deletionFiles).has(name.toLowerCase())
     )
@@ -105,16 +116,21 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
     }
   }
   const hooks = filters.slice().sort((a, b) => (a.order || 0) - (b.order || 0))
+  // Local filters see one stable absolute path even for ../ and file URI aliases.
+  const filterPath = path => path.startsWith('studio://') ? path : resolve(root, path)
   const referenceType = (path) => hooks.find((f) => f.slot === 'file.reference' && f.match(path))
   function applies(slot, path) {
+    path = filterPath(path)
     return hooks.some((f) => f.slot === slot && f.match(path))
   }
   function filter(slot, path, value, context) {
+    path = filterPath(path)
     for (const f of hooks)
       if (f.slot === slot && f.match(path)) value = f.apply(path, value, context)
     return value
   }
   function exportChunks(path) {
+    path = filterPath(path)
     const active = hooks.filter((f) => f.slot === 'file.beforeExport' && f.match(path))
     check(
       active.every((f) => f.chunkSafe === true),
@@ -129,36 +145,27 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
       return bytes
     }
   }
-  const links = new Map()
-  if (dev && inside(root, home)) {
-    for (const [name, source] of [
-      ['plugins', 'plugins'],
-      ['skills/official', 'skills/official'],
-    ]) {
-      for (const id of fs.readdirSync(join(base, source)))
-        links.set(join(home, name, id), join(base, source, id))
-    }
-  }
-  const localEnvironment = join(root, '.studio')
+  const localEnvironment = root && join(root, '.studio')
   const userEnvironment = userStudioHome()
-  const environmentRoots = [...new Set([home, userEnvironment])].filter((p) => inside(root, p))
-  check(!root.split(sep).some((part) => part.toLowerCase() === '.studio-plugin-storage'), "Protected environment data")
-  check(!inside(userEnvironment, root), "The user environment cannot be a workspace")
-  // Only the current runtime's directories are managed. Descendant workspace
-  // markers never change permissions for the directory that contains them.
+  const environmentRoots = [...new Set([home, userEnvironment])].filter(Boolean)
+  check(!root.split(sep).some((part) => ['.studio-plugin-storage','.studio-distributions'].includes(part.toLowerCase())), "Protected environment data")
+  check(!root || !inside(userEnvironment, root), "The user environment cannot be a folder")
   const managedDirectory = (p) => p === localEnvironment || environmentRoots.includes(p)
   function locate(path, write = false, allowGuarded = false, newDirectory = undefined) {
-    check(
-      typeof path === 'string' &&
-        !/[\\\0]/.test(path) &&
-        (!path || path.split('/').every((n) => n && n !== '.' && n !== '..')),
-      "Invalid path",
-    )
-    if (write) check(!readonly && path, "Read-only workspace")
-    let p = root,
+    check(typeof path === 'string' && !/[\\\0]/.test(path), 'Invalid path')
+    check(root || isAbsolute(path), 'DIRECTORY_REQUIRED')
+    const target = resolve(root, path)
+    const local = root && inside(root, target)
+    if (write) {
+      check(!readonly, 'Read-only window')
+      check(!environmentRoots.some(base => inside(target,base)), 'Cannot modify environment directory')
+      check(target !== '/' && !(root && inside(target,root)), 'Protected path')
+    }
+    let p = local ? root : '/',
       protectedPath = false,
       managed = false
-    const parts = path ? path.split('/') : []
+    const tail = relative(p, target)
+    const parts = tail ? tail.split(sep) : []
     for (const [index, name] of parts.entries()) {
       p = join(p, name)
       const inHome = environmentRoots.find((base) => inside(base, p))
@@ -172,7 +179,6 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
           [
             '',
             'plugins',
-            'skills',
             'themes',
             'icons',
             'languages',
@@ -196,38 +202,42 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
       const directory = st ? st.isDirectory() : index < parts.length - 1 ? true : newDirectory
       protectedPath ||= protectedName(name, directory)
       if (write && protectedPath) throw Error((directory ? "Read-only protected: " : "Read-only protected file: ") + relative(root, p))
-      if (st?.isSymbolicLink()) {
-        check(!write && links.has(p) && fs.realpathSync(p) === links.get(p), "External links are not followed")
-        p = links.get(p)
-      }
+      check(!st?.isSymbolicLink(), "External links are not followed")
       if (st?.isFile()) check(st.nlink === 1, "Hard links are unsupported")
     }
     const guard = path && !managed && filter('file.guard', path, null, header(p))
     check(!guard || allowGuarded, "File encrypted")
-    return { p, managed, guard, protectedPath }
+    return { p, managed, guard, protectedPath, target }
   }
   function writeTarget(path, directory = false) {
     return locate(path, true, false, directory).p
   }
   function list(path = '', skip = undefined) {
-    const { p, managed, protectedPath } = locate(path)
+    if (detached && !path) {
+      if (!singleFile) return []
+      const {guard, managed, protectedPath}=locate(singleFile,false,true)
+      return [{name:singleFile,path:resolve(root,singleFile),dir:false,ext:extname(singleFile).toLowerCase(),
+        guarded:!!guard,readOnly:!!(guard || managed || protectedPath || readonly)}]
+    }
+    const { p, managed, protectedPath, target } = locate(path)
+    if (path) path = isAbsolute(path) || !inside(root,target) ? target : relative(root,target)
     const out = []
     for (const e of fs.readdirSync(p, { withFileTypes: true })) {
       const name = e.name,
         child = join(p, name)
-      if (skip?.(name, e.isDirectory() || links.has(child))) continue
+      if (skip?.(name, e.isDirectory())) continue
       if (name.startsWith('.studio-transfer-') || name.toLowerCase() === '.studio-plugin-storage') continue
       if (
         managed &&
         environmentRoots.includes(p) &&
-        !['plugins', 'skills', 'themes', 'icons', 'languages', 'templates', 'AGENTS.md'].includes(
+        !['plugins', 'themes', 'icons', 'languages', 'templates', 'AGENTS.md'].includes(
           name,
         )
       )
         continue
       if (/^(?:\.protected|\.privacy)$|\.secret/i.test(name)) continue
       if (referenceType(name) && e.isFile() && !managed) {
-        const refPath = path ? path + '/' + name : name
+        const refPath = join(path, name)
         let valid = false
         try {
           valid = !!publicView(refPath)
@@ -248,10 +258,10 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
       const gitDirectory = !managed && gitName(name) && e.isDirectory()
       const protectedItem = !gitDirectory &&
         (privateName.test(name) || !!referenceType(name)) && name !== '.studio' && child !== home
-      const dir = e.isDirectory() || links.has(child)
+      const dir = e.isDirectory()
       const blocked =
-        protectedItem || (e.isSymbolicLink() && !links.has(child)) || (!dir && !e.isFile())
-      const relativePath = path ? path + '/' + name : name
+        protectedItem || e.isSymbolicLink() || (!dir && !e.isFile())
+      const relativePath = join(path, name)
       let guard
       if (!blocked && !managed && e.isFile()) {
         try {
@@ -271,7 +281,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
       out.push({
         ...(guard ? { guarded: true, exportable: guard.exportable === true } : {}),
         name,
-        path: path ? path + '/' + name : name,
+        path: join(path, name),
         dir,
         blocked,
         readOnly: readonly || protectedPath || protectedName(name, dir) || managed || managedDirectory(child) || blocked || !!guard,
@@ -320,6 +330,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
           revision: hash(body),
           editableText: !readonly && !managed && !protectedPath,
         })
+      path = filterPath(path)
       const active = hooks.filter((f) => f.slot === 'file.afterRead' && f.match(path))
       check(
         active.some((f) => f.guardsPartial === true) && active.every((f) => f.partial === true),
@@ -338,6 +349,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
           ? { readOnlyReason: result.readOnlyReason }
           : {}),
         revision,
+        protectedFields: !!result.protectedFields || !text.startsWith(result.text),
         editableText: false,
         preview,
       }
@@ -345,17 +357,19 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
       await handle.close()
     }
   }
-  function read(path) {
+  function read(path) { return readSnapshot(path).value }
+  function readSnapshot(path,context) {
     const { p, managed, protectedPath } = locate(path)
     const stat = fs.statSync(p)
     check(stat.isFile() && stat.size <= 4 * 1024 * 1024, "Text previews are limited to 4 MB")
     const body = fs.readFileSync(p)
     check(!body.includes(0), "Binary file")
-    return filter('file.afterRead', path, {
+    const value = filter('file.afterRead', path, {
       text: new TextDecoder('utf-8', { fatal: true }).decode(body),
       revision: hash(body),
       editableText: !readonly && !managed && !protectedPath,
-    })
+    },context)
+    return {value,body}
   }
   function save({ path, text, revision, directory = false, template, returnRead }, context) {
     const p = writeTarget(path, !!directory)
@@ -370,6 +384,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
       check(!context?.requireUnchangedText || text === initial, "Filtering would change the content. Write canceled.")
       check(Buffer.byteLength(text) <= 4 * 1024 * 1024, "Processed text too large")
     }
+    if(context?.preserveBom) text='\ufeff'+text
     const result = { revision: hash(text) }
     if (returnRead === true && !directory) {
       const filtered = filter('file.afterRead', path, {
@@ -428,7 +443,8 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
   function rename({ path, name }) {
     check(typeof name === 'string' && name && !/[\\/]/.test(name), "Invalid filename")
     const { p } = locate(path, true)
-    const target = path.slice(0, path.lastIndexOf('/') + 1) + name
+    check(name !== '.' && name !== '..', 'Invalid filename')
+    const target = join(dirname(path), name)
     const directory = fs.lstatSync(p).isDirectory()
     const dest = writeTarget(target, directory)
     check(!exists(dest), "Destination already exists")
@@ -441,10 +457,10 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
     check(!managedDirectory(source), "Cannot modify environment directory")
     const info = fs.lstatSync(source)
     const name = basename(source)
-    if (operation !== 'copy') checkDeletion(relative(root, source), info.isDirectory())
+    if (operation !== 'copy') checkDeletion(root && inside(root, source) ? relative(root,source) : source.slice(1), info.isDirectory())
     // Removing a parent never reads its credentials. Keep runtime storage and references protected.
     const removableChild = operation === 'remove' &&
-      !/^(?:\.studio-plugin-storage|\.studio-trust)$|\.studio-(?:key|ref)(?:[.-]|$)/i.test(name)
+      !/^(?:\.studio-distributions|\.studio-plugin-storage|\.studio-trust)$|\.studio-(?:key|ref)(?:[.-]|$)/i.test(name)
     check(!protectedName(name, info.isDirectory()),
       (info.isDirectory() ? "Read-only protected: " : "Read-only protected file: ") + relative(root, source))
     check(
@@ -527,7 +543,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
       for (const f of items) {
         if (
           f.blocked ||
-          managedDirectory(join(root, f.path))
+          managedDirectory(resolve(root, f.path))
         )
           continue
         const item = f.dir ? identify(f) : f
@@ -573,7 +589,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
         if (
           item.guarded ||
           item.blocked ||
-          managedDirectory(join(root, item.path))
+          managedDirectory(resolve(root, item.path))
         )
           continue
         if (item.dir) {
@@ -614,7 +630,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
         !name.includes('\\') &&
         !name.includes('\0') &&
         !name.startsWith('.studio-transfer-') &&
-        path === (dirname(path) === '.' ? name : dirname(path) + '/' + name) &&
+        path === (dirname(path) === '.' ? name : join(dirname(path), name)) &&
         !privateName.test(name.slice(0, -type.suffix.length)),
       "Invalid protected path",
     )
@@ -665,7 +681,7 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
         revision,
         guard,
         replace(data, verify) {
-          check(write && !readonly, "Read-only workspace")
+          check(write && !readonly, "Read-only window")
           const tmp = join(dirname(p), '.studio-transfer-' + randomUUID())
           const stagedFile = fs.openSync(tmp, 'wx', 0o600)
           try {
@@ -705,6 +721,12 @@ export function filesystem({ root, home, readonly, dev, base, filters = [], file
     fs.unlinkSync(reference(path, true))
   }
   return {
+    range(request) { return rangeIO({...request,locate,readSnapshot,filter,save,hooks,readonly}) },
+    metadata(path) {
+      const st = fs.lstatSync(locate(path).p)
+      check(!st.isSymbolicLink(), 'INVALID_INPUT')
+      return { modified: st.mtimeMs, ...(st.isFile() ? {size:st.size} : {}) }
+    },
     stamp(path) {
       return streamRevision(fs.lstatSync(locate(path).p))
     },

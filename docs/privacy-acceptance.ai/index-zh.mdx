@@ -2,11 +2,17 @@
 
 [English](index.mdx)
 
-本次运行环境为 macOS arm64、Node.js 24.14.1 和本机 Chrome。使用临时 HOME、工作空间、新浏览器配置和虚构文件。未接触真实隐私库、系统钥匙串或外部模型。下列结论限定于本次运行和对应的测试样本。
+本次运行环境为 macOS arm64、Node.js 24.14.1 和本机 Chrome。使用临时 HOME、目录、新浏览器配置和虚构文件。未接触真实隐私库、系统钥匙串或外部模型。下列结论限定于本次运行和对应的测试样本。
+
+## 当前实现与复测范围
+
+下文记录历史样本。当前默认组合由 `privacy` 提供文件过滤和隐私库，Core 执行文件服务检查。解锁仅对当前会话有效，普通读取和 AI 仍应得到脱敏内容或密文。复测须覆盖锁定、解锁、过期、读取与导出，并检查模拟模型收到的请求体。
+
+[模型地址校验](../../plugins/privacy/server/local-review.mjs) 接受本机、内网和公网 HTTP 或 HTTPS 地址，拒绝 URL 凭据、查询参数、片段和重定向。维护规则要求复核限于本机或私网。当前校验没有强制这一网络范围。测试只使用模拟响应。
 
 ## 安装和运行条件
 
-- 使用 Node.js 24 或更高版本附带的 npm 安装 Studio。加密驱动 `better-sqlite3-multiple-ciphers@13.2.0` 是必需依赖。安装包测试关闭安装脚本并排除可选依赖，从安装目录加载发布版服务，建库、释放、重开并查询，再执行首次全局同步。
+- 使用 Node.js 24 或更高版本附带的 npm 安装 Studio。加密驱动 `better-sqlite3-multiple-ciphers@13.2.0` 是必需依赖。安装包测试关闭安装脚本并排除可选依赖，从安装目录加载发布版服务，建库、释放、重开并查询。
 - 所检驱动包包含 macOS、Windows、Linux glibc 和 Linux musl 各自的 x64 与 arm64 预编译文件。本次仅实际加载了 macOS arm64 版本。其他系统发布前应分别复跑安装和隐私用例。驱动无法加载时拒绝建库及解锁，不使用明文数据库。
 - 日常媒体处理使用浏览器提供的 Canvas、Web Audio、MediaRecorder 和视频帧回调。无需另外安装 FFmpeg。文件能否解码和录制取决于浏览器。
 - 规则、词库和手工处理可离线运行。AI 辅助、视觉检测和翻译需要用户指定的本机或远程模型。Studio 不自带模型权重，不会自动下载模型或未经确认发送素材。
@@ -18,8 +24,8 @@
     <tr><th>范围</th><th>检查内容</th><th>用例</th></tr>
   </thead>
   <tbody>
-    <tr><td>安装与初始化</td><td>npm 包建库重开，首次同步保留用户数据，链接和陌生目录拒绝</td><td>[安装](../../tests/integration/npm.test.mjs)、[初始化](../../tests/integration/language.test.mjs)</td></tr>
-    <tr><td>身份与会话</td><td>主密码、改密、动态码绑定与重放拒绝、一次性恢复码消耗、会话到期、工作空间隔离、密钥轮换、停用和重启后拒绝旧授权</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)</td></tr>
+    <tr><td>安装与初始化</td><td>npm 包建库重开，默认扩展发现不修改用户存储</td><td>[安装](../../tests/integration/npm.test.mjs)、[初始化](../../tests/integration/language.test.mjs)</td></tr>
+    <tr><td>身份与会话</td><td>主密码、改密、动态码绑定与重放拒绝、一次性恢复码消耗、会话到期、目录隔离、密钥轮换、停用和重启后拒绝旧授权</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)</td></tr>
     <tr><td>字段保护</td><td>保存、导入过滤、选区、逐项排除与临时还原，检查 TXT、日志、Markdown、MDX、CSV、TSV、JSON、JSX、TSX 的磁盘内容</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)</td></tr>
     <tr><td>文件保护</td><td>二进制加解密比对、篡改拒绝、版本冲突、只读限制、另存不覆盖、引用发布、ZIP 和工程包回读</td><td>[隐私集成](../../tests/integration/privacy.test.mjs)、[流式传输](../../tests/integration/streams.test.mjs)</td></tr>
     <tr><td>真实浏览器</td><td>设置页建库、同浏览器独立标签页、解锁、锁定、390 像素视口、临时显示原文时普通读取和下载仅得脱敏文本或密文，锁定卸载原文</td><td>[浏览器验收](../../tests/e2e/privacy.test.mjs)</td></tr>

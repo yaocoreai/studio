@@ -10,8 +10,13 @@ import { environment, base } from '../../packages/services/environment.mjs'
 import { serve } from '../../packages/server/index.mjs'
 import { controlChannel, desktopInstances, discover } from '../../packages/services/control.mjs'
 import { hash } from '../../packages/services/files.mjs'
-import { saveSpace, defaultSpace, readSpaces } from '../../packages/services/app-spaces.mjs'
-import { manageSpaces, appCommand, routeDesktop } from '../../packages/cli/mac-app.mjs'
+import { rememberFolder, readFolders } from '../../packages/services/recent-folders.mjs'
+import {
+  manageFolders,
+  appCommand,
+  writeLauncher,
+  routeDesktop,
+} from '../../packages/cli/mac-app.mjs'
 
 function isolate(t) {
   const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-launcher-'))
@@ -41,16 +46,19 @@ test(
     const app = cli('install').trim()
     assert.throws(() => cli('install', '--window', '--browser'))
     cli('install', '--window')
-    assert.match(fs.readFileSync(join(app, 'Contents/MacOS/Studio'), 'utf8'), /--window/)
+    assert.match(fs.readFileSync(join(app, 'Contents/Resources/Studio.sh'), 'utf8'), /--window/)
     assert.equal(app, join(home, 'Applications', 'Studio.app'))
-    assert.equal(cli('install', '-w', target).trim(), app)
-    const script = join(app, 'Contents/MacOS/Studio')
+    assert.throws(() => cli('install', '-w', target))
+    const script = join(app, 'Contents/Resources/Studio.sh')
     execFileSync('/bin/sh', ['-n', script])
     assert.match(fs.readFileSync(script, 'utf8'), /item 1 of argv/)
     assert.doesNotMatch(fs.readFileSync(script, 'utf8'), /message "studio app status"/)
-    assert.equal(defaultSpace(), target)
-    environment({ root: target, home: join(home, '.studio'), wid: hash(target) }).sync()
-    assert.equal(defaultSpace(), target)
+    assert.deepEqual(readFolders().recent, [])
+    environment({
+      root: target,
+      home: join(home, '.studio'),
+    }).inspect()
+    assert.deepEqual(readFolders().recent, [])
     assert(!fs.readFileSync(script, 'utf8').includes(target))
     assert.equal(JSON.parse(cli('status')).installed, true)
 
@@ -63,7 +71,37 @@ test(
   },
 )
 
-test('only the app tab follows authenticated one-use workspace navigation', async (t) => {
+test(
+  'macOS URL receiver validates scheme and forwards one literal read-only URI',
+  { skip: process.platform !== 'darwin' },
+  (t) => {
+    const home = isolate(t)
+    const app = join(home, 'Studio.app')
+    fs.mkdirSync(app)
+    fs.writeFileSync(join(home, 'index.mjs'), 'console.log(JSON.stringify(process.argv.slice(2)))')
+    writeLauncher(app, 'browser', home)
+    execFileSync('/usr/bin/codesign', ['--verify', '--strict', app])
+    const plist = JSON.parse(
+      execFileSync('/usr/bin/plutil', [
+        '-convert',
+        'json',
+        '-o',
+        '-',
+        join(app, 'Contents/Info.plist'),
+      ]),
+    )
+    assert.deepEqual(plist.CFBundleURLTypes[0].CFBundleURLSchemes, ['studio'])
+    assert.equal(plist.CFBundleExecutable, 'applet')
+    const script = join(app, 'Contents/Resources/Studio.sh')
+    const uri = "studio://site/add//%23?x='$(echo hello)'&x=2#z"
+    assert.deepEqual(JSON.parse(execFileSync(script, [uri])), ['app', 'start', '--browser', uri])
+    assert.deepEqual(JSON.parse(execFileSync(script, [home])), ['app', 'start', '--browser', '-w', home])
+    assert.throws(() => execFileSync(script, ['--version']))
+    assert.throws(() => execFileSync(script, [uri, '--home']))
+  },
+)
+
+test('only the app tab follows authenticated one-use explorer navigation', async (t) => {
   const temp = isolate(t)
   const home = join(temp, '.studio')
   const start = async (name, desktop = true) => {
@@ -72,13 +110,11 @@ test('only the app tab follows authenticated one-use workspace navigation', asyn
     const opts = {
       root,
       home,
-      wid: hash(root),
-      manageSpaces,
+      manageFolders,
       desktop: desktop && name === 'Alpha',
       terminal: name === 'Beta',
     }
     const env = environment(opts)
-    env.sync()
     const app = await serve(opts, env, 0, true)
     t.after(() => {
       app.server.close()
@@ -127,15 +163,15 @@ test('only the app tab follows authenticated one-use workspace navigation', asyn
   }
   await assert.rejects(other.grant('browser'))
   assert.equal(await routeDesktop(a.root, home, false), false)
-  saveSpace(a.root, true, readSpaces().version)
+  rememberFolder(a.root, readFolders().version)
   const { ticket } = await a.grant('browser')
   const session = await a.call('appClaim', { ticket, mode: 'browser' })
   assert.ok(session)
   assert.equal(await a.call('appClaim', { ticket, mode: 'browser' }), undefined)
   await a.poll({ session })
-  const origin = (await a.call('bootstrap', {})).plugins.find((p) => p.id === 'workspace').origin
+  const origin = (await a.call('bootstrap', {})).plugins.find((p) => p.id === 'explorer').origin
   const call = (request, auth = session) =>
-    a.call('appSpaces', {
+    a.call('appFolders', {
       origin,
       session: auth,
       mode: 'browser',
@@ -146,12 +182,24 @@ test('only the app tab follows authenticated one-use workspace navigation', asyn
   const { rows, version } = await call({ action: 'list' })
   const beta = rows.find((r) => r.terminal)
   assert.equal(beta.url, b.url)
-  const context = { root: a.root, port: a.status.port, mode: 'browser', readonly: true }
-  for (const action of ['choose', 'default'])
-    await assert.rejects(manageSpaces(context, { action, id: beta.id, version }), /Access denied/)
-  assert.equal(defaultSpace(), a.root)
+  const context = {
+    root: a.root,
+    port: a.status.port,
+    mode: 'browser',
+    readonly: true,
+  }
+  for (const action of ['choose', 'child', 'default'])
+    await assert.rejects(manageFolders(context, { action, id: beta.id, version }), /Access denied/)
+  for (const id of ['../Beta','/tmp','.studio','nested/../Beta'])
+    await assert.rejects(manageFolders({...context,readonly:false}, { action:'child', id, version }), /Access denied/)
+  assert.equal(readFolders().recent[0], a.root)
   assert.equal(
-    await call({ action: 'browser', id: 'unknown', url: 'https://example.org', version }),
+    await call({
+      action: 'browser',
+      id: 'unknown',
+      url: 'https://example.org',
+      version,
+    }),
     undefined,
   )
   assert.equal(await routeDesktop(b.root, home, false), false)
@@ -160,7 +208,7 @@ test('only the app tab follows authenticated one-use workspace navigation', asyn
   assert.equal(await call({ action: 'switch', id: 'bad', version }), undefined)
   const message = await call({ action: 'switch', id: beta.id, version })
   assert.equal(message.destination, b.status.port)
-  assert.equal(defaultSpace(), a.root)
+  assert.equal(readFolders().recent[0], a.root)
   const get = async (path, referrer = a.url) =>
     (
       await fetch(b.url + path, {
@@ -201,6 +249,7 @@ test('only the app tab follows authenticated one-use workspace navigation', asyn
   assert.equal(await navigate(path), 200)
   assert.equal(await navigate(path), 400)
   assert.ok(await b.call('appClaim', { ticket: message.ticket, mode: 'browser' }))
+  assert.equal(readFolders().recent[0], b.root)
   assert.equal((await discover(a.root)).status.appFocus, null)
 })
 
@@ -230,45 +279,29 @@ test('leaving closes the notification stream and retires unused instances', asyn
 })
 
 test(
-  'startup requires an explicit valid default and recovers from removal',
+  'App restores a confirmed folder and falls back to empty when it disappears',
   { skip: process.platform !== 'darwin' },
   async (t) => {
     const home = isolate(t)
-    const start = (pick) => appCommand('start', undefined, (args) => args[1], 'window', pick)
-    const a = join(home, 'A'),
-      b = join(home, 'B')
+    const start = (dir) => appCommand('start',dir,(args)=>args,'window')
+    const a=join(home,'A'), b=join(home,'B')
     fs.mkdirSync(a)
     fs.mkdirSync(b)
-    assert.equal(
-      await start((initial, missing) => {
-        assert.ok(initial && !missing)
-        return a
-      }),
-      a,
-    )
-    assert.equal(await start(() => assert.fail()), a)
+    assert.deepEqual(await start(),[])
+    assert.deepEqual(await start(a),['-w',a])
+    const file = join(b, 'test.md')
+    fs.writeFileSync(file, 'test')
+    assert.deepEqual(await start(file), ['-w', file])
+    const uri = 'studio://file' + file
+    assert.deepEqual(await start(uri), ['--global', '--readonly', uri])
+    rememberFolder(a, readFolders().version)
+    assert.deepEqual(await start(), ['-w',a])
     fs.rmdirSync(a)
-    assert.equal(
-      await start((initial, missing) => {
-        assert.ok(initial && missing)
-        return null
-      }),
-      undefined,
-    )
-    assert.equal(readSpaces().defaultWorkspace, a)
+    assert.deepEqual(await start(),[])
     assert(!fs.existsSync(a))
     fs.chmodSync(b, 0o555)
-    assert.throws(() => saveSpace(b, true, readSpaces().version))
+    assert.deepEqual(await start(b),['-w',b])
     fs.chmodSync(b, 0o755)
-    assert.equal(await start(() => b), b)
-    assert.equal(defaultSpace(), b)
-    fs.rmdirSync(b)
-    fs.mkdirSync(a)
-    const { repairDefault } = await import('../../packages/cli/mac-app.mjs')
-    assert.deepEqual(await repairDefault({ root: a }, () => null), {})
-    assert.equal(readSpaces().defaultWorkspace, b)
-    assert.deepEqual(await repairDefault({ root: a }, () => a), {})
-    assert.equal(defaultSpace(), a)
   },
 )
 
@@ -284,7 +317,7 @@ test(
       source
         .replace(
           'const panel = $.NSOpenPanel.openPanel',
-          `const panel = {runModal: JSON.parse(argv[4]), URL: {path: $('Selected')}}`,
+          `const panel = {runModal: JSON.parse(argv[2]), URL: {path: $('Selected')}}`,
         )
         .replace('app.activateIgnoringOtherApps(true)', '')
         .replace('app.setActivationPolicy(0)', ''),
@@ -296,9 +329,7 @@ test(
           '-l',
           'JavaScript',
           script,
-          'open',
           'Select',
-          'Folder',
           join(base, 'packages/cli/Studio.icns'),
           JSON.stringify(result),
         ],
@@ -314,9 +345,9 @@ test('stale terminal cards cannot become writable or target a restarted server',
   const root = join(temp, 'Home'),
     target = join(temp, 'Terminal')
   for (const path of [root, target]) fs.mkdirSync(path)
-  saveSpace(root, true, readSpaces().version)
-  saveSpace(target, false, readSpaces().version)
-  const { spaceMenu } = await import('../../packages/services/app-spaces.mjs')
+  rememberFolder(root, readFolders().version)
+  rememberFolder(target, readFolders().version)
+  const { folderMenu } = await import('../../packages/services/recent-folders.mjs')
   const instance = {
     root: target,
     terminal: true,
@@ -324,17 +355,57 @@ test('stale terminal cards cannot become writable or target a restarted server',
     status: { port: 5555, readonly: true },
   }
   const card = async (instances) =>
-    (await spaceMenu(root, 5554, instances)).rows.find((r) => r.path === target)
+    (await folderMenu(root, 5554, instances)).rows.find((r) => r.path === target)
   const old = await card([{ ...instance, instanceId: 'first' }])
   assert.notEqual(old.id, (await card([{ ...instance, instanceId: 'second' }])).id)
   assert.notEqual(old.id, (await card([])).id)
-  for (const action of ['default', 'switch', 'browser'])
+  for (const action of ['switch', 'browser'])
     await assert.rejects(
-      manageSpaces(
+      manageFolders(
         { root, port: 5554, mode: 'browser' },
-        { action, id: old.id, version: readSpaces().version },
+        { action, id: old.id, version: readFolders().version },
       ),
-      /Workspace list changed/,
+      /Folder list changed/,
     )
-  assert.equal(defaultSpace(), root)
+  assert.equal(readFolders().recent[0], target)
+})
+
+test('Interrupted launch locks recover and failed starts release their lock', async t => {
+  const home = isolate(t)
+  const { withLaunchLock } = await import('../../packages/services/control.mjs')
+  const root = join(home, 'locked')
+  const module = new URL('../../packages/services/control.mjs', import.meta.url).href
+  execFileSync(process.execPath, ['--input-type=module', '-e',
+    'import {withLaunchLock} from ' + JSON.stringify(module) +
+      ';await withLaunchLock(process.argv[1],()=>process.exit(0))', root])
+  await assert.rejects(withLaunchLock(root, async () => { throw Error('failed launch') }), /failed launch/)
+  assert.equal(await withLaunchLock(root, async () => 'registered'), 'registered')
+})
+
+test('Restore ignores unsafe targets, and signed products only share compatible peers', async t => {
+  const home = isolate(t)
+  const root = join(home, 'folder')
+  fs.mkdirSync(root)
+  const {lastFolder, resolveInstance} = await import('../../packages/services/recent-folders.mjs')
+  rememberFolder(root,readFolders().version)
+  assert.equal(lastFolder(),root)
+  fs.symlinkSync(home,join(root,'.studio'))
+  assert.equal(lastFolder(),undefined)
+  fs.unlinkSync(join(root,'.studio'))
+  const other = {root,product:true,environment:hash('other'),status:{readonly:false}}
+  const terminal = {root,terminal:true,environment:hash(join(home,'.studio')),status:{readonly:false}}
+  assert.equal(await resolveInstance(root,[other,terminal],'product'),terminal)
+  assert.equal(await resolveInstance(root,[other],'product'),undefined)
+  assert.equal(await resolveInstance(root,[terminal],undefined,true),undefined)
+  assert.equal(await resolveInstance(root,[other]),other)
+  const local = join(root, '.studio')
+  fs.mkdirSync(local)
+  fs.writeFileSync(join(local, 'keep'), 'fixture')
+  assert.equal(await resolveInstance(root, [terminal]), terminal)
+  fs.writeFileSync(join(local, 'extensions.lock.json'), '{"format":1,"entries":{}}')
+  const project = { ...terminal, environment: hash(local) }
+  assert.equal(await resolveInstance(root, [terminal, project]), project)
+  fs.renameSync(root,root+'-moved')
+  fs.symlinkSync(root+'-moved',root)
+  assert.equal(lastFolder(),undefined)
 })

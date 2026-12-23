@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 
-test('General settings control workspace visibility and Git protection', async (t) => {
+test('General settings control explorer visibility and Git protection', async (t) => {
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-create-'))
   const before = process.env.HOME
   process.env.HOME = temp
@@ -24,9 +24,8 @@ test('General settings control workspace visibility and Git protection', async (
   fs.mkdirSync(join(root, 'generated'))
   fs.writeFileSync(join(root, '.git/HEAD'), 'example')
   fs.writeFileSync(join(root, 'hidden.txt'), 'example')
-  const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
-  env.sync()
   const app = await serve(opts, env, 0, true)
   try {
     const browser = await chromium.launch(
@@ -37,10 +36,36 @@ test('General settings control workspace visibility and Git protection', async (
       page.setDefaultTimeout(10000)
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
-      await page.goto(app.url + '/#workspace')
+      await page.goto(app.url + '/#explorer')
       const layout = page.frameLocator('[data-plugin="layout"]')
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       const tree = name => ws.getByRole('treeitem', { name, exact: true })
+      const choose = async name => {
+        await ws.getByRole('button', {name:'Folder actions',exact:true}).click()
+        const [picker] = await Promise.all([
+          page.waitForEvent('filechooser'),
+          ws.getByRole('menuitem', {name,exact:true}).click(),
+        ])
+        return picker
+      }
+      const files = await choose('Import files')
+      assert(files.isMultiple())
+      await files.setFiles({name:'Imported #1.txt',mimeType:'text/plain',buffer:Buffer.from('fixture')})
+      await tree('Imported #1.txt').locator('.tree-name').click({button:'right'})
+      const [copy] = await Promise.all([
+        page.waitForEvent('download'),
+        ws.getByRole('menuitem',{name:'Download',exact:true}).click(),
+      ])
+      assert.equal(copy.suggestedFilename(),'Imported #1.txt')
+      assert.equal(fs.readFileSync(await copy.path(),'utf8'),'fixture')
+      const folder = await choose('Import folder')
+      assert(await folder.element().evaluate(el=>el.webkitdirectory))
+      const source = join(temp, 'Example folder')
+      fs.mkdirSync(source)
+      fs.writeFileSync(join(source, 'example.txt'), 'test')
+      await folder.setFiles(source)
+      await tree('Example folder').waitFor()
+      assert.equal(fs.readFileSync(join(root,'Example folder','example.txt'),'utf8'),'test')
       await tree('.git').locator('.tree-name').click()
       await tree('HEAD').waitFor()
       await tree('hidden.txt').waitFor()
@@ -87,8 +112,10 @@ test('General settings control workspace visibility and Git protection', async (
       const version = JSON.parse(fs.readFileSync('package.json', 'utf8')).version
       await layout.getByText(version, { exact: true }).waitFor()
       await layout.getByRole('heading', { name: 'Version highlights' }).waitFor()
+      if (version === '1.0.0-dev.4') await layout.getByText(/Read and edit selected lines/).waitFor()
+      if (version === '1.0.0-dev.3') await layout.getByText(/Studio now follows your system language/).waitFor()
       if (version === '1.0.0-dev.2') await layout.getByText(/Studio now starts and finds running instances/).waitFor()
-      if (version === '1.0.0-dev.1') await layout.getByText(/Browse and edit .git in the workspace/).waitFor()
+      if (version === '1.0.0-dev.1') await layout.getByText(/Browse and edit .git in the explorer/).waitFor()
       await layout.getByText(en['Thank you for contributing to Studio.']).waitFor()
       for (const [name, url] of [
         ['www.yaocoreai.com/product/studio', 'https://www.yaocoreai.com/product/studio'],
@@ -107,8 +134,22 @@ test('General settings control workspace visibility and Git protection', async (
         await popup.close()
       }
       await page.setViewportSize({ width: 1280, height: 800 })
-      await button('General').click()
-      await layout.getByText('Current workspace', { exact: true }).waitFor()
+      await button('Workbench').click()
+      const startPage = layout.getByRole('combobox', { name: 'Start page', exact: true })
+      assert.equal(await startPage.count(), 0)
+      await settingsSearch.fill('Start page')
+      await button('Layout').click()
+      await settingsSearch.fill('')
+      assert.equal(await startPage.innerText(), 'Welcome')
+      await startPage.click()
+      await layout.getByRole('option', { name: 'Explorer', exact: true }).click()
+      await button('Workbench').click()
+      await button('Layout').click()
+      assert.equal(await startPage.innerText(), 'Explorer')
+      await startPage.click()
+      await layout.getByRole('option', { name: 'Welcome', exact: true }).click()
+      await button('Workbench').click()
+      await layout.getByText('Current folder', { exact: true }).waitFor()
       assert.equal(await layout.getByPlaceholder('Search types or plugins').count(), 0)
       assert.equal(await layout.getByLabel('Read-only folders').count(), 0)
       await layout.getByPlaceholder('Search settings').fill('Hidden folders')
@@ -116,9 +157,11 @@ test('General settings control workspace visibility and Git protection', async (
       await layout.getByPlaceholder('Search settings').fill('')
       await layout.getByRole('heading', { name: 'File and folder rules', exact: true }).waitFor()
       const menu = button('File rules')
-      assert.equal(await menu.getAttribute('title'), 'File and folder rules')
+      await menu.hover()
+      await layout.getByRole('tooltip').filter({hasText: 'File and folder rules'}).waitFor()
+      await page.mouse.move(0, 0)
       assert(await menu.locator('span').evaluate(el => el.scrollWidth <= el.clientWidth))
-      assert.equal((await menu.boundingBox()).height, (await button('General').boundingBox()).height)
+      assert.equal((await menu.boundingBox()).height, (await button('Workbench').boundingBox()).height)
       await page.setViewportSize({ width: 390, height: 640 })
       const rules = layout.locator('fieldset').filter({ hasText: 'File and folder rules' })
       const folders = rules.getByLabel('Read-only folders')

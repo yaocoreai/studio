@@ -11,7 +11,7 @@ import { serve } from '../../packages/server/index.mjs'
 async function fixture(t, readonly = false) {
   fs.mkdirSync('studio-debug', { recursive: true })
   const root = fs.mkdtempSync(resolve('studio-debug', '.streams-'))
-  const opts = { base, root, readonly, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { base, root, readonly, home: join(root, '.studio') }
   const app = await serve(opts, environment(opts), 0, true)
   t.after(() => {
     app.server.close()
@@ -49,7 +49,7 @@ test('Large streams enforce version, cancellation and path checks', async (t) =>
   assert.match(fs.readFileSync(join(root, 'sample.bin'), 'utf8'), /^version [AB]$/)
   assert.equal((await request(up, 'bad', version)).status, 400)
   fs.symlinkSync(root, join(root, 'alias'))
-  for (const path of ['alias/sample.bin', '../x', '.env', '.studio/config.json']) {
+  for (const path of ['alias/sample.bin', '../.env', '.env', '.studio/config.json']) {
     assert.equal((await request('/upload?path=' + path, 'x')).status, 400)
     assert.equal((await request('/download?path=' + path)).status, 400)
   }
@@ -150,7 +150,7 @@ test('Authorized Blob previews remain local and support cancellation', async () 
 
 test('View token revocation on disable, reactivation and permission change', async (t) => {
   const root = fs.mkdtempSync(join(process.env.TMPDIR || '/tmp', 'studio-views-'))
-  const opts = { root, base, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { root, base, home: join(root, '.studio') }
   const plugin = {
     id: 'fixture',
     type: 'plugin',
@@ -159,7 +159,7 @@ test('View token revocation on disable, reactivation and permission change', asy
     hash: 'sample',
     permissions: ['read'],
     path: root,
-    meta: { viewBundle: 'view.js', services: ['read','pack','unpack'],
+    meta: { official:true,viewGrants:['protection.filter','commands.send'], viewBundle: 'view.js', services: ['read','pack','unpack'],
       portable: { extension: '.outline', entry: 'index.md' },
       assets: { 'worker.js': { entry: 'worker.ts' } } },
   }
@@ -180,12 +180,22 @@ test('View token revocation on disable, reactivation and permission change', asy
     fs.rmSync(root, { recursive: true, force: true })
   })
   const token = (html) => html.match(/name="studio" content="([^"]+)"/)[1]
+  async function currentOrigin(){
   const bootstrap = await fetch(app.url + '/api', {
     method: 'POST',
     headers: { origin: app.url, 'x-studio': token(await (await fetch(app.url)).text()) },
     body: JSON.stringify({ op: 'bootstrap' }),
   })
-  const { origin } = (await bootstrap.json()).value.plugins.find((p) => p.id === plugin.id)
+  const view = (await bootstrap.json()).value.plugins.find((p) => p.id === plugin.id)
+  assert(!view.viewGrants)
+  return view.origin
+  }
+  let origin=await currentOrigin()
+  async function renew(){
+    const changed=await currentOrigin()
+    assert.notEqual(origin,changed)
+    origin=changed
+  }
   async function send(secret) {
     const req = http.request(app.url + (secret ? '/api' : '/'), {
       method: secret ? 'POST' : 'GET',
@@ -222,6 +232,7 @@ test('View token revocation on disable, reactivation and permission change', asy
   assert.equal((await transfer('/pack?path=A.ai',first)).status,400)
   assert.equal((await transfer(unpack,first,zip.bytes)).status,400)
   plugin.permissions = ['write']
+  await renew()
   const writer = await send()
   assert.equal((await transfer(pack,writer)).status,400)
   assert.equal((await transfer(unpack,writer,zip.bytes)).status,200)
@@ -229,16 +240,19 @@ test('View token revocation on disable, reactivation and permission change', asy
   assert.equal((await transfer(unpack,writer,zip.bytes)).status,400)
   plugin.permissions = ['read']
   assert.equal((await transfer(pack,first)).status,400)
+  await renew()
   const latest = await send()
   plugin.active = false
   assert.equal(await send(latest), 400)
   assert.notEqual((await transfer('/worker.js')).status,200)
   plugin.active = true
   assert.equal(await send(first), 400)
+  await renew()
   const second = await send()
   assert.equal(await send(second), 200)
   plugin.permissions = []
   assert.equal(await send(second), 400)
+  await renew()
   assert.equal(await send(await send()), 200)
 })
 

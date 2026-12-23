@@ -1,15 +1,14 @@
 import { diagnosePlugin } from '../services/plugin-security.mjs'
 import fs from 'node:fs'
-import { Script } from 'node:vm'
+import { compileArtifact } from './artifact.mjs'
 import { tmpdir } from 'node:os'
 import { join, resolve, isAbsolute, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { create } from 'tar'
 import { check, idPattern, valid } from '../contracts/index.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
-import { defaults } from '../services/environment.mjs'
 import { exists, json, hash, inside } from '../services/files.mjs'
-import { buildPlugin, bundleInputs, createPlugin, sourceFile } from './plugin.mjs'
+import { bundleInputs, createPlugin, sourceFile } from './plugin.mjs'
 
 function directory(path, create = false) {
   if (create && !exists(path)) fs.mkdirSync(path, { mode: 0o700 })
@@ -31,7 +30,7 @@ function describe(dir, id, env) {
   const pkg = json(join(dir, 'package.json'))
   const meta = valid(json(join(dir, 'plugin.json')), 'plugin')
   check(!id || id === meta.id, 'Plugin ID mismatch')
-  check(!Object.hasOwn(env.official(), meta.id), "Official plugins can only be replaced through slots")
+  check(!Object.hasOwn(env.productCatalog(), meta.id), "Extension ID reserved by the distribution")
   check(
     pkg.studio?.type === 'plugin' &&
       pkg.studio.manifest === 'plugin.json' &&
@@ -53,9 +52,7 @@ function describe(dir, id, env) {
     'Invalid plugin dependencies',
   )
   if (meta.requires?.length) {
-    const rows = exists(env.lock)
-      ? env.inspect()
-      : defaults.map((id) => ({ type: 'plugin', id, active: true }))
+    const rows = env.inspect()
     check(dependenciesAvailable(meta, rows), "Missing required dependency")
   }
   const previous = env.load().entries['plugin:' + meta.id]
@@ -87,26 +84,7 @@ async function snapshot(dir, descriptor, temp) {
   const { pkg, meta, policy } = descriptor
   const path = fs.mkdtempSync(join(temp, 'build-'))
   try {
-    const write = (name, data) => fs.writeFileSync(join(path, name), data, { flag: 'wx' })
-    write(
-      'package.json',
-      JSON.stringify({ name: pkg.name, version: pkg.version, studio: pkg.studio }),
-    )
-    write('plugin.json', JSON.stringify(meta))
-    if (meta.viewBundle) await buildPlugin(dir, path, meta)
-    for (const name of new Set([meta.host, meta.view, meta.viewScript].filter(Boolean))) {
-      const bytes = fs.readFileSync(sourceFile(dir, name))
-      // Parse as classic scripts, matching the worker and sandbox. Never execute them here.
-      if (name === meta.host || name === meta.viewScript) {
-        const prefix = name === meta.host ? '"use strict";\n' : ''
-        new Script(prefix + bytes.toString('utf8'), { filename: name })
-      }
-      write(name, bytes)
-    }
-    const size = fs
-      .readdirSync(path)
-      .reduce((sum, name) => sum + fs.statSync(join(path, name)).size, 0)
-    check(size <= 64 * 1024 * 1024, "Package too large")
+    const built = await compileArtifact(dir, path, descriptor)
     return {
       type: 'plugin',
       source: 'npm',
@@ -114,7 +92,7 @@ async function snapshot(dir, descriptor, temp) {
       active: true,
       enabled: true,
       path,
-      meta,
+      meta: built.meta,
       version: meta.version,
       hash: randomUUID(),
       ...policy,
@@ -125,7 +103,7 @@ async function snapshot(dir, descriptor, temp) {
   }
 }
 
-function fingerprint(dir) {
+export function fingerprint(dir) {
   const files = []
   function scan(folder) {
     for (const item of fs.readdirSync(folder, { withFileTypes: true })) {
@@ -159,13 +137,13 @@ export async function localPlugin(action, target, { opts, env, dry, yes }) {
   const dir = scoped ? join(parent, target) : resolve(target)
   if (action === 'create') {
     check(
-      target.length <= 32 && !Object.hasOwn(env.official(), target),
+      target !== 'studio' && target.length <= 32 && !Object.hasOwn(env.productCatalog(), target),
       'Invalid or reserved plugin ID',
     )
     check(!exists(dir), 'Plugin directory exists')
     console.log(dir)
     if (dry) return
-    if (!exists(env.lock)) env.sync()
+    directory(home, true)
     directory(join(home, 'development'), true)
     createPlugin(target, directory(parent, true))
     return
@@ -175,7 +153,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes }) {
   const { policy } = initial
   const security = diagnosePlugin(
     { ...policy, source:'npm', localBuild:true, version:initial.meta.version, meta:initial.meta },
-    env.official(), env.load().entries['plugin:' + policy.id], true,
+    env.productCatalog(), env.load().entries['plugin:' + policy.id], true,
   )
   const plan = { action, source: dir, environment: home, version: initial.meta.version, ...policy, security }
   console.log(JSON.stringify(plan, null, 2))
@@ -186,7 +164,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes }) {
   try {
     let stamp = action === 'dev' ? fingerprint(dir) : undefined
     let current = await snapshot(dir, initial, temp)
-    if (!exists(env.lock)) env.sync()
+    directory(home, true)
     if (action === 'deploy') {
       const file = join(temp, 'plugin.tgz')
       await create(
@@ -233,7 +211,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes }) {
         const descriptor = describe(dir, policy.id, env)
         check(
           JSON.stringify(policy) === JSON.stringify(descriptor.policy),
-          'Permissions or capabilities changed. Review and restart plugin dev.',
+          'Permissions or capabilities changed. Review and restart extension dev.',
         )
         const built = await snapshot(dir, descriptor, temp)
         if (closed) return

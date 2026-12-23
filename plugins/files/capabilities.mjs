@@ -111,7 +111,7 @@ export default function ({ service, action, event, context }) {
   event(
     'dirty-state-changed',
     "Unsaved changes",
-    'workspace.tabs.read',
+    'explorer.tabs.read',
     'dirty-stamp',
     { path: 'string' },
   )

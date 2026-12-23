@@ -19,6 +19,10 @@ export type Schema = {
   description?: string
 }
 export type ServiceDescriptor = Label & {
+  implements?: string
+  protocol?: string
+  resourceOperation?: 'stat' | 'list' | 'read' | 'write' | 'open'
+  expose?: ('cli' | 'mcp')[]
   exampleConsumes?: string[]
   runtime?: 'host' | 'view' | 'server'
   version?: number
@@ -61,6 +65,8 @@ export type PluginDescriptor = {
     slot: string
     title?: string
     role?: string
+    acceptsUri?: boolean
+    tree?: boolean
     presentation?: 'package' | 'folder'
     identify?: { allFiles?: string[]; anyFiles?: string[]; allDirectories?: string[] }
     projectType?: string
@@ -122,7 +128,7 @@ export function useExtensionCatalog() {
   }, [catalog])
 }
 /**
- * Workspace-scoped public settings. Cross-plugin access requires consumesSettings.
+ * Environment-scoped public settings. Cross-plugin access requires consumesSettings.
  * Pin a draft with snapshot(key) and pass its revision to set, even after subscription updates.
  * @example
  * const prefs = usePluginSettings('outline')
@@ -203,7 +209,7 @@ import { mappingKeys, mappingContext, mappingToken, mappingTuples } from '../con
 import { type Associations, type Context, type SlotChoice } from '../core'
 export type { SlotChoice, Associations }
 /**
- * Read type mappings. Official settings save one row with set(token, choice) or reset it by omitting choice. Third parties cannot write defaults.
+ * Read type mappings. A view granted state.write can save one row with set(token, choice) or reset it by omitting choice.
  * @example
  * const { rows, set } = useSlotMappings()
  * const row = rows.find(r => r.slot === 'resource.views' && r.ctx.item?.dir === false && r.type === '.md')

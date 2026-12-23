@@ -1,18 +1,17 @@
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
-import { fork, execFile, spawn } from 'node:child_process'
+import { fork, execFile, execFileSync, spawn } from 'node:child_process'
 import { promisify } from 'node:util'
-import { desktopInstances } from '../services/control.mjs'
+import { desktopInstances, discover } from '../services/control.mjs'
 import { cliText, userLanguage } from '../services/language.mjs'
 import {
-  defaultSpace,
-  validateSpace,
-  readSpaces,
-  saveSpace,
+  validateFolder,
+  lastFolder,
+  compatibleInstances,
   resolveInstance,
-  spaceMenu,
-} from '../services/app-spaces.mjs'
+  folderMenu,
+} from '../services/recent-folders.mjs'
 import { check } from '../contracts/index.mjs'
 
 const run = promisify(execFile)
@@ -21,23 +20,68 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleName</key><string>Studio</string>
 <key>CFBundleIdentifier</key><string>ai.yaocore.studio.launcher</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleExecutable</key><string>Studio</string>
+<key>CFBundleExecutable</key><string>applet</string>
+<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string><key>LSItemContentTypes</key><array><string>public.data</string><string>public.folder</string></array></dict></array>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>ai.yaocore.studio.resource</string>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+<key>CFBundleURLSchemes</key><array><string>studio</string></array>
+</dict></array>
 <key>CFBundleIconFile</key><string>Studio.icns</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>LSUIElement</key><true/>
 </dict></plist>`
 const quote = (value) => "'" + value.replaceAll("'", "'\\''") + "'"
 const marker = '#!/bin/sh\n# @yaocoreai/studio macOS launcher\n'
-const usage = 'studio app install|start [--window | --browser] [-w DIR] | uninstall | status'
+const usage = 'studio app install [--window | --browser] | start [-w PATH | studio://URI] [--window | --browser] | uninstall | status'
 
-const files = ['Contents/Info.plist', 'Contents/MacOS/Studio', 'Contents/Resources/Studio.icns']
-const dirs = ['Contents', 'Contents/MacOS', 'Contents/Resources']
+const files = [
+  'Contents/Info.plist',
+  'Contents/Resources/Studio.sh',
+  'Contents/Resources/Studio.icns',
+  'Contents/MacOS/applet',
+  'Contents/Resources/Scripts/main.scpt',
+  'Contents/Resources/applet.rsrc',
+  'Contents/_CodeSignature/CodeResources',
+]
+const dirs = [
+  'Contents',
+  'Contents/MacOS',
+  'Contents/Resources',
+  'Contents/Resources/Scripts',
+  'Contents/_CodeSignature',
+]
+
+// A shell executable alone cannot receive macOS open-location Apple events.
+const receiver = `on run
+  do shell script quoted form of ((POSIX path of (path to me)) & "Contents/Resources/Studio.sh")
+end run
+on open itemsToOpen
+  repeat with itemToOpen in itemsToOpen
+    do shell script (quoted form of ((POSIX path of (path to me)) & "Contents/Resources/Studio.sh")) & " " & quoted form of (POSIX path of itemToOpen) & " </dev/null >/dev/null 2>&1 &"
+  end repeat
+end open
+on open location linkText
+  if linkText does not start with "studio://" then return
+  if (length of linkText) > 4096 then return
+  display dialog linkText with title "Studio" buttons {"Cancel", "Open"} default button "Cancel" cancel button "Cancel"
+  do shell script (quoted form of ((POSIX path of (path to me)) & "Contents/Resources/Studio.sh")) & " " & quoted form of linkText & " </dev/null >/dev/null 2>&1 &"
+end open location`
 
 export function writeLauncher(stage, mode, cliDir) {
   check(['browser', 'window'].includes(mode), usage)
   const args = [process.execPath, join(cliDir, 'index.mjs'), 'app', 'start', '--' + mode]
   const script =
     marker +
+    `if [ "$#" -gt 0 ]; then
+  [ "$#" -eq 1 ] || exit 2
+  case "$1" in
+    studio://*) exec ${args.map(quote).join(' ')} "$1" ;;
+    /*) exec ${args.map(quote).join(' ')} -w "$1" ;;
+    *) exit 2 ;;
+  esac
+fi
+` +
     'if ! message=$(' +
     args.map(quote).join(' ') +
     ` 2>&1 >/dev/null); then
@@ -45,39 +89,67 @@ export function writeLauncher(stage, mode, cliDir) {
   exit 1
 fi
 `
-  for (const name of dirs) fs.mkdirSync(join(stage, name))
-  fs.writeFileSync(join(stage, files[0]), plist)
-  fs.writeFileSync(join(stage, files[1]), script, { mode: 0o755 })
-  fs.copyFileSync(new URL('./Studio.icns', import.meta.url), join(stage, files[2]))
+  compileLauncher(stage, script, plist)
 }
 
-export async function appCommand(action, workspace, main, mode, pick = chooseFolder) {
+export function compileLauncher(stage,script,info,prepare,icon){
+  const bundle = join(stage, 'Studio.app')
+  execFileSync('/usr/bin/osacompile', ['-o', bundle, '-e', receiver], {
+    stdio: 'pipe',
+  })
+  for(const [dir,suffix] of [['MacOS',''],['Resources','.rsrc']]){
+    const path=join(bundle,'Contents',dir,'droplet'+suffix)
+    if(fs.existsSync(path))fs.renameSync(path,join(bundle,'Contents',dir,'applet'+suffix))
+  }
+  for (const extra of [
+    'Contents/Resources/droplet.icns',
+    'Contents/PkgInfo',
+    'Contents/Resources/Assets.car',
+    'Contents/Resources/applet.icns',
+  ])
+    fs.rmSync(join(bundle, extra), { force: true })
+  fs.writeFileSync(join(bundle, files[0]), info)
+  fs.writeFileSync(join(bundle, files[1]), script, { mode: 0o755 })
+  fs.copyFileSync(icon ?? new URL('./Studio.icns', import.meta.url), join(bundle, files[2]))
+  prepare?.(join(bundle,'Contents/Resources'))
+  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', bundle], {
+    stdio: 'pipe',
+  })
+  fs.renameSync(join(bundle, 'Contents'), join(stage, 'Contents'))
+  fs.rmdirSync(bundle)
+}
+
+export function productLauncher(stage,product,prepare,icon){
+  check(process.platform==='darwin' && product && /^[a-z][a-z0-9.-]*$/.test(product.id),'macOS product identity required')
+  const xml=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+  const info=plist.replace('ai.yaocore.studio.launcher',product.id)
+    .replace('ai.yaocore.studio.resource',product.id+'.resource')
+    .replace('<string>Studio</string>',()=>'<string>'+xml(product.name)+'</string>')
+    .replace('<key>CFBundleVersion</key>',()=>'<key>CFBundleShortVersionString</key><string>'+xml(product.version)+'</string><key>CFBundleVersion</key>')
+  const script=`#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+if [ "$#" -gt 0 ]; then
+  [ "$#" -eq 1 ] || exit 2
+  case "$1" in
+    studio://*) set -- --readonly --uri "$1" ;;
+    /*) set -- -w "$1" ;;
+    *) exit 2 ;;
+  esac
+fi
+"$PWD/release/runtime/node" "$PWD/release/runtime/packages/cli/index.mjs" distribution run ./release --desktop --public-key ./publisher.pem "$@" </dev/null >/dev/null 2>&1 &
+`
+  compileLauncher(stage,script,info,prepare,icon)
+}
+
+export async function appCommand(action, folder, main, mode) {
   check(process.platform === 'darwin', 'macOS only')
-  check(!workspace || ['install', 'start'].includes(action), usage)
+  check(!folder || action === 'start', usage)
   if (action === 'start') {
-    let target = defaultSpace()
-    if (workspace) {
-      const explicit = validateSpace(fs.realpathSync(workspace))
-      if (!target) saveSpace(explicit, true, readSpaces().version)
-      target = explicit
-    }
-    while (!target) {
-      const before = readSpaces()
-      const chosen = await pick(true, !!before.defaultWorkspace)
-      if (!chosen) return
-      try {
-        target = validateSpace(chosen)
-      } catch {
-        await run('/usr/bin/osascript', [
-          '-e',
-          'on run argv\ndisplay alert "Studio" message (item 1 of argv)\nend run',
-          cliText('Choose a writable workspace folder.'),
-        ])
-        continue
-      }
-      saveSpace(target, true, before.version)
-    }
-    return main(['-w', target], false, mode)
+    if (folder?.startsWith('studio://')) return main(['--global', '--readonly', folder], false, mode)
+    const target = folder ? fs.realpathSync(folder) : lastFolder()
+    if (target && !fs.statSync(target).isFile()) validateFolder(target)
+    return main(target ? ['-w', target] : [], false, mode)
   }
   const dir = join(homedir(), 'Applications')
   const app = join(dir, 'Studio.app')
@@ -113,7 +185,8 @@ export async function appCommand(action, workspace, main, mode, pick = chooseFol
       JSON.stringify({
         installed,
         path: app,
-        instances: (await desktopInstances()).map(({ status, url, terminal }) => ({
+        instances: (await desktopInstances()).map(({ status, url, terminal, root, product }) => ({
+          root, product,
           ...status,
           url,
           terminal,
@@ -121,7 +194,10 @@ export async function appCommand(action, workspace, main, mode, pick = chooseFol
       }),
     )
   check(action === 'install' || action === 'uninstall', usage)
-  check(!exists(join(homedir(), '.studio/.updating/release.json')), 'Environment update in progress')
+  check(
+    !exists(join(homedir(), '.studio/.updating/release.json')),
+    'Environment update in progress',
+  )
   if (action === 'uninstall') {
     if (installed) {
       for (const name of files) fs.unlinkSync(path(name))
@@ -130,8 +206,6 @@ export async function appCommand(action, workspace, main, mode, pick = chooseFol
     }
     return
   }
-  const target = workspace && fs.realpathSync(workspace)
-  if (target) validateSpace(target)
   if (!exists(dir)) fs.mkdirSync(dir)
   const stage = fs.mkdtempSync(join(dir, '.studio-'))
   try {
@@ -142,13 +216,14 @@ export async function appCommand(action, workspace, main, mode, pick = chooseFol
   } finally {
     if (fs.existsSync(stage)) fs.rmSync(stage, { recursive: true, force: true })
   }
-  if (target) saveSpace(target, true, readSpaces().version)
   console.log(app)
 }
 
-async function startInstance(root) {
-  const child = fork(new URL('./mac-worker.mjs', import.meta.url), [], {
-    cwd: root,
+async function startInstance(root,product,resource) {
+  const script=product?'./index.mjs':'./mac-worker.mjs'
+  const args=product?['distribution','run',product.release,'--public-key',product.key,'--no-open','-w',root]:resource ? [resource] : root?[]:['empty']
+  const child = fork(new URL(script, import.meta.url), args, {
+    cwd: root || homedir(),
     detached: true,
     stdio: 'ignore',
     execArgv: [],
@@ -177,99 +252,72 @@ async function startInstance(root) {
   }
 }
 
-export async function chooseFolder(initial = false, missing = false) {
-  const locale = userLanguage()
-  const title = cliText(initial ? 'Choose a default workspace' : 'Open folder', locale)
-  const detail = cliText(
-    missing
-      ? 'The default workspace is unavailable. Reconnect it or choose another folder.'
-      : 'Choose a folder for your files. Studio will open it on every launch.',
-    locale,
-  )
+export async function chooseFolder() {
+  const title = cliText('Open folder', userLanguage())
   const { stdout } = await run('/usr/bin/osascript', [
     '-l',
     'JavaScript',
     join(import.meta.dirname, 'mac-choose.js'),
-    initial ? 'initial' : 'open',
     title,
-    detail,
     join(import.meta.dirname, 'Studio.icns'),
   ])
   const path = stdout.replace(/\n$/, '')
   return path ? fs.realpathSync(path) : null
 }
 
-async function getTarget(path) {
-  const live = await resolveInstance(path)
+async function getTarget(path,product) {
+  const find = () => resolveInstance(path, undefined, product?.home)
+  const live = await find()
   if (live) return live
-  const port = await startInstance(path)
-  const next = await resolveInstance(path)
+  const port = await startInstance(path,product)
+  const next = await discover(path, undefined, port)
   check(next?.status.port === port, 'Studio app unavailable')
   return next
 }
 
-let repairing
-export async function repairDefault({ root, port, mode }, pick = chooseFolder) {
-  if (repairing || defaultSpace()) return {}
-  repairing = true
-  try {
-    const before = readSpaces()
-    const chosen = await pick(true, true)
-    if (!chosen) return {}
-    saveSpace(chosen, true, before.version)
-    if (root !== before.defaultWorkspace || root === chosen) return {}
-    const target = await getTarget(chosen)
-    const { ticket } = await target.grant(mode, port)
-    return { destination: target.status.port, ticket }
-  } finally {
-    repairing = false
-  }
-}
-
-export async function manageSpaces({ root, port, readonly, mode }, { action, id, version }) {
-  const instances = await desktopInstances()
-  const menu = await spaceMenu(root, port, instances)
+export async function manageFolders({ root, port, readonly, mode }, { action, id, version },product) {
+  const instances = compatibleInstances(await desktopInstances(), product?.home)
+  const menu = await folderMenu(root, port, instances)
   if (action === 'list') return menu
-  check(menu.version === version, 'Workspace list changed. Please try again.')
+  check(menu.version === version, 'Folder list changed. Please try again.')
   const row = menu.rows.find((r) => r.id === id)
-  if (['browser', 'switch', 'default'].includes(action))
-    check(row, 'Workspace list changed. Please try again.')
+  if (['browser', 'switch'].includes(action))
+    check(row, 'Folder list changed. Please try again.')
   if (action === 'browser') {
     // Resolve only a live address from the authenticated instance list.
     check(row?.url && /^http:\/\/127\.0\.0\.1:\d+$/.test(row.url), 'Studio app unavailable')
     await run('/usr/bin/open', [row.url])
     return menu
   }
-  if (action === 'default') {
-    check(row && !row.readonly && !readonly, 'Access denied')
-    saveSpace(row.path, true, version)
-    return spaceMenu(root, port)
-  }
-  check((action === 'switch' && row) || (action === 'choose' && !readonly), 'Access denied')
-  const path = action === 'choose' ? await chooseFolder() : row.path
+  const child = action === 'child' && root && !readonly && typeof id === 'string' &&
+    id.split('/').every(part => part && part !== '.' && part !== '..' && part !== '.studio')
+  check(child || (action === 'switch' && row) || (action === 'choose' && !readonly), 'Access denied')
+  const path = child ? validateFolder(join(root,id)) : action === 'choose' ? await chooseFolder() : row.path
   if (!path || path === root) return menu
-  if (action === 'switch' && !row.readonly) validateSpace(path)
+  if (action === 'switch' && !row.readonly) validateFolder(path)
   // Keep live selections pinned to the exact instance shown in the card.
   const next =
     action === 'switch' && row.url
       ? instances.find((x) => x.root === path && x.url === row.url)
-      : await getTarget(path)
+      : await getTarget(path,product)
   check(next, 'Studio app unavailable')
   const { ticket } = await next.grant(mode, port)
-  if (!readonly && !next.status.readonly) saveSpace(path, false, version)
   return { destination: next.status.port, ticket }
 }
 
-export async function routeDesktop(root, home, start) {
+export async function routeDesktop(root, home, start, resource) {
   if (!start) return false
-  const next = await getTarget(root)
+  const next = root && !resource
+    ? await getTarget(root)
+    : await discover(undefined, home, await startInstance('', undefined, resource))
+  check(next,'Studio app unavailable')
   const { ticket } = await next.grant(start)
   const url =
     next.url + '/?studioApp=' + (start === 'window' ? 'window' : '1') + '#launch=' + ticket
   if (start === 'window') {
     const locale = userLanguage()
     const labels = [
-      'Copy workspace URL',
+      'Copy window URL',
       'Open in browser',
       'Save changes before closing the window.',
       'Close',

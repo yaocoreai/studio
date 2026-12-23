@@ -1,4 +1,4 @@
-import { check } from '@studio/sdk/server.mjs'
+import { check } from '@studio/sdk/server'
 
 import { modelText } from './fields.mjs'
 export const defaultPrompt =

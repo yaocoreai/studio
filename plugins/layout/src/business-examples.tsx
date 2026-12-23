@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import {
-  SiteneraLogo,
+  ProductLogo,
+  Disclosure,
+  downloadFile,
   MermaidDiagram,
   useDiagrams,
   Field,
@@ -147,14 +149,10 @@ export function Charts() {
         <b>
           {t('Weekly visits')} · {sum}
         </b>
-        <a
-          className="btn"
-          href={'data:text/csv;charset=utf-8,' + encodeURIComponent(csv)}
-          download="studio-report.csv"
-        >
+        <Button onClick={() => downloadFile(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'studio-report.csv')}>
           <Download />
           CSV
-        </a>
+        </Button>
       </div>
       <div className="demo-row">
         {labels.map((l, i) => (
@@ -222,14 +220,13 @@ export function Charts() {
       </svg>
       <MermaidDiagram diagrams={diagrams.client} text={t('flowchart LR\n A[Visit] --> B[Browse] --> C[Order]')} />
       {diagrams.viewer}
-      <details>
-        <summary>{t('Report table')}</summary>
+      <Disclosure title={t('Report table')}>
         <Table
           caption={t('Views')}
           columns={['Day', 'Views']}
           rows={data.map((v, i) => ['D' + (i + 1), v])}
         />
-      </details>
+      </Disclosure>
     </div>
   )
 }
@@ -317,7 +314,7 @@ export function Navigation() {
       <Menubar.Root className="demo-row">
         {[t('Files'), t('View')].map((name) => (
           <Menubar.Menu key={name}>
-            <Menubar.Trigger className="btn">{name}</Menubar.Trigger>
+            <Menubar.Trigger asChild><Button>{name}</Button></Menubar.Trigger>
             <Menubar.Portal>
               <Menubar.Content className="menu">
                 {['Studio', 'Atlas'].map((v) => (
@@ -370,7 +367,7 @@ export function BrandCard() {
     <Card
       title={
         <>
-          <SiteneraLogo label="Sitenera" />{' '}
+          <ProductLogo label="Sitenera" />{' '}
           Sitenera
         </>
       }

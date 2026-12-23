@@ -10,7 +10,7 @@ type TextSource = {
 }
 export type TextPrefix = TextSource & {
   editableText: false
-  preview: NonNullable<ReturnType<typeof textPreviewRange>>
+  preview: { size: number; step: number; loaded: number; more: boolean }
 }
 export type TextPreviewResult = (TextSource & { preview?: undefined }) | TextPrefix
 

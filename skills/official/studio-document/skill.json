@@ -1,8 +1,0 @@
-{
-  "id": "studio-document",
-  "type": "skill",
-  "apiVersion": 1,
-  "version": "1.0.0",
-  "title": "Interactive documents",
-  "description": "Create and edit Studio .ai projects, canvases and boards."
-}

@@ -10,8 +10,26 @@ import { serve } from '../../packages/server/index.mjs'
 function fixture(t) {
   const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-check-'))
   t.after(() => fs.rmSync(root, { force: true, recursive: true }))
-  return { root, home: join(root, '.studio'), base, wid: hash(root) }
+  return { root, home: join(root, '.studio'), base }
 }
+test('Retired guide records cannot block startup or mask invalid plugin records', t => {
+  const opts = fixture(t)
+  const env = environment(opts)
+  fs.mkdirSync(opts.home, {recursive:true})
+  const state = env.load()
+  const current = structuredClone(state.entries)
+  const retired = { type: 'skill', source: 'builtin', id: 'studio-document', enabled: true }
+  state.entries['skill:studio-document'] = retired
+  const original = JSON.stringify(state)
+  fs.writeFileSync(env.lock, original)
+  assert.deepEqual(environment({ ...opts, readonly: true }).load().entries, current)
+  env.inspect()
+  assert.equal(fs.readFileSync(env.lock, 'utf8'), original)
+  state.entries['plugin:studio-document'] = retired
+  fs.writeFileSync(env.lock, JSON.stringify(state))
+  assert.throws(() => env.load(), /Invalid extension record/)
+})
+
 test('Atomic writes enforce revisions and path boundaries', (t) => {
   const opts = fixture(t),
     files = filesystem(opts)
@@ -22,7 +40,7 @@ test('Atomic writes enforce revisions and path boundaries', (t) => {
   fs.writeFileSync(join(opts.root, 'a.txt'), 'new')
   assert.throws(() => files.save({ path: 'a.txt', text: 'bad', revision: old.revision }))
   assert.equal(files.read('a.txt').text, 'new')
-  assert.throws(() => files.list('../'))
+  assert.equal(files.read(join(opts.root,'a.txt')).text,'new')
   fs.symlinkSync(base, join(opts.root, 'alias'), 'dir')
   assert.throws(() => files.read('alias/package.json'))
   assert.throws(() => files.save({ path: '.studio', text: 'x' }))
@@ -33,65 +51,66 @@ test('Atomic writes enforce revisions and path boundaries', (t) => {
     }),
   )
 })
-test('Official plugins cannot be removed and preserve user edits', async (t) => {
+test('Default extensions support removal and preserve user edits', async (t) => {
   const opts = fixture(t),
     e = environment(opts)
-  e.sync(true)
+  assert(e.inspect().every(row => row.path.startsWith(join(base, "dist/plugins"))))
   assert(!fs.existsSync(opts.home))
-  e.sync()
   assert.equal(e.inspect().filter((r) => r.type === 'plugin' && r.active).length, 6)
   for (const id of [
     'layout',
     'dashboard',
     'privacy',
     'files',
-    'workspace',
-    'interactive-document',
+    'explorer',
+    'document',
   ]) {
-    assert.throws(() => e.toggle('plugin', id, false), /official plugins/i)
-    for (const dry of [true, false])
-      await assert.rejects(
-        e.manage('plugin', 'uninstall', id, {
-          'dry-run': dry,
-          'allow-headless': true,
-        }),
-        /official plugins/i,
-      )
+    e.toggle('plugin',id,false)
+    assert(!e.inspect().find(r=>r.id===id)?.active)
+    assert(!e.inspect().find(r=>r.id===id)?.active)
+    e.toggle('plugin',id,true)
+    for (const dry of [true,false]) {
+      await e.manage('plugin','uninstall',id,{'dry-run':dry,'allow-headless':true})
+      assert.equal(!!e.inspect().find(r=>r.id===id)?.active,dry)
+    }
+    assert(!e.inspect().find(r=>r.id===id)?.active)
+    e.toggle('plugin',id,true)
     assert(e.inspect().find((r) => r.id === id).active)
   }
-  assert(!e.official().search)
+  assert(!e.productCatalog().search)
   const app = await serve(opts, e, 0, true)
   t.after(() => app.server.close())
   const page = await (await fetch(app.url)).text()
   assert(!page.includes('Space'))
-  assert(page.includes('href="/sitenera-logo.svg"'))
-  const logo = await fetch(app.url + '/sitenera-logo.svg')
+  assert(page.includes('href="/product-logo.svg"'))
+  const logo = await fetch(app.url + '/product-logo.svg')
   assert.equal(logo.headers.get('content-type'), 'image/svg+xml')
   assert.deepEqual(
     Buffer.from(await logo.arrayBuffer()),
-    fs.readFileSync(join(base, 'packages/ui/sitenera-logo.svg')),
+    fs.readFileSync(join(base, 'presets/product-logo.svg')),
   )
   assert.equal((await fetch(app.url + '/api', { method: 'POST' })).status, 400)
   e.toggle('plugin', 'layout', true)
+  assert(!fs.existsSync(join(opts.home,'plugins')))
+  fs.mkdirSync(join(opts.home,'plugins/layout'),{recursive:true})
   fs.writeFileSync(join(opts.home, 'plugins/layout/local.txt'), 'personal')
-  assert(e.sync().some((s) => s.includes('Keeping local changes layout')))
+  assert.equal(e.inspect().find(r=>r.id==='layout').path, join(base,'dist/plugins/layout'))
   assert.equal(fs.readFileSync(join(opts.home, 'plugins/layout/local.txt'), 'utf8'), 'personal')
   assert(e.inspect().find((r) => r.id === 'privacy').active)
 })
 test('Retired search stays unloaded without deleting files', (t) => {
   const opts = fixture(t)
   const env = environment(opts)
-  env.sync()
   const state = env.load()
   state.entries['plugin:search'] = {
-    ...state.entries['plugin:files'],
+    type:'plugin', source:'builtin',
     id: 'search',
   }
+  fs.mkdirSync(opts.home,{recursive:true})
   fs.writeFileSync(env.lock, JSON.stringify(state))
   const path = join(opts.home, 'plugins/search')
-  fs.mkdirSync(path)
+  fs.mkdirSync(path,{recursive:true})
   fs.writeFileSync(join(path, 'local.txt'), 'personal')
-  env.sync()
   assert(!env.inspect().some((r) => r.id === 'search'))
   assert.equal(fs.readFileSync(join(path, 'local.txt'), 'utf8'), 'personal')
 })
@@ -113,10 +132,9 @@ test('Host isolation, timeout cleanup and crash recovery', async (t) => {
   await assert.rejects(call('one', 'hang'))
   assert.equal((await call('two', 'alive'))[2], 'alive')
 })
-test('Overview counts accessible workspace files only', async (t) => {
+test('Overview counts accessible explorer files only', async (t) => {
   const opts = fixture(t)
   const files = filesystem(opts)
-  environment(opts).sync()
   files.save({ path: 'demo.ai', directory: true, text: '' })
   files.save({ path: 'demo.ai/test.txt', text: 'abc' })
   fs.writeFileSync(join(opts.root, '.env'), 'fixture')
@@ -129,11 +147,11 @@ test('Overview counts accessible workspace files only', async (t) => {
     ['demo.ai'],
   )
 })
-test('Sync uses current official manifests and enables Files', (t) => {
+test('Runtime uses current distribution manifests and enables Files', (t) => {
   const env = environment(fixture(t))
-  env.sync()
-  assert.equal(env.load().entries['plugin:files'].enabled, true)
-  assert.throws(() => env.toggle('plugin', 'files', false))
+  assert.equal(env.inspect().find(row => row.id === 'files').enabled, true)
+  env.toggle('plugin', 'files', false)
+  assert.equal(env.inspect().find(r=>r.id==='files').active,false)
 })
 
 test('Search respects paths, types, suffixes and exact ranking', async (t) => {
@@ -159,7 +177,7 @@ test('Search respects paths, types, suffixes and exact ranking', async (t) => {
     1,
   )
   assert.equal((await files.search('report', { kind: 'directory' })).length, 0)
-  await assert.rejects(files.search('report', { scope: '../' }))
+  await assert.rejects(files.search('report', { scope: 'bad\0path' }))
 })
 
 test('Project templates leave no partial output on failure', (t) => {
@@ -193,11 +211,11 @@ test('Permanent deletion protects roots and restricted paths', (t) => {
   assert.throws(() => files.remove({ path: 'outer', directory: true }))
   assert(fs.existsSync(join(opts.root, 'outer/sub/.studio')))
 })
-test('Only parent deletion can remove a regular .workspace.secret', (t) => {
+test('Only parent deletion can remove a regular .explorer.secret', (t) => {
   const opts = fixture(t)
   const files = filesystem(opts)
   const item = { path: 'studio-debug', directory: true }
-  const path = item.path + '/.workspace.secret'
+  const path = item.path + '/.explorer.secret'
   fs.mkdirSync(join(opts.root, item.path))
   fs.writeFileSync(join(opts.root, path), 'fixture')
   assert.throws(() => files.read(path), /protected/i)
@@ -205,7 +223,7 @@ test('Only parent deletion can remove a regular .workspace.secret', (t) => {
   assert.throws(() => files.rename({ path: item.path, name: 'renamed' }), /protected/i)
   for (const move of [true, false])
     assert.throws(() => files.transfer({ path: item.path, target: 'copy', move }), /protected/i)
-  const guarded = filesystem({ ...opts, fileRules: () => ({ files: '.workspace.secret' }) })
+  const guarded = filesystem({ ...opts, fileRules: () => ({ files: '.explorer.secret' }) })
   assert.throws(() => guarded.remove(item), /protected/i)
   const other = join(opts.root, item.path, 'other.secret')
   fs.writeFileSync(other, 'fixture')
@@ -417,7 +435,7 @@ test('Directory archives apply export filters and retain empty folders', async (
   assert.deepEqual(Object.keys(archive).sort(), ['empty/', 'note.txt'])
   assert.equal(Buffer.from(archive['note.txt']).toString(), 'masked')
   assert(unzipSync(directoryArchive(files, ''))['docs/note.txt'])
-  assert.throws(() => directoryArchive(files, '../'))
+  assert.throws(() => directoryArchive(files, 'bad\0path'))
   fs.symlinkSync('note.txt', join(opts.root, 'docs/link'))
   assert.throws(() => directoryArchive(files, 'docs'))
 })
@@ -425,8 +443,8 @@ test('Project exchange preserves assets and rejects damaged packages and collisi
   const { exchange } = await import('../../packages/services/projects.mjs')
   const opts = fixture(t),
     files = filesystem(opts)
-  const { template } = await import('../../plugins/interactive-document/src/model.ts')
-  const format = JSON.parse(fs.readFileSync('plugins/interactive-document/plugin.json')).portable
+  const { template } = await import('../../plugins/document/src/model.ts')
+  const format = JSON.parse(fs.readFileSync('plugins/document/plugin.json')).portable
   fs.mkdirSync(join(opts.root, 'Localized.ai/docs'), { recursive: true })
   const manifest = join(opts.root, 'Localized.ai/studio.json')
   const declare = (entry) => fs.writeFileSync(manifest, JSON.stringify({ version: 1, entry }))
@@ -435,7 +453,7 @@ test('Project exchange preserves assets and rejects damaged packages and collisi
     fs.writeFileSync(join(opts.root, 'Localized.ai/docs', name), name)
   const archive = Buffer.from(exchange(files, 'Localized.ai', format))
   exchange(files, 'Languages.ai', format, archive, [
-    { identify: { anyFiles: ['index.mdx', 'index.jsx'] } },
+    { identify: { anyFiles: ['index.mdx'] } },
   ])
   assert.equal(files.read('Languages.ai/docs/home-zh.mdx').text, 'home-zh.mdx')
   assert.equal(JSON.parse(files.read('Languages.ai/studio.json').text).entry, './docs/home.mdx')
@@ -449,8 +467,10 @@ test('Project exchange preserves assets and rejects damaged packages and collisi
     'index.jsx': 'export default () => null',
   }
   files.save({ path: 'React.ai', directory: true, text: '', template: jsx })
+  assert.throws(() => exchange(files, 'React.ai', format))
+  fs.writeFileSync(join(opts.root, 'React.ai/studio.json'), JSON.stringify({version:1,entry:'./index.mdx'}))
+  fs.writeFileSync(join(opts.root, 'React.ai/index.mdx'), "import Example from './index.jsx'\n\n<Example />")
   const react = Buffer.from(exchange(files, 'React.ai', format))
-  assert.throws(() => exchange(files, 'Refused.ai', { ...format, alternateEntries: [] }, react))
   exchange(files, 'ReactCopy.ai', format, react)
   exchange(files, 'Upper.AI', format, react)
   assert(exchange(files, 'Upper.AI', format).length > 0)
@@ -475,7 +495,7 @@ test('Project exchange preserves assets and rejects damaged packages and collisi
   assert.throws(() => exchange(files, 'Broken.ai', format, bytes))
   assert(!fs.existsSync(join(opts.root, 'Broken.ai')))
 })
-test('CLI enforces single workspace selection and checks tools', async (t) => {
+test('CLI enforces single explorer selection and checks tools', async (t) => {
   const { root } = fixture(t)
   const { main } = await import('../../packages/cli/main.mjs')
   const { toolsFor } = await import('../../packages/services/tools.mjs')
@@ -483,7 +503,6 @@ test('CLI enforces single workspace selection and checks tools', async (t) => {
   const child = join(root, 'child')
   fs.mkdirSync(child)
   const env = environment({ root: child, home: join(child, '.studio') })
-  env.sync()
   await assert.rejects(main(['doctor', '--child', 'child', '-w', root]), {
     code: 'ERR_PARSE_ARGS_UNKNOWN_OPTION',
   })
@@ -497,12 +516,12 @@ test('CLI enforces single workspace selection and checks tools', async (t) => {
     valid(
       {
         id: 'demo',
-        type: 'skill',
+        type: 'plugin',
         apiVersion: 1,
         version: '1.0.0',
         tools: ['../test'],
       },
-      'skill',
+      'plugin',
     ),
   )
 })
@@ -535,10 +554,10 @@ test('ZIP operations reject traversal, collisions and read-only writes', async (
   assert.equal(files.read('docs/a.txt').text, 'hello'.repeat(100))
 })
 
-test('Official service activation and revocation preserve filters', async (t) => {
+test('Authorized service activation and revocation preserve filters', async (t) => {
   const { serverProviders } = await import('../../packages/services/providers.mjs')
   const opts = fixture(t)
-  const catalog = environment(opts).official()
+  const catalog = environment(opts).productCatalog()
   const providers = await serverProviders(catalog, opts)
   const route = providers.routes.get('/vault')
   assert(route && !route.active)
@@ -546,7 +565,8 @@ test('Official service activation and revocation preserve filters', async (t) =>
   assert(count && providers.filters.some((row) => row.slot === 'file.guard'))
   providers.refresh([{ id: route.id, active: true, official: false }])
   assert(!route.active)
-  const active = [{ id: route.id, active: true, official: true }]
+  const active = [{ id: route.id, active: true }]
+  providers.bind(active[0])
   providers.refresh(active)
   assert(route.active)
   let disposed = 0
@@ -567,11 +587,10 @@ test('Official service activation and revocation preserve filters', async (t) =>
   )
 })
 
-test('Project skills require valid root markers and preserve existing text', async (t) => {
+test('Project discovery requires valid root markers and preserve existing text', async (t) => {
   const opts = fixture(t)
   const env = environment(opts)
-  env.sync()
-  const lock = fs.readFileSync(env.lock)
+  const lock = env.load()
   const file = join(opts.root, 'AGENTS.md')
   const begin = '<!-- studio:begin -->',
     end = '<!-- studio:end -->'
@@ -592,9 +611,10 @@ test('Project skills require valid root markers and preserve existing text', asy
     })
     return response.json()
   }
-  const skills = async () =>
-    (await call('bootstrap')).value.skills.filter((s) => s.active).map((s) => s.id)
-  assert.deepEqual(await skills(), [])
+  const connected = async () => (await call('bootstrap')).value.discoveryConnected
+  assert.equal(await connected(), false)
+  assert.match((await call('skillText', { id: 'document' })).value, /index.mdx/)
+  assert.equal((await call('bootstrap')).value.skills, undefined)
   assert(
     (
       await call('toggle', {
@@ -604,157 +624,77 @@ test('Project skills require valid root markers and preserve existing text', asy
       })
     ).error,
   )
-  assert((await call('connectSkills', {})).error)
+  assert((await call('connectDiscovery', {})).error)
   assert(!fs.existsSync(file))
-  const connect = () => call('connectSkills', { confirmed: true })
+  const discovery = args => call('connectDiscovery', args)
+  assert.equal((await call('bootstrap')).value.askDiscovery, true)
+  const catalog = (await discovery({ action: 'inspect' })).value
+  assert(catalog.guides.every(g => !g.enabled))
+  assert(catalog.guides.find(g => g.id === 'document').paths.includes('references/views.md'))
+  const change = { id:'document', enabled:true }
+  const preview = (await discovery({ action:'preview', ...change })).value
+  assert(!preview.text.includes('studio extension resolve'))
+  assert(!fs.existsSync(file))
+  const apply = {action:'apply', ...change, confirmed:true, token:preview.token}
+  assert((await discovery({...apply, id:'studio'})).error)
+  fs.writeFileSync(file, 'concurrent edit')
+  assert((await discovery(apply)).error)
+  assert.equal(fs.readFileSync(file,'utf8'),'concurrent edit')
+  fs.unlinkSync(file)
+  const connect = async () => {
+    const input = {id:'studio', enabled:true}
+    const plan = await discovery({action:'preview', ...input})
+    if (plan.error) return plan
+    return discovery({action:'apply', ...input, confirmed:true, token:plan.value.token})
+  }
   fs.symlinkSync(child, file)
-  assert.deepEqual(await skills(), [])
+  assert.equal(await connected(), false)
   assert((await connect()).error)
   fs.unlinkSync(file)
   for (const text of [begin, end, end + begin, begin + begin + end]) {
     fs.writeFileSync(file, text)
-    assert.deepEqual(await skills(), [])
+    assert.equal(await connected(), false)
     assert((await connect()).error)
     assert.equal(fs.readFileSync(file, 'utf8'), text)
   }
   fs.writeFileSync(file, 'Project rules\r\n')
-  assert.deepEqual(await skills(), [])
+  assert.equal(await connected(), false)
   assert((await connect()).value)
-  assert.deepEqual(await skills(), [])
-  const workbench = (await call('bootstrap')).value.skills.find((s) => s.id === 'studio-workbench')
-  assert(
-    (
-      await call('toggle', {
-        type: 'skill',
-        id: workbench.id,
-        enabled: true,
-        selectionVersion: workbench.selectionVersion,
-      })
-    ).value,
-  )
-  assert.deepEqual(await skills(), ['studio-workbench'])
+  assert.equal(await connected(), true)
+  assert.match((await call('skillText', { id: 'document' })).value, /index.mdx/)
   const body = fs.readFileSync(file, 'utf8')
   assert(body.startsWith('Project rules\r\n'))
   await connect()
   assert.equal(fs.readFileSync(file, 'utf8'), body)
-  assert.deepEqual(fs.readFileSync(env.lock), lock)
+  assert.deepEqual(env.load(), lock)
 })
 
-test('Development previews keep original skill sources and activation state', async (t) => {
-  const { connectSkills } = await import('../../packages/services/skill-guide.mjs')
+test('Discovery rejects filtered and read-only writes', async (t) => {
+  const { connectDiscovery } = await import('../../packages/services/skill-guide.mjs')
   const opts = fixture(t)
   const path = join(opts.root, 'AGENTS.md')
   fs.writeFileSync(path, 'Project rules')
   const filters = [{ slot: 'file.beforeWrite', match: () => true, apply: () => 'Filtered' }]
-  assert.throws(() => connectSkills(filesystem({ ...opts, filters }), opts.root), /cancel/i)
-  assert.throws(() => connectSkills(filesystem({ ...opts, readonly: true }), opts.root))
+  assert.throws(() => connectDiscovery(filesystem({ ...opts, filters }), opts.root), /cancel/i)
+  assert.throws(() => connectDiscovery(filesystem({ ...opts, readonly: true }), opts.root))
   assert.equal(fs.readFileSync(path, 'utf8'), 'Project rules')
 })
 
-test('Disabled development skills remain previewable and project setup preserves their origin and state', async (t) => {
-  const opts = { ...fixture(t), dev: true }
-  const env = environment(opts)
-  env.sync()
-  const ids = Object.keys(JSON.parse(fs.readFileSync(join(base, 'presets/skills.json'))))
-  for (const id of ids) env.toggle('skill', id, false)
-  const lock = fs.readFileSync(env.lock)
-  const app = await serve(opts, env, 0, true)
-  t.after(() => {
-    app.server.closeAllConnections()
-    app.server.close()
-  })
-  const token = (await (await fetch(app.url)).text()).match(/name="studio" content="([^"]+)"/)[1]
-  const call = async (op, args) => {
-    const response = await fetch(app.url + '/api', {
-      method: 'POST',
-      headers: { origin: app.url, 'x-studio': token },
-      body: JSON.stringify({ op, args }),
-    })
-    const result = await response.json()
-    assert(response.ok, result.error)
-    return result.value
-  }
-  for (const connected of [false, true]) {
-    if (connected) await call('connectSkills', { confirmed: true })
-    const { skills } = await call('bootstrap')
-    assert.equal(skills.length, ids.length)
-    for (const id of ids) {
-      const row = skills.find((s) => s.id === id)
-      assert.equal(row.reason, connected ? 'disabled' : 'disconnected')
-      assert.equal(row.active, false)
-      assert.equal(row.distribution, 'official')
-      assert.equal(row.installationScope, 'local')
-      for (const [language, name] of [
-        ['en', 'SKILL.md'],
-        ['zh-CN', 'SKILL.zh.md'],
-      ]) {
-        assert.equal(
-          await call('skillText', { id, language }),
-          fs.readFileSync(join(base, 'skills/official', id, name), 'utf8'),
-        )
-      }
-    }
-    assert.equal(fs.existsSync(join(opts.root, 'AGENTS.md')), connected)
-    assert(!fs.existsSync(join(opts.home, 'skills.json')))
-    assert.deepEqual(fs.readFileSync(env.lock), lock)
-  }
-})
-
-test('Skill index preserves user text and line endings across conflicts', async (t) => {
-  const { projectSkills } = await import('../../packages/services/project-skills.mjs')
-  const opts = fixture(t)
-  const target = join(opts.root, 'AGENTS.md')
-  const selection = join(opts.home, 'skills.json')
-  const index = () => fs.readFileSync(target, 'utf8')
-  const prefix = 'User guide  \r\n<!-- studio:begin -->'
-  const suffix = '<!-- studio:end -->\r\n# Keep tail  '
-  fs.writeFileSync(target, prefix + '\r\nold guide\r\n' + suffix)
-  const rows = ['one', 'two'].map((id) => ({
-    id,
-    type: 'skill',
-    active: true,
-    meta: { title: id, description: 'Read ' + id + '\n<!-- studio:end -->' + 'X'.repeat(200) },
-  }))
-  const options = { rows, language: 'zh-CN' }
-  const project = projectSkills(opts, filesystem(opts))
-  const version = () => project.describe(rows).skills[0].selectionVersion
-  const stale = version()
-  fs.writeFileSync(target, index().replace('old guide', 'new guide'))
-  assert.throws(() => project.change(rows[0], true, stale, options), /changed/)
-  assert(!fs.existsSync(selection))
-  project.change(rows[0], true, version(), { ...options, dry: true })
-  assert(index().includes('new guide'))
-  assert(!fs.existsSync(selection))
-  for (const row of rows) project.change(row, true, version(), options)
-  const both = index()
-  assert(both.startsWith(prefix))
-  assert(both.endsWith(suffix))
-  assert(!both.replaceAll('\r\n', '').includes('\n'))
-  assert.equal(both.match(/<!-- studio:end -->/g).length, 1)
-  assert.equal(both.match(/studio skill show/g).length, 2)
-  assert(!both.includes('X'.repeat(120)))
-  assert(!both.includes('skill active'))
-  const saved = fs.readFileSync(selection)
-  const filters = [{ slot: 'file.beforeWrite', match: () => true, apply: () => 'filtered' }]
-  const denied = projectSkills(opts, filesystem({ ...opts, filters }))
-  assert.throws(() => denied.change(rows[0], false, version(), options), /cancel/i)
-  assert.equal(index(), both)
-  assert.deepEqual(fs.readFileSync(selection), saved)
-  for (const flag of ['pending', 'changed', 'removed']) {
-    project.syncIndex([{ ...rows[0], [flag]: true }, rows[1]], 'zh-CN')
-    assert(!index().includes('show one'))
-    assert(index().includes('show two'))
-    project.syncIndex(rows, 'zh-CN')
-    assert.equal(index(), both)
-  }
-  for (const row of rows) project.change(row, false, version(), options)
-  assert.equal(index(), prefix + '\r\n' + suffix)
+test('Discovery preserves CRLF and rejects concurrent edits', async t => {
+  const {connectDiscovery,guideRevision} = await import('../../packages/services/skill-guide.mjs')
+  const opts=fixture(t), files=filesystem(opts), file=join(opts.root,'AGENTS.md')
+  fs.writeFileSync(file,'prefix\r\n<!-- studio:begin -->\r\nold\r\n<!-- studio:end -->\r\nsuffix')
+  const revision=guideRevision(files)
+  connectDiscovery(files,opts.root,{revision})
+  const result=fs.readFileSync(file,'utf8')
+  assert(!result.replaceAll('\r\n','').includes('\n'))
+  assert(result.startsWith('prefix') && result.endsWith('suffix'))
+  assert.throws(()=>connectDiscovery(files,opts.root,{revision}),/changed/)
 })
 
 test('Startup refreshes valid root indexes without following links', async (t) => {
   const opts = fixture(t)
   const env = environment(opts)
-  env.sync()
   const guide = join(opts.root, 'AGENTS.md')
   const child = join(opts.root, 'child')
   fs.mkdirSync(child)
@@ -792,11 +732,10 @@ test('Startup refreshes valid root indexes without following links', async (t) =
   assert.equal(fs.readFileSync(guide, 'utf8'), stale)
   const selection = join(opts.home, 'skills.json')
   assert(!fs.existsSync(selection))
+  fs.mkdirSync(opts.home,{recursive:true})
   fs.writeFileSync(selection, '{broken')
-  const warning = t.mock.method(console, 'warn', () => {})
   await start()
-  assert(warning.mock.calls.some(({ arguments: args }) => String(args[0]).includes('AGENTS.md')))
-  assert.equal(fs.readFileSync(guide, 'utf8'), stale)
+  assert.match(fs.readFileSync(guide, 'utf8'), /studio extension list/)
   assert.equal(fs.readFileSync(selection, 'utf8'), '{broken')
 })
 
@@ -921,9 +860,91 @@ test('Search and overview skip excluded entries before reading file headers', as
   })
   for (const name of ['one', 'two']) fs.writeFileSync(join(opts.root, name), 'text')
   await files.search('two')
-  assert.deepEqual(checked, ['two'])
+  assert.deepEqual(checked, [join(opts.root,'two')])
   checked.length = 0
   await files.overview()
-  assert(!checked.includes('two'))
-  assert(checked.includes('one'))
+  assert(!checked.includes(join(opts.root,'two')))
+  assert(checked.includes(join(opts.root,'one')))
+})
+
+test('Absolute and relative paths share versions across directories and empty windows', (t) => {
+  const opts = fixture(t)
+  const cwd = join(opts.root,'A')
+  const peer = join(opts.root,'B')
+  fs.mkdirSync(cwd)
+  fs.mkdirSync(peer)
+  const path = join(peer,'report #1.txt')
+  const files = filesystem({...opts, root:cwd})
+  const empty = filesystem({...opts, root:'', detached:true})
+  const relative = '../B/report #1.txt'
+  files.save({path:relative,text:'first'})
+  const filtered = filesystem({...opts, root:cwd,filters:[{
+    slot:'file.afterRead',match:name=>name===path,apply:(_,value)=>({...value,text:'masked'})
+  }]})
+  assert.equal(filtered.read(relative).text,'masked')
+  assert.equal(filtered.read(path).text,'masked')
+  const first = empty.read(path)
+  assert.deepEqual(files.read(relative),first)
+  assert.equal(files.list('../B')[0].path,path)
+  assert.equal(empty.list(peer)[0].path,path)
+  assert.throws(()=>empty.read(relative),/DIRECTORY_REQUIRED/)
+  empty.save({path,revision:first.revision,text:'second'})
+  assert.throws(()=>files.save({path:relative,revision:first.revision,text:'old'}),/modified/)
+  assert.throws(()=>filesystem({...opts,root:cwd,readonly:true}).save({path,text:'no'}),/Read-only/)
+  fs.symlinkSync(peer,join(cwd,'alias'))
+  assert.throws(()=>files.read(join(cwd,'alias','report #1.txt')),/links/)
+  assert.throws(()=>empty.read(join(opts.home,'config.json')),/Protected/)
+  assert.throws(()=>files.save({path:join(peer,'.env'),text:'no'}),/Protected/)
+  files.transfer({path,target:'copy.txt'})
+  assert.equal(files.read('copy.txt').text,'second')
+  const renamed = empty.rename({path,name:'renamed.txt'})
+  assert.equal(renamed,join(peer,'renamed.txt'))
+  empty.remove({path:renamed,directory:false})
+  assert(!fs.existsSync(renamed))
+})
+
+test('Development reads compiled defaults without replacing user links', t => {
+  const opts = fixture(t)
+  const env = environment({...opts, dev:true})
+  fs.mkdirSync(join(opts.home,'plugins'), {recursive:true})
+  const alias = join(opts.home,'plugins/layout')
+  fs.symlinkSync(opts.root, alias)
+  assert.equal(env.inspect().find(r => r.id === 'layout').path, join(base,'dist/plugins/layout'))
+  assert(fs.lstatSync(alias).isSymbolicLink())
+  assert(!fs.existsSync(env.lock))
+})
+
+test('Third party guide summaries are opt-in, versioned, independent and pruned on disable', async t => {
+  const {guideCatalog} = await import('../../packages/cli/extension-query.mjs')
+  const {connectDiscovery, discoveryState} = await import('../../packages/services/skill-guide.mjs')
+  const opts = fixture(t)
+  const files = filesystem(opts)
+  const path = join(opts.root, 'AGENTS.md')
+  const vendor = join(opts.root,'vendor')
+  fs.mkdirSync(join(vendor,'skill/docs/deep'), {recursive:true})
+  const row = {id:'vendor',type:'plugin',active:true,path:vendor,
+    meta:{skill:'skill/SKILL.md',resources:['skill/docs/deep/topic.md','skill/docs/deep/topic.zh.md']}}
+  const catalog = () => guideCatalog([row],'en')
+  const entry = description => fs.writeFileSync(join(vendor,row.meta.skill),
+    '---\ndescription: ' + description + '\n---\n\n# Do not inject the guide body')
+  entry('Edit store themes')
+  fs.writeFileSync(path,'Existing instructions\r\n')
+  const change = {id:'vendor',enabled:true}
+  const preview = connectDiscovery(files,opts.root,{...change,catalog:catalog(),preview:true})
+  assert(!fs.readFileSync(path,'utf8').includes('studio'))
+  const apply = () => connectDiscovery(files,opts.root,{...change,catalog:catalog(),token:preview.token})
+  entry('Changed summary')
+  assert.throws(apply,/changed/)
+  entry('Bad <!-- tag -->')
+  assert.throws(apply,/unavailable/)
+  entry('Edit store themes')
+  apply()
+  const state = discoveryState(filesystem({...opts, readonly:true}), opts.root, catalog())
+  assert.deepEqual(state.guides.map(g=>g.enabled),[false,true])
+  assert.deepEqual(state.guides[1].paths,['docs/deep/topic.md'])
+  assert.match(state.actual,/Edit store themes/)
+  assert.doesNotMatch(state.actual,/Do not inject|studio extension resolve/)
+  row.active=false
+  connectDiscovery(files,opts.root,{connect:false,catalog:catalog()})
+  assert.equal(fs.readFileSync(path,'utf8'),'Existing instructions\r\n')
 })

@@ -26,9 +26,8 @@ test('Privacy in the browser: vault, review, export and lock', async (t) => {
   })
   const root = join(temp, 'work')
   fs.mkdirSync(root)
-  const opts = { base, root, home: join(temp, '.studio'), wid: hash(root) }
+  const opts = { base, root, home: join(temp, '.studio') }
   const env = environment(opts)
-  env.sync()
   app = await serve(opts, env, 0, true)
   browser = await chromium.launch(
     process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
@@ -46,6 +45,7 @@ test('Privacy in the browser: vault, review, export and lock', async (t) => {
   const panel = layout.frameLocator('[data-plugin="privacy"][data-surface="settings"]')
   await panel.locator('[name=password]').fill('fictional-only')
   await panel.locator('[name=repeat]').fill('fictional-only')
+  await panel.locator('[type=submit]').first().hover()
   await panel.locator('[type=submit]').first().click()
   // Use the same ordinary host file APIs before, during and after a human reveal.
   const path = 'contact.txt',
@@ -327,6 +327,7 @@ test('Privacy in the browser: vault, review, export and lock', async (t) => {
   assert(textCopy.includes('Contact ') && !textCopy.includes(secret))
   await button(panel, 'Lock').click()
   await panel.locator('[name=password]').waitFor()
+  assert.equal(await panel.locator('[name=repeat]').count(), 0)
   assert.equal(await panel.locator('video').count(), 0)
   assert.equal(
     await panel.getByRole('button', { name: 'Replace common sensitive data' }).count(),
@@ -334,6 +335,7 @@ test('Privacy in the browser: vault, review, export and lock', async (t) => {
   )
   await verifyFiles()
   await panel.locator('[name=password]').fill('fictional-only')
+  await panel.locator('[type=submit]').first().hover()
   await panel.locator('[type=submit]').first().click()
   await button(panel, 'Lock').waitFor()
   await page.setViewportSize({ width: 390, height: 680 })
@@ -345,9 +347,9 @@ test('Privacy in the browser: vault, review, export and lock', async (t) => {
   await page.setViewportSize({ width: 1280, height: 860 })
   await api('save', { path: 'repeat.txt', text: 'second note' })
   await api('save', { path: 'manual.txt', text: 'blue moon' })
-  await page.goto(app.url + '/#workspace')
+  await page.goto(app.url + '/#explorer')
   await page.reload()
-  const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+  const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
   await ws.getByRole('treeitem', { name: 'manual.txt', exact: true }).locator('.tree-name').click()
   const view = ws.frameLocator('iframe[data-plugin="files"][data-surface="page"]:visible')
   const overlay = layout.frameLocator('[data-plugin="privacy"][data-surface="overlay"]')

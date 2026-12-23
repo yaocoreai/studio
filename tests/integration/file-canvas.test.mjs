@@ -1,22 +1,22 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { centeredView, restoreCanvas, origin } from '../../plugins/workspace/src/canvas-state.ts'
+import { centeredView, restoreCanvas, origin } from '../../plugins/explorer/src/canvas-state.ts'
 import { pairFor, sameType } from '../../plugins/files/src/difference.ts'
 
 test('Workspace mode slots do not pass file contents to their providers', () => {
-  const { workspace, files } = JSON.parse(readFileSync('dist/official.json', 'utf8'))
-  for (const id of ['workspace.canvas', 'workspace.difference']) {
-    const slots = workspace.exposes.slots.filter((slot) => slot.id === id)
+  const { explorer, files } = JSON.parse(readFileSync('dist/catalog.json', 'utf8'))
+  for (const id of ['explorer.canvas', 'explorer.difference']) {
+    const slots = explorer.exposes.slots.filter((slot) => slot.id === id)
     assert.equal(slots.length, 1)
     assert.equal(slots[0].multiple, false)
     assert.equal(slots[0].context, undefined)
   }
   assert.deepEqual(
     files.contributions.filter((row) =>
-      ['workspace.canvas', 'workspace.difference'].includes(row.slot),
+      ['explorer.canvas', 'explorer.difference'].includes(row.slot),
     ),
-    [{ slot: 'workspace.difference', id: 'files.difference', render: true }],
+    [{ slot: 'explorer.difference', id: 'files.difference', render: true }],
   )
   assert(
     !files.contributions.some((row) => row.slot === 'layout.overlay' && row.id === 'comparison'),

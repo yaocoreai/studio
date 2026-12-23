@@ -40,6 +40,13 @@ export const documentStyles = `
 :where(.markdown-preview code) { padding: .12em .3em; border-radius: 4px; }
 :where(.markdown-preview pre) { padding: 16px; overflow: auto; border-radius: 6px; }
 :where(.markdown-preview pre code) { padding: 0; background: transparent; }
+:where(.markdown-preview table) { border-collapse: collapse; width: 100%; margin: 1em 0; }
+:where(.markdown-preview .document-table-scroll) { max-width: 100%; min-width: 0; overflow-x: auto; margin: 1em 0; }
+:where(.markdown-preview .document-table-scroll > table) { width: max-content; min-width: 100%; margin: 0; }
+:where(.markdown-preview .document-table-scroll :is(th,td)) { min-width: 8em; max-width: 32em; }
+:where(.markdown-preview :is(th,td)) { border: 1px solid var(--line); padding: .4em .75em; }
+:where(.markdown-preview th) { background: var(--hover); font-weight: 600; }
+:where(.markdown-preview tbody > tr:nth-child(even)) { background: color-mix(in srgb, var(--hover) 55%, var(--surface)); }
 :where(.markdown-preview hr) { margin: 1.5em 0; border: 0; border-top: 1px solid var(--line); }
 :where(.markdown-preview img) { display: block; max-width: 100%; height: auto; }
 :where(.markdown-preview > :first-child) { margin-top: 0; }

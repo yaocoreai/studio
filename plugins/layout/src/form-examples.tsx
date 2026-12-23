@@ -388,7 +388,7 @@ export function Validated() {
           placeholder="Studio"
         />
       </Field>
-      <input type="hidden" name="source" value="gallery" />
+      <Input type="hidden" name="source" value="gallery" />
       <div className="demo-row">
         <Button variant="primary" type="submit">
           {t('Submit')}
@@ -587,7 +587,7 @@ export function HiddenField() {
         show(JSON.stringify(Object.fromEntries(new FormData(e.currentTarget))))
       }}
     >
-      <input type="hidden" name="source" value="studio" />
+      <Input type="hidden" name="source" value="studio" />
       <small className="text-center">
         {t('Hidden values are included in the form data.')}
       </small>

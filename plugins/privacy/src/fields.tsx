@@ -1,4 +1,5 @@
 import {
+  InlineMessage,
   Disclosure,
   IconButton,
   Shadcn as UiKit,
@@ -178,7 +179,7 @@ export function Rules({ token }: { token: string }) {
           >
             Save keywords
           </Button>
-          {words.error && <small role="alert">{words.error}</small>}
+          {words.error && <InlineMessage as="small" kind="alert">{words.error}</InlineMessage>}
         </div>
       </Disclosure>
       <Disclosure title={<>Regex redaction · {draft.regexRules.length} rules</>}>
@@ -233,7 +234,7 @@ export function Rules({ token }: { token: string }) {
           >
             Save privacy rules
           </Button>
-          {rules.error && <small role="alert">{rules.error}</small>}
+          {rules.error && <InlineMessage as="small" kind="alert">{rules.error}</InlineMessage>}
         </div>
       </Disclosure>
     </>
@@ -244,7 +245,7 @@ export function Restore({ token, id, name }: { token: string; id: string; name: 
   const [path, set] = useState(name),
     [status, show] = useState('')
   return (
-    <Disclosure title={"Save decrypted copy to workspace"}>
+    <Disclosure title={"Save decrypted copy to folder"}>
       <p>AI and other tools can read plaintext. The encrypted file stays intact. Existing files will not be overwritten.</p>
       <Input aria-label={"Plaintext destination"} value={path} onChange={(e) => set(e.target.value)} />
       <Button
@@ -261,7 +262,7 @@ export function Restore({ token, id, name }: { token: string; id: string; name: 
       >
         Confirm saving plaintext
       </Button>
-      {status && <small role="alert">{status}</small>}
+      {status && <InlineMessage as="small" kind="alert">{status}</InlineMessage>}
     </Disclosure>
   )
 }

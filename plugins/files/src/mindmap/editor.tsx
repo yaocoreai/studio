@@ -3,7 +3,7 @@ import { Exchange } from './exchange'
 import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import {
   Slot,
-  copyText,
+  useExtensionActions,
   editHistory,
   projectFiles,
   readStream,
@@ -18,12 +18,13 @@ import { useMapViewport } from './viewport'
 import { Connections, useAppearance } from './appearance'
 import { Glyph } from './icons'
 import {
+  ActionTooltip, InlineMessage,
   useLabels,
   LoadingState,
   Button,
   Input,
   IconButton,
-  StatusBar,
+  ResourceStatus,
   Toolbar,
 } from '@studio/ui'
 import { Controls, entry } from './shared'
@@ -50,6 +51,7 @@ function Editor({
   item: Item
   initial: ProjectText & { root: Topic; size?: number }
 }) {
+  const actions = useExtensionActions()
   const studio = useStudio()
   const t = useLabels()
   const [history, setHistory] = useState(() =>
@@ -453,7 +455,7 @@ function Editor({
             />
           ) : (
             <Button
-              title={locked ? node.title : hint}
+              tooltip={locked ? node.title : hint}
               draggable={draggable}
               onDoubleClick={() => {
                 if (!locked) {
@@ -717,9 +719,11 @@ function Editor({
           }
         }
       >
-        <b className="min-w-0 truncate" title={item.name}>
-          {item.name}
-        </b>
+        <ActionTooltip label={item.name}>
+          <b className="min-w-0 truncate">
+            {item.name}
+          </b>
+        </ActionTooltip>
         <Toolbar
           className="min-w-0 max-w-[80%] shrink-0 overflow-x-auto"
           style={{
@@ -781,8 +785,8 @@ function Editor({
         </div>
       </div>
       {(error || readError) && (
-        <div
-          role="alert"
+        <InlineMessage
+          as="div" kind="alert"
           style={{
             padding: 8,
             overflowWrap: 'anywhere',
@@ -794,7 +798,7 @@ function Editor({
           {error && editable && (
             <Button onClick={() => fail('')}>{t('Retry save')}</Button>
           )}
-        </div>
+        </InlineMessage>
       )}
       <footer
         style={{
@@ -805,41 +809,7 @@ function Editor({
           color: 'hsl(var(--muted-foreground))',
         }}
       >
-        <StatusBar>
-          <Button
-            size="xs"
-            title={item.path}
-            aria-label={t('Copy relative path') + ' ' + item.path}
-            style={{
-              minWidth: 0,
-              flex: 1,
-              justifyContent: 'flex-start',
-              fontWeight: 400,
-            }}
-            onClick={async (event) => {
-              const label = event.currentTarget.querySelector('span')
-              try {
-                await copyText(item.path)
-                studio.notice(t('Path copied'), 'success')
-              } catch {
-                if (!label?.isConnected) return
-                const selection = window.getSelection()
-                selection?.selectAllChildren(label)
-                studio.notice(
-                  selection?.toString() === item.path
-                    ? t(
-                        'Path selected. Press ⌘C or Ctrl+C to copy.',
-                      )
-                    : t('Copy failed. Check clipboard permissions.'),
-                  'warning',
-                )
-              }
-            }}
-          >
-            <span className="truncate" style={{ userSelect: 'text' }}>
-              {item.path}
-            </span>
-          </Button>
+        <ResourceStatus item={item} reveal={() => actions.run('explorer.reveal-resource',{path:item.path}).catch(e=>studio.notice(e.message,'error'))}>
           <Slot name="file.status" {...context} />
           <span>
             {readonly
@@ -855,7 +825,7 @@ function Editor({
           <span style={{ whiteSpace: 'nowrap' }}>
             {bytes < 1024 ? bytes + ' B' : (bytes / 1024).toFixed(1) + ' KB'}
           </span>
-        </StatusBar>
+        </ResourceStatus>
       </footer>
     </section>
   )
@@ -919,10 +889,10 @@ export default function Project({ item }: { item: Item }) {
   )
   if (error)
     return (
-      <div role="alert">
+      <InlineMessage as="div" kind="alert">
         <MapError message={error} />
         <Button onClick={() => retry((n) => n + 1)}>{t('Retry')}</Button>
-      </div>
+      </InlineMessage>
     )
   return data?.path === item.path ? (
     <Editor key={item.path} item={item} initial={data} />

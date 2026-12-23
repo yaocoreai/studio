@@ -1,6 +1,6 @@
 type Target = { path: string; fragment: string } | { url: string }
 
-export function resolveDocumentLink(source: string, href: string): Target | undefined {
+export function resolveDocumentLink(source: string, href: string, cwd = ''): Target | undefined {
   if (!source || !href || href.length > 2048 || /[\\\x00-\x1f]/.test(href)) return
   try {
     if (/^https?:\/\//i.test(href)) {
@@ -17,6 +17,7 @@ export function resolveDocumentLink(source: string, href: string): Target | unde
     for (const part of relative.split('/')) {
       if (!part || part === '.') continue
       if (part === '..') {
+        if (!parts.length && cwd.startsWith('/')) parts.push(...cwd.split('/'))
         if (!parts.pop()) return
       } else if (part.startsWith('.') || part.trim() !== part) return
       else parts.push(part)

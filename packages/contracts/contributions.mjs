@@ -1,3 +1,5 @@
+import {validateAppearance} from './appearance.mjs'
+import { allowsViewReplacement } from './slot-policy.mjs'
 import { formValues } from './forms.mjs'
 // Serializable contributions shared by compiled and declarative extensions.
 const identifier = /^[a-zA-Z][\w.-]{0,127}$/
@@ -33,6 +35,7 @@ export function contributions(meta, providers = []) {
       const kind = meta.ext ? 'resource' : 'page'
       for (const provider of providers) {
         for (const row of provider.viewDefaults?.[kind] || []) {
+          if (rows.some((r) => r.slot === row.slot && r.id === meta.id)) continue
           rows.push({
             ...row,
             id: meta.id,
@@ -46,8 +49,27 @@ export function contributions(meta, providers = []) {
   return rows
 }
 export function validateContributions(meta) {
+  if (meta.viewDefaults !== undefined) {
+    const defaults = meta.viewDefaults
+    if (!defaults || typeof defaults !== 'object' || Array.isArray(defaults))
+      throw Error('Invalid view defaults')
+    for (const [kind, entries] of Object.entries(defaults)) {
+      if (!['page','resource'].includes(kind) || !Array.isArray(entries))
+        throw Error('Invalid view defaults')
+      const seen = new Set()
+      for (const row of entries) {
+        if (!row || !meta.exposes?.slots?.some(s=>s.id === row.slot) ||
+            !allowsViewReplacement(row.slot) || row.slot === 'shell.root' ||
+            seen.has(row.slot) || Object.keys(row).some(k=>!['slot','render'].includes(k)) ||
+            (row.render !== undefined && typeof row.render !== 'boolean'))
+          throw Error('Invalid default slot')
+        seen.add(row.slot)
+      }
+    }
+  }
   const keys = new Set()
   for (const row of contributions(meta)) {
+    if(row.replaces!==undefined && (!row.render || !allowsViewReplacement(row.slot) || typeof row.replaces!=='string' || !/^[a-z][a-z0-9-]{0,62}$/.test(row.replaces) || row.replaces===meta.id))throw Error('Invalid replacement owner')
     if (!identifier.test(row.slot) || !identifier.test(row.id)) throw Error("Invalid slot contribution")
     if (row.slot === 'resource.types' || row.slot === 'resource.converters') {
       if (
@@ -90,6 +112,9 @@ export function validateContributions(meta) {
         row.render)
     )
       throw Error('INVALID_INPUT')
+    validateAppearance(row,meta.resources)
+    if(row.acceptsUri!==undefined && (row.acceptsUri!==true||!meta.viewBundle||!row.render||meta.id==='file'||meta.contributes.slots.filter(r=>r.acceptsUri).length!==1))throw Error('Invalid URI receiver')
+    if(row.tree!==undefined && (row.slot!=='project.types'||row.tree!==true||!meta.provides?.some(s=>s.resourceOperation==='list' && (s.protocol??meta.id)===meta.id)))throw Error('Project tree requires a list provider')
     if (row.slot === 'ui.languages') {
       if (
         !/^[a-z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(row.id) ||
@@ -124,7 +149,7 @@ export function validateContributions(meta) {
     )
       throw Error("Invalid resource match")
     if (
-      row.role !== undefined &&
+      row.slot !== 'ui.fonts' && row.role !== undefined &&
       !['primary', 'alternative', 'editor', 'fallback'].includes(row.role)
     )
       throw Error("Invalid contribution role")

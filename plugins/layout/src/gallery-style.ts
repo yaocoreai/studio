@@ -69,9 +69,6 @@ export const styles = /* CSS */ `
 .demo-art {overflow:hidden;display:flex;align-items:center;justify-content:center;color:#181713;border-radius:6px}
 .demo-art span {font-size:42px;letter-spacing:-4px;font-weight:850;transform:rotate(-12deg)}
 .demo-art b {position:absolute;right:8px;bottom:5px;font-size:10px}
-.demo-sheet {position:fixed;z-index:50;display:flex;flex-direction:column;gap:18px;background:var(--surface);padding:24px}
-.demo-sheet.right {inset:0 0 0 auto;width:min(100%,380px)}
-.demo-sheet.bottom {inset:auto 0 0;min-height:260px}
 .demo-code,.demo-markdown,.gallery .tiptap,.demo-stack .tiptap {border-radius:7px;border:1px solid var(--line);background:var(--surface);padding:12px;width:100%;overflow:auto;min-height:100px}
 .demo-code {padding:0;height:180px;overflow:hidden}
 .demo-stack .tiptap ul {list-style:disc;padding-left:20px}

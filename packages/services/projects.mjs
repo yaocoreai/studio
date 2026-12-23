@@ -108,7 +108,7 @@ function collectEntries(files, path, rows, skipManaged = false, includeHidden = 
       check(!f.blocked, "Cannot export links")
       const { p: file, managed } = files.locate(f.path)
       if (skipManaged && managed) continue
-      check(!managed, "Cannot export workspace environment")
+      check(!managed, "Cannot export folder environment")
       check(++count <= 2048, "Archive exceeds 2,048 entries")
       if (f.dir) {
         rows[name + '/'] = new Uint8Array()
@@ -249,7 +249,7 @@ export function archiveOperation(
   readonly = false,
   includeHidden = [],
 ) {
-  check(!readonly && typeof path === 'string', "Read-only workspace")
+  check(!readonly && typeof path === 'string', "Read-only window")
   const parent = path && dirname(path) !== '.' ? dirname(path) : ''
   const relative = (leaf) => (parent ? parent + '/' + leaf : leaf)
   if (action === 'compress') {

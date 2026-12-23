@@ -1,5 +1,5 @@
 import { currentText } from '@studio/sdk'
-import { Slider } from '@studio/ui'
+import { InlineMessage, Slider } from '@studio/ui'
 import { useModels } from './ai'
 import { Disclosure, Shadcn as UiKit } from '@studio/ui'
 import { tracker, boxes, type Region } from './motion'
@@ -393,7 +393,7 @@ export function Review({ blob, name, save, detect, token }: Props) {
         {audio ? "Generate copy with interval muted" : "Generate masked copy"}
       </Button>
       {running && video && <Button onClick={() => abort.current?.abort()}>Cancel generation</Button>}
-      {message && <p role="alert">{message}</p>}
+      {message && <InlineMessage as="p" kind="alert">{message}</InlineMessage>}
       {out && result && (
         <>
           {video || audio ? (

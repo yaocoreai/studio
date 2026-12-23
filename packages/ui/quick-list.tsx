@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
-import { Button, Input, Modal } from './index'
+import { ActionTooltip, Button, Input, Modal } from './index'
 import { shortcutLabel } from '@studio/sdk'
 
 /** Render a portable keybinding using the platform's modifier labels. */
@@ -106,16 +106,15 @@ export function QuickList({
               onClick={() => onSelect(r.id)}
             >
               <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                <span className="truncate font-medium" title={r.label}>
-                  {r.label}
-                </span>
+                <ActionTooltip label={r.label}>
+                  <span className="truncate font-medium">{r.label}</span>
+                </ActionTooltip>
                 {r.detail && (
-                  <small
-                    className="max-w-[44%] shrink-0 truncate text-xs text-muted-foreground"
-                    title={r.detail}
-                  >
-                    {r.detail}
-                  </small>
+                  <ActionTooltip label={r.detail}>
+                    <small className="max-w-[44%] shrink-0 truncate text-xs text-muted-foreground">
+                      {r.detail}
+                    </small>
+                  </ActionTooltip>
                 )}
               </span>
               {r.keys && <ShortcutBadge keys={r.keys} />}

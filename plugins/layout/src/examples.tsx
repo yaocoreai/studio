@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useStudio, readStream, writeStream } from '@studio/sdk'
 import {
   DialogActions,
+  PopoverPanel,
+  StatusOverlay,
   Button,
   Table,
   Progress,
@@ -87,27 +89,25 @@ export function Layers() {
   const t = useLabels(),
     s = useStudio()
   const info = t('Details')
+  const [open, setOpen] = useState(false)
+  const [hint, setHint] = useState(false)
   return (
     <>
       <Button tooltip={info} onClick={() => s.notice(info)}>
         <Info />
         {t('Hint')}
       </Button>
-      <UI.Popover>
-        <UI.PopoverTrigger asChild>
-          <Button variant="outline">
-            <PanelsTopLeft />
-            {t('Popover')}
-          </Button>
-        </UI.PopoverTrigger>
-
-        <UI.PopoverContent sideOffset={8} aria-label={info}>
-          <div className="p-3">
-            <b>{info}</b>
-            <p className="mt-1">Studio UI · shadcn/ui</p>
-          </div>
-        </UI.PopoverContent>
-      </UI.Popover>
+      <PopoverPanel
+        label={info}
+        open={open}
+        onOpenChange={setOpen}
+        trigger={<Button variant="outline"><PanelsTopLeft />{t('Popover')}</Button>}
+      >
+        <b>{info}</b>
+        <p className="mt-1">Studio UI · shadcn/ui</p>
+      </PopoverPanel>
+      <Button aria-pressed={hint} onClick={() => setHint(!hint)}>StatusOverlay</Button>
+      {hint && <StatusOverlay>{info}</StatusOverlay>}
     </>
   )
 }
@@ -227,7 +227,7 @@ export function Workbench() {
     ext: '',
   }
   const child = {
-    name: 'Studio-workspace-long-file-name.md',
+    name: 'Studio-explorer-long-file-name.md',
     path: 'docs/a.md',
     dir: false,
     ext: '.md',
@@ -305,7 +305,7 @@ export function Transfer() {
         />
       </label>
       <StatusBar>
-        {status || t('Writes to the current workspace')}
+        {status || t('Writes to the current folder')}
       </StatusBar>
     </div>
   )

@@ -56,20 +56,20 @@ function PromptRequest({
   external,
   ...options
 }: PromptProps & { external: boolean }) {
-  const { run, officialView } = useStudio()
+  const { run, commandBridge } = useStudio()
   const actions = useExtensionActions()
   const callbacks = useRef({ onConfirm, onCancel, onError, actions })
   callbacks.current = { onConfirm, onCancel, onError, actions }
   const [id] = useState(() => crypto.randomUUID())
   useCommand('prompt.reply.' + id, (result: Result | null) => {
-    if (!officialView || options.busy) return
+    if (!commandBridge || options.busy) return
     if (!result) onCancel()
     else if (!options.disabled) onConfirm(result)
   })
   const payload = JSON.stringify(options)
   useEffect(() => {
     const { busy, disabled, ...input } = JSON.parse(payload)
-    if (officialView) {
+    if (commandBridge) {
       run('layout.prompt', { id, options: JSON.parse(payload), external })
       return
     }
@@ -92,12 +92,12 @@ function PromptRequest({
       },
     )
     return () => controller.abort()
-  }, [run, id, payload, officialView, external])
+  }, [run, id, payload, commandBridge, external])
   useEffect(
     () => () => {
-      if (officialView) run('layout.prompt', { id })
+      if (commandBridge) run('layout.prompt', { id })
     },
-    [run, id, officialView],
+    [run, id, commandBridge],
   )
   return null
 }

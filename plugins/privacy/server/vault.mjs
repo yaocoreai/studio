@@ -5,6 +5,7 @@ import { fileEnvelope, prefixSize } from './envelope.mjs'
 import {
   fieldStore,
   validateRules,
+  rangeGuard,
   presetRules,
   localMatches,
   eligible,
@@ -34,7 +35,7 @@ import {
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto'
-import { check, keychain, privateStorage, inside, hash, userStudioHome } from '@studio/sdk/server.mjs'
+import { check, keychain, privateStorage, inside, hash, userStudioHome } from '@studio/sdk/server'
 
 const randomId = () => randomBytes(16).toString('base64url')
 const derive = (material, id, purpose) =>
@@ -278,7 +279,7 @@ export function vault({ root, readonly, keyBase, now = Date.now }) {
       } catch {}
     }
   }
-  // One vault per OS user. Workspace selection only scopes the file statistics.
+  // One vault per OS user. Explorer selection only scopes the file statistics.
   const userHome = userStudioHome(keyBase)
   const privacy = join(userHome, 'privacy')
   const dir = join(privacy, 'vault')
@@ -438,14 +439,16 @@ export function vault({ root, readonly, keyBase, now = Date.now }) {
     if (!store.settings()[option] && !hasFields(text)) return text
     return store.protect(path, text).text
   }
-  const filters = [
-    ...readFilters(() => {
+  const previewSettings = () => {
       if (!current && present()) check(!load().customRules, "Unlock the vault to load custom rules")
       return current ? fieldStore(session(current.token).db).settings() : {}
-    }),
+    }
+  const filters = [
+    ...readFilters(previewSettings),
     ...['beforeWrite', 'beforeImport'].map((kind) => ({
       slot: 'file.' + kind,
       match: (path) => eligible(path) && present(),
+      createRangeGuard: path => rangeGuard(path,previewSettings),
       apply: (path, text, context) =>
         protectOnWrite(path, text, kind === 'beforeWrite' ? 'save' : 'import', context),
     })),
@@ -611,14 +614,14 @@ export function vault({ root, readonly, keyBase, now = Date.now }) {
       return { saved: true }
     }
     if (action === 'testModel') {
-      check(!readonly, 'Read-only workspace')
+      check(!readonly, 'Read-only window')
       return testModel(state.db, input).then((result) => {
         session(token)
         return result
       })
     }
     if (action === 'setRules' || action === 'setModels') {
-      check(!readonly, 'Read-only workspace')
+      check(!readonly, 'Read-only window')
       const previous = fieldStore(state.db).settings()
       const keys =
         action === 'setModels'

@@ -94,10 +94,9 @@ test('Office previews stay local until confirmed in the Files view', async (t) =
       }
       return new Response(pdf, { headers: { 'Content-Type': 'application/octet-stream' } })
     })
-    const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+    const opts = { base: process.cwd(), root, home: join(root, '.studio') }
     const env = environment(opts)
-    env.sync()
-    const folder = join(opts.home, 'workspaces', opts.wid)
+    const folder = join(opts.home, 'cache', hash(opts.root))
     fs.mkdirSync(folder, { recursive: true })
     const file = { name: 'Sample.docx', path: 'Sample.docx', ext: '.docx', dir: false }
     fs.writeFileSync(
@@ -129,9 +128,9 @@ test('Office previews stay local until confirmed in the Files view', async (t) =
           },
         })
       })
-      await page.goto(app.url + '/#workspace')
+      await page.goto(app.url + '/#explorer')
       const layout = page.frameLocator('[data-plugin="layout"]')
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       const view = ws.frameLocator('iframe[data-plugin="files"][data-surface="page"]:visible')
       const toolbar = view.locator('.bar')
       const status = view.locator('footer')
@@ -153,6 +152,7 @@ test('Office previews stay local until confirmed in the Files view', async (t) =
       await ws.getByText('Slides.pptx', { exact: true }).first().click()
       const slide = view.getByText('Slide sample', { exact: true })
       await slide.waitFor()
+      await status.getByText('100%', { exact: true }).waitFor()
       const before = await slide.evaluate((el) => el.getBoundingClientRect().height)
       await toolbar.getByRole('button', { name: 'Zoom in', exact: true }).click()
       await status.getByText('125%', { exact: true }).waitFor()
@@ -202,7 +202,7 @@ test('Office previews stay local until confirmed in the Files view', async (t) =
       const privacy = layout.frameLocator('[data-plugin="privacy"][data-surface="settings"]')
       await privacy.locator('[name=password]').fill('fictional-only')
       await privacy.locator('[name=repeat]').fill('fictional-only')
-      await privacy.locator('[type=submit]').first().click()
+      await privacy.locator('[type=submit]').first().press('Enter')
       await privacy.getByRole('button', { name: 'Lock', exact: true }).waitFor()
       const overlay = layout.frameLocator('[data-plugin="privacy"][data-surface="overlay"]')
       const allow = overlay.getByRole('button', { name: 'Allow', exact: true })
@@ -214,10 +214,10 @@ test('Office previews stay local until confirmed in the Files view', async (t) =
       await input.fill(origin)
       await password.fill(jwt)
       const probe = panel.getByRole('button', { name: 'Test connection', exact: true })
-      await probe.click()
+      await probe.press('Enter')
       await panel.getByText(/Test failed/).waitFor()
       wrongPDF = false
-      await probe.click()
+      await probe.press('Enter')
       const success = panel.getByText('Direct upload and PDF conversion succeeded.')
       await success.waitFor()
       assert.equal(tests, 2)
@@ -231,11 +231,11 @@ test('Office previews stay local until confirmed in the Files view', async (t) =
       const config = fs.readFileSync(configPath, 'utf8')
       assert(!config.includes(jwt))
       assert(JSON.parse(config).encrypted)
-      await probe.click()
+      await probe.press('Enter')
       await overlay.getByRole('button', { name: 'Cancel', exact: true }).click()
       await panel.getByText('Access denied', { exact: true }).waitFor()
       assert.equal(tests, 2)
-      await probe.click()
+      await probe.press('Enter')
       await allow.click()
       await success.waitFor()
       assert.equal(tests, 3)

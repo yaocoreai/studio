@@ -66,7 +66,7 @@ export function acquireRecovery(mutex) {
 }
 
 // A coordinator killed while waiting for a child does not kill that child.
-// Register before touching the staged tree or the project skill index.
+// Register before touching the staged tree.
 export function registerWorker(mutex) {
   const parent = process.ppid
   const { pid, token } = currentOwner(mutex).owner

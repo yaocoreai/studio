@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 import { zipSync, strToU8 } from 'fflate'
 import { join } from 'node:path'
-import { check, hash, privateStorage, userStudioHome } from '@studio/sdk/server.mjs'
+import { check, hash, privateStorage, userStudioHome } from '@studio/sdk/server'
 
 const limit = 64 * 1024 * 1024
 export function endpoint(raw) {
@@ -51,7 +51,7 @@ async function convert(target, filetype, bytes, signal, secret) {
   return output
 }
 
-// A standalone one-page DOCX. Tests never read a workspace file.
+// A standalone one-page DOCX. Tests never read a explorer file.
 function sample() {
   return zipSync({
     '[Content_Types].xml': strToU8(

@@ -10,7 +10,7 @@
     "view.js"
   ],
   "scripts": {
-    "build": "studio plugin build",
+    "build": "studio extension build .",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

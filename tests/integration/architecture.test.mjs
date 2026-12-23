@@ -15,10 +15,10 @@ test('Framework boundaries and public SDK access', () => {
   assert.deepEqual(ids, [
     'layout',
     'dashboard',
-    'workspace',
+    'explorer',
     'privacy',
     'files',
-    'interactive-document',
+    'document',
   ])
   const branch = new RegExp(
     '\\b(?:id|pluginId|owner)\\s*[!=]==?\\s*["\'](' + ids.join('|') + ')["\']',
@@ -55,7 +55,7 @@ test('Framework boundaries and public SDK access', () => {
         assert.doesNotMatch(code, branch, path)
         assert.doesNotMatch(
           code,
-          /['"][^'"\n]*plugins\/(?:privacy|interactive-document|files|workspace|dashboard|layout)\//,
+          /['"][^'"\n]*plugins\/(?:privacy|document|files|explorer|dashboard|layout)\//,
           path,
         )
         assert.doesNotMatch(code, /\.ext\s*[!=]==?\s*['"]\.ai['"]/, path)
@@ -123,7 +123,7 @@ test('Project search and versioned replacement enforce scope', async (t) => {
   assert.equal(files.read('demo.txt').text, 'three')
 })
 
-test('Only official protection slots and replaceable ordinary views', async () => {
+test('Only authorized protection slots and replaceable ordinary views', async () => {
   const { build } = await import('esbuild')
   const result = await build({
     entryPoints: ['packages/core/index.ts'],
@@ -131,7 +131,7 @@ test('Only official protection slots and replaceable ordinary views', async () =
     format: 'esm',
     write: false,
   })
-  const { Registry, officialOwner } = await import(
+  const { Registry, protectedOwner } = await import(
     'data:text/javascript;base64,' + Buffer.from(result.outputFiles[0].contents).toString('base64')
   )
   const reg = new Registry()
@@ -146,7 +146,7 @@ test('Only official protection slots and replaceable ordinary views', async () =
     const row = { slot, id: 'protected', view: () => 1 }
     reg.add({ ...row, id: 'another', order: -999 })
     assert.deepEqual(reg.get(slot), [])
-    const off = reg.add({ ...row, [officialOwner]: 'trusted' })
+    const off = reg.add({ ...row, owner: 'trusted', [protectedOwner]: 'trusted' })
     reg.add({ ...row, view: () => 2 })
     assert.deepEqual(
       reg.get(slot).map((r) => r.view()),
@@ -156,8 +156,8 @@ test('Only official protection slots and replaceable ordinary views', async () =
     assert.deepEqual(reg.get(slot), [])
   }
   const row = { slot: 'resource.views', id: 'sample', view: () => 1 }
-  reg.add({ ...row, [officialOwner]: 'trusted' })
-  const remove = reg.add({ ...row, view: () => 2 })
+  reg.add({ ...row, owner: 'trusted', [protectedOwner]: 'trusted' })
+  const remove = reg.add({ ...row, owner: 'other', official: true, when: ctx => { assert(!ctx.item?.sourceBlob); return true }, view: () => 2 })
   assert.equal(reg.get(row.slot)[0].view(), 2)
   assert.equal(reg.get(row.slot, { item: { sourceBlob: true } })[0].view(), 1)
   remove()
@@ -357,12 +357,12 @@ test('Ordered chunk filters reject unsupported operations and length changes', (
 })
 
 test('Documents accept current project structures only', () => {
-  const manifest = manifests.find((m) => m.id === 'interactive-document')
+  const manifest = manifests.find((m) => m.id === 'document')
   assert(!manifest.host && !manifest.services.includes('execute'))
-  assert(!fs.existsSync('dist/plugins/interactive-document/host.js'))
+  assert(!fs.existsSync('dist/plugins/document/host.js'))
   for (const file of ['canvas.tsx', 'board.tsx', 'model.ts', 'tasks.tsx']) {
     assert.doesNotMatch(
-      read('plugins/interactive-document/src/' + file),
+      read('plugins/document/src/' + file),
       /studio-(?:tasks|notes)\.json|\blegacy\b|tasksFile/,
     )
   }

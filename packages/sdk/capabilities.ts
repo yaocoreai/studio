@@ -17,7 +17,7 @@ export function requestSignal({ signal, timeout = 10000 }: Options = {}) {
  * Deliver to one mounted provider in the same tab.
  * @example
  * const actions = useExtensionActions()
- * const help = () => actions.run('layout.open-help', {query: 'workspace'})
+ * const help = () => actions.run('layout.open-help', {query: 'folder'})
  */
 export function useExtensionActions() {
   const catalog = useExtensionCatalog()
@@ -112,7 +112,7 @@ function useSubscription(
 /**
  * Coalesced invalidation. Read initial data separately.
  * @example
- * useExtensionEvent('interactive-document.board-changed', refresh, onError, {project})
+ * useExtensionEvent('document.board-changed', refresh, onError, {project})
  */
 export function useExtensionEvent(
   id: string,

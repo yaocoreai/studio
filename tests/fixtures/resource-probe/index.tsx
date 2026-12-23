@@ -15,7 +15,7 @@ function Probe() {
   const [status, report] = useState('Ready')
   const { data, error } = useData(
     async () =>
-      JSON.parse(await api.call('workspace.get-create-schema', { type: 'resource-probe:note' })),
+      JSON.parse(await api.call('explorer.get-create-schema', { type: 'resource-probe:note' })),
     [],
   )
   async function run() {
@@ -33,10 +33,10 @@ function Probe() {
       await data.remove('image', imageRevision)
       check(!(await data.list()).length, 'storage removal')
       const probe = 'Probe.ai'
-      const variants = await api.call('interactive-document.list-document-languages', {
+      const variants = await api.call('document.list-document-languages', {
         project: probe,
       })
-      const resolved = await api.call('interactive-document.resolve-document-entry', {
+      const resolved = await api.call('document.resolve-document-entry', {
         project: probe,
       })
       check(
@@ -45,7 +45,7 @@ function Probe() {
       )
       const type = 'resource-probe:note'
       check(
-        (await api.call('workspace.list-creators', {})).some((r) => r.type === type),
+        (await api.call('explorer.list-creators', {})).some((r) => r.type === type),
         'creator',
       )
       check(
@@ -57,10 +57,10 @@ function Probe() {
         'folder mapping',
       )
       const input = { type, path: 'Note.ai', values: JSON.stringify(value) }
-      check((await api.call('workspace.preview-create', input)).files[0] === input.path, 'preview')
+      check((await api.call('explorer.preview-create', input)).files[0] === input.path, 'preview')
       let invalid = false
       try {
-        await api.call('workspace.create-resource', {
+        await api.call('explorer.create-resource', {
           ...input,
           values: JSON.stringify({ ...value, detail: false }),
         })
@@ -68,30 +68,30 @@ function Probe() {
         invalid = String(e).includes('INVALID_INPUT')
       }
       check(invalid, 'hidden field injection')
-      await api.call('workspace.create-resource', input)
+      await api.call('explorer.create-resource', input)
       const md = rows.find((r) => r.type === '.md' && r.slot === 'resource.types')
       check(md?.preferred?.owner === manifest.id, 'creator preference')
-      await api.call('workspace.create-resource', {
+      await api.call('explorer.create-resource', {
         path: 'ByDefault.md',
         dir: false,
         values: input.values,
       })
-      const folder = await api.call('workspace.create-resource', { path: 'Folder.ai', dir: true })
+      const folder = await api.call('explorer.create-resource', { path: 'Folder.ai', dir: true })
       check(folder.files.includes('Folder.ai/studio.json'), 'directory creation')
       check(
-        (await api.call('workspace.resolve-resource', { path: 'Note.ai' })).some(
+        (await api.call('explorer.resolve-resource', { path: 'Note.ai' })).some(
           (r) => r.type === type && !r.dir,
         ),
         'file resolution',
       )
       check(
-        (await api.call('workspace.resolve-resource', { path: 'Folder.ai' })).some(
-          (r) => r.type === 'interactive-document:ai' && r.dir,
+        (await api.call('explorer.resolve-resource', { path: 'Folder.ai' })).some(
+          (r) => r.type === 'document:ai' && r.dir,
         ),
         'project resolution',
       )
       const project = 'Map.mindmap'
-      await api.call('workspace.create-resource', { path: project, dir: true })
+      await api.call('explorer.create-resource', { path: project, dir: true })
       const map = await api.call('files.get-mindmap', { project })
       const root = map.topics[0].id
       const a = await api.call('files.create-topic', {
@@ -151,7 +151,7 @@ function Probe() {
         blocked = String(e).includes('PERMISSION_DENIED')
       }
       check(blocked, 'undeclared call')
-      await api.call('workspace.convert-resource', {
+      await api.call('explorer.convert-resource', {
         path: 'ByDefault.md',
         target: 'ViaRouter.mindmap',
       })
@@ -162,9 +162,9 @@ function Probe() {
       )
       for (const ext of ['mm', 'opml', 'xmind', 'md']) {
         const target = 'Output.' + ext
-        await api.call('workspace.export-resource', { path: project, target })
+        await api.call('explorer.export-resource', { path: project, target })
         const copy = target + '.mindmap'
-        await api.call('workspace.import-resource', { path: target, target: copy })
+        await api.call('explorer.import-resource', { path: target, target: copy })
         check(
           (await api.call('files.get-mindmap', { project: copy })).topics[1].title === 'Final',
           ext,
@@ -193,8 +193,8 @@ function Probe() {
       <Button
         onClick={async () => {
           const project = 'Probe.ai'
-          const entry = await api.call('interactive-document.resolve-document-entry', { project })
-          const variants = await api.call('interactive-document.list-document-languages', {
+          const entry = await api.call('document.resolve-document-entry', { project })
+          const variants = await api.call('document.list-document-languages', {
             project,
           })
           report(

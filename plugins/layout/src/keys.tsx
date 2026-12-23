@@ -1,8 +1,9 @@
 import { TriangleAlert } from 'lucide-react'
-import { editMapping } from './key-settings'
 import { useEffect, useRef, useState } from 'react'
 import {
   useStudio,
+  editMapping,
+  shortcutConflicts,
   useKeybinding,
   useKeybindings,
   shortcutChord,
@@ -12,11 +13,13 @@ import {
   useCommand,
 } from '@studio/sdk'
 import {
+  InlineMessage,
   Button,
   Switch,
   Input,
   QuickList,
   ShortcutBadge,
+  StatusOverlay,
   PreferenceGroup,
   SegmentedControl,
   useLabels,
@@ -113,10 +116,7 @@ export function ShortcutHints() {
   }, [ids, options.delay])
   if (!ids.length) return null
   return (
-    <div
-      role="status"
-      className="pointer-events-none fixed inset-x-3 bottom-4 z-50 mx-auto max-w-2xl rounded-xl border bg-background p-3 shadow-lg"
-    >
+    <StatusOverlay>
       <div className="mb-2 flex justify-between">
         <ShortcutBadge keys={options.leader} />
         <ShortcutBadge keys="Esc" />
@@ -133,7 +133,7 @@ export function ShortcutHints() {
             )),
         )}
       </div>
-    </div>
+    </StatusOverlay>
   )
 }
 export function KeySettings() {
@@ -186,33 +186,10 @@ export function KeySettings() {
     stop()
   }
   const configured = useRows()
-  const slots = configured
-    .flatMap((b) =>
-      [b.primary, b.secondaryValue].map((keys, i) => ({
-        id: (i ? '$' : '') + b.id,
-        b,
-        keys,
-        enabled: i ? options.secondary : options.primary,
-      })),
-    )
-    .filter((x) => x.enabled && x.keys && x.b.active)
-  function conflicts(b: Row, id: string, keys: string) {
-    if (!slots.some((x) => x.id === id)) return []
-    return slots
-      .filter(
-        (x) =>
-          x.id !== id &&
-          (x.b.scope === 'global' || b.scope === 'global' || x.b.owner === b.owner) &&
-          (x.keys === keys ||
-            (keys === options.leader && x.keys.startsWith('Leader ')) ||
-            (keys.startsWith('Leader ') && x.keys === options.leader)),
-      )
-      .map((x) => x.b.label)
-  }
   function editor(id: string, keys: string, b?: Row) {
     const test = id === '$test',
       leader = id === '$leader'
-    const conflict = b ? conflicts(b, id, keys) : []
+    const conflict = b ? shortcutConflicts(configured, id, options.leader).map(x=>x.label) : []
     const risk = /^Mod\+(?:[LPWQTRN]|Shift\+[PTW])$|^F(?:1|5|11|12)$/.test(keys)
     return (
       <div data-recording={record === id || undefined} className="min-w-0 scroll-my-2 space-y-1">
@@ -286,13 +263,13 @@ export function KeySettings() {
           </Button>
         </div>
         {record === id && !test && waiting !== id && (
-          <small className="text-balance text-muted-foreground" role="status">
+          <InlineMessage className="text-balance text-muted-foreground" as="small" kind="status">
             {leader
               ? l('Backspace to reset · Esc to cancel')
               : l('Backspace to clear · Shift+Backspace to reset · Esc to cancel')}
-          </small>
+          </InlineMessage>
         )}
-        {record === id && error && <small role="alert">{error}</small>}
+        {record === id && error && <InlineMessage as="small" kind="alert">{error}</InlineMessage>}
         {!!conflict.length && (
           <span className="block text-xs font-medium text-foreground">
             <TriangleAlert aria-hidden="true" className="mr-1 inline size-3 align-text-bottom" />

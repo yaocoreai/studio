@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process'
+import { homedir } from 'node:os'
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { atomic, exists, json, userStudioHome } from './files.mjs'
@@ -9,11 +11,65 @@ export const validLanguage = (value) =>
   value.length <= 64 &&
   /^[a-zA-Z]{2,8}([_-][a-zA-Z0-9]{1,8})*$/.test(value)
 
+export function matchSystemLanguage(tag) {
+  if (typeof tag !== 'string') return 'en'
+  try {
+    const locale = new Intl.Locale(tag.split(/[.@]/)[0].replaceAll('_', '-'))
+    if (locale.language === 'zh') return locale.maximize().script === 'Hans' ? 'zh-CN' : 'en'
+    return ['ja', 'ko', 'de'].includes(locale.language) ? locale.language : 'en'
+  } catch {
+    return 'en'
+  }
+}
+
+// Finder launches can lack LANG. Read only the first preferred language, once per startup.
+function detectLanguage() {
+  if (process.platform === 'darwin') {
+    const file = join(homedir(), 'Library/Preferences/.GlobalPreferences.plist')
+    try {
+      if (exists(file))
+        return matchSystemLanguage(
+          execFileSync(
+            '/usr/bin/plutil',
+            ['-extract', 'AppleLanguages.0', 'raw', '-o', '-', file],
+            { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] },
+          ).trim(),
+        )
+    } catch {
+      // Fall back to the process locale if macOS preferences are unavailable.
+    }
+  }
+  try {
+    return matchSystemLanguage(
+      process.env.LC_ALL ||
+        process.env.LC_MESSAGES ||
+        process.env.LANG ||
+        Intl.DateTimeFormat().resolvedOptions().locale,
+    )
+  } catch {
+    return 'en'
+  }
+}
+
+let detected
+export function languageSettings(preference = savedLanguage()) {
+  const systemLanguage = (detected ??= detectLanguage())
+  return {
+    language: preference === 'system' ? systemLanguage : preference,
+    languagePreference: preference,
+    systemLanguage,
+  }
+}
+
 export function userLanguage() {
+  return languageSettings().language
+}
+
+function savedLanguage() {
   const home = userStudioHome()
-  if (!exists(home) || !fs.lstatSync(home).isDirectory()) return 'en'
+  if (!exists(home) || !fs.lstatSync(home).isDirectory()) return 'system'
   const value = json(join(home, 'config.json'), {}).language
-  return validLanguage(value) ? value : 'en'
+  return validLanguage(value) ? value : 'system'
 }
 
 export function saveLanguage(language) {
@@ -24,13 +80,8 @@ export function saveLanguage(language) {
   atomic(path, { ...json(path, {}), language })
 }
 
-// A local workspace may save the language before the first global sync.
-export function languagePreferenceFile(home) {
-  const prefs = json(join(home, 'config.json'))
-  return Object.keys(prefs).length === 1 && validLanguage(prefs.language)
-}
-
-// Only use packaged resources for terminal output, never workspace-supplied instructions.
+// A local folder may save the language before the first global sync.
+// Only use packaged resources for terminal output, never folder-supplied instructions.
 const bundled = new Map()
 export function cliText(text, locale = userLanguage()) {
   if (locale === 'zh-CN') {

@@ -4,13 +4,20 @@ import {
   watchFiles,
   type Change,
   type TextPreviewResult,
-  copyText,
+  useExtensionActions,
   Slot,
   useStudio,
   type Item,
 } from '@studio/sdk'
 import { Eye, Pencil } from 'lucide-react'
-import { Button, IconButton, Toolbar, useLabels } from '@studio/ui'
+import {
+  ResourceStatus,
+  ActionTooltip,
+  InlineMessage,
+  IconButton,
+  Toolbar,
+  useLabels,
+} from '@studio/ui'
 
 // Subscribe first. The initial reset doubles as the first load, with a
 // bounded fallback for slow scans, unavailable watches and already-live streams.
@@ -76,7 +83,7 @@ export function EditSourceButton({
   if (s.readonly || item.readOnly || item.sourceBlob || item.guarded) return null
   return (
     <IconButton
-      label={"Edit"}
+      label={'Edit'}
       onClick={onClick}
       disabled={disabled || !!s.state['dirty:' + item.path]}
     >
@@ -88,7 +95,7 @@ export function EditSourceButton({
 export function SourceView({ item, back }: { item: Item; back: () => void }) {
   const s = useStudio()
   const preview = (
-    <IconButton label={"Preview"} disabled={!!s.state['dirty:' + item.path]} onClick={back}>
+    <IconButton label={'Preview'} disabled={!!s.state['dirty:' + item.path]} onClick={back}>
       <Eye />
     </IconButton>
   )
@@ -97,7 +104,6 @@ export function SourceView({ item, back }: { item: Item; back: () => void }) {
       <Slot
         name="resource.views"
         select="text-editor"
-        sourceOwner="files"
         item={{ ...item, viewer: undefined, viewerOwner: undefined }}
       >
         {preview}
@@ -141,6 +147,8 @@ type Props = {
     dirty?: boolean
     selection?: { start: number; end: number }
   }
+  selectionUri?: string
+  status?: ReactNode
   leading?: ReactNode
   busy?: boolean
   suspended?: boolean
@@ -160,23 +168,19 @@ export function FileFrame({
   suspended,
   readOnlyReason,
   editor,
+  selectionUri,
+  status,
   leading,
 }: Props) {
   const s = useStudio()
   const t = useLabels()
   const measured = useTextStats(item.sourceBlob ? undefined : text).counts
   const stats = counts ?? measured ?? { bytes, characters: undefined }
-  async function copy() {
-    try {
-      await copyText(item.path)
-      s.notice(t('Path copied'), 'success')
-    } catch {
-      s.notice(
-        t('Could not copy. Check clipboard permissions.'),
-        'error',
-      )
-    }
-  }
+  const actions = useExtensionActions()
+  const reveal = () =>
+    actions
+      .run('explorer.reveal-resource', { path: item.path })
+      .catch((e) => s.notice(e.message, 'error'))
   // Never forward a decrypted Blob or draft to a contributed view.
   const context = { item, kind, details: { kind, ...stats } }
   return (
@@ -191,51 +195,38 @@ export function FileFrame({
             }
           }
         >
-          <b
-            className={item.toolbarInsets ? 'min-w-0 truncate' : 'min-w-0 truncate pl-0!'}
-            title={item.name}
-          >
-            {item.name}
-          </b>
+          <ActionTooltip label={item.name}>
+            <b className={item.toolbarInsets ? 'min-w-0 truncate' : 'min-w-0 truncate pl-0!'}>
+              {item.name}
+            </b>
+          </ActionTooltip>
           <Toolbar className="min-w-0 max-w-[80%] shrink-0 overflow-x-auto [&_button:disabled]:pointer-events-auto">
             {leading}
-            <Slot
-              name="file.toolbar"
-              {...context}
-              editor={editor}
-              editing={!!editor}
-              sourceOwner={item.sourceBlob ? 'files' : undefined}
-            />
+            <Slot name="file.toolbar" {...context} editor={editor} editing={!!editor} />
             {tools}
           </Toolbar>
         </div>
       )}
       {children}
       {!suspended && (
-        <footer className="flex shrink-0 items-center gap-3 border-t pl-2 pr-4 py-1 text-xs text-[var(--muted)] whitespace-nowrap overflow-x-auto">
-          <Button
-            size="xs"
-            className="min-w-8 shrink justify-start font-normal"
-            title={item.path}
-            aria-label={t('Copy relative path') + ' ' + item.path}
-            onClick={copy}
-          >
-            <span className="truncate">{item.path}</span>
-          </Button>
-          <div className="ml-auto flex shrink-0 items-center gap-3">
-            {readOnlyReason && <span role="status">{readOnlyReason}</span>}
-            <Slot
-              name="file.status"
-              {...context}
-              sourceOwner={item.sourceBlob ? 'files' : undefined}
-            />
+        <footer className="flex min-w-0 shrink-0 border-t px-3 py-1">
+          <ResourceStatus item={item} reveal={reveal} selectionUri={selectionUri}>
+            {status}
+            {item.readOnly && !readOnlyReason && <span>{t('Read only')}</span>}
+            {readOnlyReason && (
+              <InlineMessage as="span" kind="status">
+                {readOnlyReason}
+              </InlineMessage>
+            )}
+            <Slot name="file.status" {...context} />
             {stats.characters !== undefined && (
               <span>
                 {stats.characters} {t('characters')}
               </span>
             )}
             {stats.bytes !== undefined && <span>{stats.bytes.toLocaleString()} B</span>}
-          </div>
+            <span>{item.ext?.slice(1).toUpperCase() || kind}</span>
+          </ResourceStatus>
         </footer>
       )}
     </div>

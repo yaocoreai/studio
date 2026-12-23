@@ -1,4 +1,4 @@
-import { check } from '@studio/sdk/server.mjs'
+import { check } from '@studio/sdk/server'
 
 const magic = Buffer.from('STUDIO-ENCRYPTED\0')
 export const prefixSize = magic.length + 24

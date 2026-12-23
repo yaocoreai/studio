@@ -1,6 +1,6 @@
 import { QRCodeSVG } from 'qrcode.react'
 import { useEffect, useState } from 'react'
-import { DialogActions, Button, Input, Modal, ErrorState, LoadingState } from '@studio/ui'
+import { InlineMessage, DialogActions, Button, Input, Modal, ErrorState, LoadingState } from '@studio/ui'
 import { request } from './request'
 
 export function Authenticator({ token, close }: { token: string; close: () => void }) {
@@ -32,7 +32,7 @@ export function Authenticator({ token, close }: { token: string; close: () => vo
     >
       {codes.length ? (
         <div className="grid gap-4 p-5 text-center">
-          <p role="status">Authenticator paired. Save the one-time recovery codes offline.</p>
+          <InlineMessage as="p" kind="status">Authenticator paired. Save the one-time recovery codes offline.</InlineMessage>
           <pre className="select-text rounded-md bg-muted p-3 text-sm leading-6">
             {codes.join('\n')}
           </pre>
@@ -82,9 +82,9 @@ export function Authenticator({ token, close }: { token: string; close: () => vo
                 pattern="[0-9]{6}"
               />
               {error && (
-                <p role="alert" className="text-sm text-destructive">
+                <InlineMessage as="p" kind="alert" className="text-sm text-destructive">
                   {error}
-                </p>
+                </InlineMessage>
               )}
               <DialogActions submit confirm={"Confirm pairing"} busy={busy} onCancel={close} />
             </>

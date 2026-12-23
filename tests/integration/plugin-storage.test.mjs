@@ -17,7 +17,7 @@ function fixture(t) {
     else process.env.HOME = original
     fs.rmSync(home, { recursive: true, force: true })
   })
-  const root = join(home, 'workspace')
+  const root = join(home, 'explorer')
   fs.mkdirSync(root)
   const opts = { root, home: join(home, '.studio') }
   const plugin = {
@@ -80,7 +80,6 @@ test('User storage isolates installations and survives cache eviction and first 
   fs.rmSync(join(opts.home, 'plugin-storage/cache'), { recursive: true })
   assert.equal(call({ ...read, area: 'cache' }), null)
   assert.equal(call({ ...read, area: 'data' }).value, 'AP8=')
-  environment(opts).sync()
   assert.deepEqual(call(read), saved)
   const files = filesystem({ ...opts, root: home })
   assert(!files.list('.studio').some((r) => r.name === 'plugin-storage'))

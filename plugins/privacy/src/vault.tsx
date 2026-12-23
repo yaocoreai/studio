@@ -1,4 +1,6 @@
+import { downloadFile as download } from '@studio/ui'
 import {
+  InlineMessage,
   Disclosure,
   PreferenceGroup,
   Shadcn as UiKit,
@@ -19,13 +21,6 @@ import { useEffect, useRef, useState } from 'react'
 import { useData, useStudio } from '@studio/sdk'
 type Key = { kind: string; id: string; key: string }
 type RecordInfo = { id: string; name: string; size: number }
-function download(blob: Blob, name: string) {
-  const a = document.createElement('a')
-  a.href = URL.createObjectURL(blob)
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(a.href), 20000)
-}
 function KeyInput({ label, accept }: { label: string; accept: (key: Key | null) => void }) {
   return (
     <label className="grid gap-1">
@@ -55,7 +50,12 @@ export function Vault({
 }: { settings?: boolean; unlockOnly?: boolean; onGranted?: () => void } = {}) {
   const s = useStudio()
   const [refresh, bump] = useState(0)
-  const { data, error } = useData(() => request('status'), [refresh])
+  // The previous status can still describe an empty vault after creation.
+  const { data: status, error } = useData(
+    async () => ({ refresh, value: await request('status') }),
+    [refresh],
+  )
+  const data = status?.refresh === refresh ? status.value : undefined
   const [busy, wait] = useState(false),
     [message, show] = useState('')
   const [factor, select] = useState<Key | null>(null)
@@ -105,7 +105,7 @@ export function Vault({
     const rows = await request('list', { token: id })
     if (live.current === id) list(rows)
   }
-  if (s.readonly) return <EmptyState>Read-only workspace</EmptyState>
+  if (s.readonly) return <EmptyState>Read-only window</EmptyState>
   if (!data)
     return error ? <ErrorState>{error}</ErrorState> : <LoadingState>Reading…</LoadingState>
   if (!data.ready)
@@ -148,7 +148,7 @@ export function Vault({
     >
       {create && (
         <small>
-          All workspaces share the vault at ~/.studio/privacy/vault/. Keys are stored in ~/.studio/keys/. Only your master password is needed for daily use. Back up both folders. Recovery is impossible if you lose all keys or your master password.
+          All windows share the vault at ~/.studio/privacy/vault/. Keys are stored in ~/.studio/keys/. Only your master password is needed for daily use. Back up both folders. Recovery is impossible if you lose all keys or your master password.
         </small>
       )}
       {manual && (
@@ -192,8 +192,8 @@ export function Vault({
     </div>
   )
   return (
-    <div className={settings ? 'space-y-5' : 'space-y-3'}>
-      {message && <p role="alert">{message}</p>}
+    <div className={settings ? 'preference-stack' : 'space-y-3'}>
+      {message && <InlineMessage as="p" kind="alert">{message}</InlineMessage>}
       {settings ? (
         <PreferenceGroup title={"Privacy protection"} card={false}>
           <Disclosure title={"Vault"} defaultOpen>

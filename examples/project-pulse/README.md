@@ -5,13 +5,13 @@ A standalone read-only Dashboard widget that shows up to five interactive docume
 From an empty development directory with Studio installed, create the SDK types and TypeScript configuration, then replace the scaffold sources. Set SAMPLE to the absolute path of this example.
 
 ~~~sh
-studio plugin create project-pulse
+studio extension create project-pulse --project
 cp "$SAMPLE"/{index.tsx,package.json,plugin.json} project-pulse/
 cd project-pulse
 npm install
 npm run typecheck
 npm run build
-studio plugin dev . --global --yes
+studio extension dev . --global --yes
 ~~~
 
-Use a disposable workspace with a valid document for testing. Open Dashboard. Change a task in the document and verify that the count updates. The first board read establishes a revision. Polling coalesces rapid changes. Run studio plugin deploy . --local --dry-run to review the target and permissions before deployment.
+Use a disposable explorer with a valid document for testing. Open Dashboard. Change a task in the document and verify that the count updates. The first board read establishes a revision. Polling coalesces rapid changes. Run studio extension deploy . --local --dry-run to review the target and permissions before deployment.

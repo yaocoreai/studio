@@ -1,7 +1,7 @@
 import { resolve, dirname, basename } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { join } from 'node:path'
-import { check, userStudioHome } from '@studio/sdk/server.mjs'
+import { check, userStudioHome } from '@studio/sdk/server'
 import { vault } from './vault.mjs'
 
 export async function rotate(
@@ -11,7 +11,7 @@ export async function rotate(
 ) {
   check(
     args.length === 4 && process.stdin.isTTY && process.stderr.isTTY,
-    "In a local terminal run studio rotate NEW_VAULT OLD_RECOVERY_KEY NEW_DAILY_KEY NEW_RECOVERY_KEY",
+    "In a local terminal run studio extension run privacy rotate NEW_VAULT OLD_RECOVERY_KEY NEW_DAILY_KEY NEW_RECOVERY_KEY",
   )
   const [destination, old, a, b] = args.map((p) => resolve(p))
   check(

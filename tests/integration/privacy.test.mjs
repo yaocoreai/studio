@@ -1,3 +1,4 @@
+import { eligible } from '../../plugins/privacy/server/fields.mjs'
 import { privateAction } from '../../plugins/privacy/server/actions.mjs'
 import { test } from 'node:test'
 import fs from 'node:fs'
@@ -7,6 +8,12 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { vault } from '../../plugins/privacy/server/vault.mjs'
 import { filesystem, hash as workspaceHash } from '../../packages/services/files.mjs'
+test('Guide data filenames follow ordinary JSON protection rules', () => {
+  assert(eligible('skill.json'))
+  assert(eligible('guides/skills.json'))
+  assert(!eligible('plugin.json'))
+})
+
 test('Vault authentication, lock, recovery, tamper detection and password changes', async (t) => {
   const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'fixture-vault-'))
   const child = join(root, 'child')
@@ -198,7 +205,7 @@ test('Vault authentication, lock, recovery, tamper detection and password change
   await privateAction(f, service, restore)
   assert.deepEqual(fs.readFileSync(join(root, restore.path)), bytes)
   await assert.rejects(privateAction(f, service, restore))
-  assert.throws(() => f.read('.workspace.secret'))
+  assert.throws(() => f.read('.explorer.secret'))
   assert.throws(() => f.read('.protected/' + id + '.bin'))
   const path = 'sample.txt.studio-ref'
   f.publish({ id, path, confirmed: true })
@@ -208,7 +215,7 @@ test('Vault authentication, lock, recovery, tamper detection and password change
   assert.throws(() => f.read(path))
   assert.throws(() => f.save({ path, text: 'x' }))
   assert.throws(() => f.transfer({ path, target: 'copy.txt' }))
-  assert.throws(() => f.publish({ id, path: '../escape.studio-ref', confirmed: true }))
+  assert.throws(() => f.publish({ id, path: '../.env.studio-ref', confirmed: true }))
   assert.throws(() => f.publish({ id, path, preview: '[Name]', confirmed: true }), /exists/i)
   assert.equal(f.publicView(path).preview, '')
   const published = 'new.txt.studio-ref'
@@ -672,7 +679,7 @@ test('Vault setup accepts only a password and uses server-managed storage', asyn
 
 test('Removed translation operation stays unavailable after unlock', async (t) => {
   const dir = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-translation-'))
-  const root = join(dir, 'workspace')
+  const root = join(dir, 'explorer')
   fs.mkdirSync(root)
   const service = vault({ root, keyBase: dir })
   t.after(() => {
@@ -740,16 +747,17 @@ test('Distributed privacy provider revokes sessions and exports masked reference
   const dir = 'sample.ai'
   fs.mkdirSync(join(root, dir), { recursive: true })
   const opts = { root, home: join(root, '.studio'), keyBase: home }
-  const catalog = JSON.parse(fs.readFileSync(new URL('../../dist/official.json', import.meta.url)))
-  const plugins = [{ id: 'privacy', official: true, active: true }]
+  const catalog = JSON.parse(fs.readFileSync(new URL('../../dist/catalog.json', import.meta.url)))
+  const plugins = [{ id: 'privacy', active: true }]
   const start = async () => {
     const providers = await serverProviders(catalog, opts)
+    plugins.forEach(providers.bind)
     providers.refresh(plugins)
     const files = filesystem({ ...opts, filters: providers.filters })
     const provider = providers.routes.get('/vault')
     const request = (action, args = {}) =>
       provider.handle(files, JSON.stringify({ action, ...args }))
-    return { files, provider, request, refresh: providers.refresh }
+    return { files, provider, request, refresh: providers.refresh, bind:providers.bind }
   }
   const first = await start()
   let next
@@ -790,7 +798,11 @@ test('Distributed privacy provider revokes sessions and exports masked reference
   const fresh = await next.request('unlock', { password })
   assert.equal((await next.request('revealFields', { ...args, token: fresh.token })).text, text)
   verify(next.files)
-  next.refresh([{ ...plugins[0], generation: 'replacement' }])
+  const replacement = { ...plugins[0], generation: 'replacement' }
+  next.refresh([{ ...replacement, official:true }])
+  assert.equal(next.provider.active,false)
+  next.bind(replacement)
+  next.refresh([replacement])
   assert(next.provider.active)
   await assert.rejects(next.request('revealFields', { ...args, token: fresh.token }), /locked/i)
 })

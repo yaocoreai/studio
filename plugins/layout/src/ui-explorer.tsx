@@ -64,10 +64,12 @@ function SchemaSample() {
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { useStudio } from '@studio/sdk'
 import {
+  ActionTooltip,
   Button,
   QuickList,
   ShortcutBadge,
   PreferenceGroup,
+  PreferenceRow,
   PreferenceSwitch,
   SchemaForm,
   DialogForm,
@@ -179,7 +181,7 @@ function Colors() {
           <Button
             variant="unstyled"
             key={token}
-            title={token}
+            tooltip={token}
             onClick={async () => {
               try {
                 await navigator.clipboard.writeText('var(' + token + ')')
@@ -297,7 +299,7 @@ export default function Preview() {
         demo(
           t('File upload'),
           'Upload',
-          'form/upload form/upload/file-visual form/upload/file-preview-lightbox FilePreviewLightbox FileVisual FolderVisual form/storage-file-select StorageFileSelectBinding',
+          'FilePicker pickFiles downloadFile form/upload form/upload/file-visual form/upload/file-preview-lightbox FilePreviewLightbox FileVisual FolderVisual form/storage-file-select StorageFileSelectBinding',
           <F.LocalUpload />,
         ),
       ],
@@ -500,7 +502,7 @@ export default function Preview() {
         demo(
           t('Hints & popovers'),
           'Tooltip',
-          'ActionTooltip IconButton ui/tooltip ui/popover form/label-icon-tooltip LabelIconTooltip',
+          'PopoverPanel StatusOverlay ActionTooltip IconButton ui/tooltip ui/popover form/label-icon-tooltip LabelIconTooltip',
           <Overlays />,
         ),
         demo(
@@ -512,7 +514,7 @@ export default function Preview() {
         demo(
           t('Messages'),
           'Alert · NoticeHost',
-          'form/alert ui/alert ui/sonner Toast',
+          'InlineMessage form/alert ui/alert ui/sonner Toast',
           <V.Notifications />,
         ),
         demo(t('Drawer'), 'Drawer', 'ui/drawer', <V.SheetDemo bottom />),
@@ -525,8 +527,9 @@ export default function Preview() {
         demo(
           t('Preference group'),
           'PreferenceGroup',
-          'PreferenceSwitch',
+          'PreferenceRow PreferenceSwitch',
           <PreferenceGroup title={"Editor"}>
+            <PreferenceRow label="Program version"><Badge>1.0</Badge></PreferenceRow>
             <PreferenceSwitch label={"Wrap lines"} value={wrap} onChange={setWrap} />
           </PreferenceGroup>,
         ),
@@ -585,7 +588,7 @@ export default function Preview() {
         demo(
           t('Brand card'),
           'Card',
-          'ui/card ui/sitenera-logo SiteneraLogo',
+          'ui/card ui/product-logo ProductLogo',
           <B.BrandCard />,
         ),
         demo(
@@ -643,10 +646,10 @@ export default function Preview() {
     },
     {
       id: 'layout',
-      name: t('Workbench'),
+      name: t('Workbench and layout'),
       Icon: Columns2,
       items: [
-        demo(t('Resizable panels'), 'Resizable', 'ui/resizable', <V.SplitExample />),
+        demo(t('Resizable panels'), 'Resizable', 'SidebarBackdrop ui/resizable', <V.SplitExample />),
         demo(
           t('Tree & splitter'),
           'SplitPane',
@@ -725,7 +728,9 @@ export default function Preview() {
             return (
               <Button key={id} aria-pressed={id === category} onClick={() => browse(id)}>
                 <Icon />
-                <span title={name}>{'shortName' in group ? group.shortName : name}</span>
+                <ActionTooltip label={name}>
+                  <span>{'shortName' in group ? group.shortName : name}</span>
+                </ActionTooltip>
                 <small aria-hidden>{items.length}</small>
               </Button>
             )

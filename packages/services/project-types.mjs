@@ -15,6 +15,8 @@ export function identifyProject(plugins, files, item, saved) {
     simple = [],
     explicit = []
   let savedActive = false
+  const addressed = new Set()
+  const hosted = new Set()
   const presentations = new Map()
   const manifests = new Map()
   const unsupported = new Set()
@@ -37,7 +39,9 @@ export function identifyProject(plugins, files, item, saved) {
         continue
       }
       const id = p.id + ':' + row.id
+      if ((p.contributions ?? p.contributes?.slots)?.some(c=>c.acceptsUri)) addressed.add(id)
       if (saved === id) savedActive = true
+      if(row.tree===true && p.provides?.some(s=>s.resourceOperation==='list' && (s.protocol??p.id)===p.id))hosted.add(id)
       presentations.set(id, row.presentation ?? 'package')
       const rule = row.identify
       if (!rule) {
@@ -56,7 +60,7 @@ export function identifyProject(plugins, files, item, saved) {
           dirs = rule.allDirectories || []
         const present = [...all, ...any, ...dirs].map((n) => children.has(n)).some(Boolean)
         const schema =
-          (p.official || p.permissions?.includes('read')) &&
+          p.permissions?.includes('read') &&
           p.portable?.extension === item.ext &&
           p.portable.metadata
         let declared = false
@@ -134,6 +138,8 @@ export function identifyProject(plugins, files, item, saved) {
   if (!choice && candidates.length > 1) return result('conflict', fields)
   return result('resolved', {
     ...fields,
+    ...(addressed.has(choice||candidates[0])?{projectUri:true}:{}),
+    ...(hosted.has(choice||candidates[0])?{hostedTree:true}:{}),
     presentation: presentations.get(choice || candidates[0]),
     projectType: choice || candidates[0],
     projectPreference: choice,

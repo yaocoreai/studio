@@ -1,5 +1,6 @@
 import { useData, useStudio } from '@studio/sdk'
 import {
+  InlineMessage,
   DialogActions,
   ErrorState,
   IconButton,
@@ -125,10 +126,10 @@ export function EncryptSelection({
       {valid ? (
         <code className="block break-all">⟦privacy:{label}:…⟧</code>
       ) : (
-        <p role="alert">{t('Use 1–20 letters, digits, underscores or hyphens.')}</p>
+        <InlineMessage as="p" kind="alert">{t('Use 1–20 letters, digits, underscores or hyphens.')}</InlineMessage>
       )}
       <p className="text-sm">{t('The label is public. Do not include sensitive information.')}</p>
-      {errorText && <p role="alert">{errorText}</p>}
+      {errorText && <InlineMessage as="p" kind="alert">{errorText}</InlineMessage>}
       <DialogActions
         busy={busy}
         disabled={!valid}

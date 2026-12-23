@@ -14,32 +14,13 @@ const homePath = () => userStudioHome()
 const appPath = () => join(dirname(homePath()), 'Applications', 'Studio.app')
 const modulePath = join('@yaocoreai', 'studio')
 const lockName = 'extensions.lock.json'
-const dirs = [
-  'plugins',
-  'skills',
-  'skills/official',
-  'skills/community',
-  'skills/local',
-  'backups',
-  'themes',
-  'icons',
-  'languages',
-  'templates',
-  'storage',
-  'workspaces',
-  'logs',
-  'cache',
-]
-const extension = /^(plugins|skills\/(official|community))\/[a-z][a-z0-9-]{0,62}$/
-const backup = /^backups\/(sync|plugin-[a-z0-9-]+|skill-[a-z0-9-]+|toolkit-[a-z0-9-]+)-\d+$/
+const dirs = ['plugins', 'backups']
+const extension = /^plugins\/[a-z][a-z0-9-]{0,62}$/
+const backup = /^backups\/(plugin-[a-z0-9-]+|toolkit-[a-z0-9-]+)-\d+$/
 
 function relativeEntry(row) {
-  const folder =
-    row.type === 'plugin'
-      ? 'plugins'
-      : row.source === 'builtin'
-        ? 'skills/official'
-        : 'skills/community'
+  check(row.type === 'plugin', conflict)
+  const folder = 'plugins'
   const name = folder + '/' + row.id
   check(extension.test(name), conflict)
   return name
@@ -71,7 +52,7 @@ function paths(mutex, journal, target = program) {
       extension.test(name) ||
         backup.test(name) ||
         dirs.includes(name) ||
-        [lockName, 'config.json', 'AGENTS.md'].includes(name),
+        name === lockName,
       recoveryError,
     )
     return [join(homePath(), name), join(next, name), join(mutex, 'previous-' + index)]
@@ -178,7 +159,7 @@ function recoveryPlan(mutex, journal) {
       recoveryError,
     )
     if (name === 'program' || name === 'app') check(original && replacement, recoveryError)
-    if (directory || backup.test(name) || ['config.json', 'AGENTS.md'].includes(name))
+    if (directory || backup.test(name))
       check(!original && replacement, recoveryError)
     if (journal.committed) {
       if (directory) check(identity(live) === replacement, recoveryError)
@@ -266,7 +247,6 @@ function execute(programDir, phase, latest, flags) {
       join(programDir, 'packages/cli/update-installed.mjs'),
       phase,
       latest,
-      ...(flags.workspace ? ['--workspace=' + flags.workspace] : []),
       ...(flags.all ? ['--all'] : []),
       ...(flags.yes ? ['--yes'] : []),
     ],
@@ -293,7 +273,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
           check(fs.lstatSync(live).isDirectory(), conflict)
           return
         }
-        if (backup.test(name) || ['config.json', 'AGENTS.md'].includes(name))
+        if (backup.test(name))
           check(!existed, conflict)
         const original = identity(live)
         const incoming = directory ? join(mutex, 'dir-' + journal.moves.length) : source
@@ -336,7 +316,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
         execute(install ? staged : program, 'prepare', latest, flags)
         const candidate = environment({ home: next }).load()
         check(
-          candidate.version === latest && JSON.stringify(env.load()) === JSON.stringify(state),
+          JSON.stringify(env.load()) === JSON.stringify(state),
           conflict,
         )
         const changes = []
@@ -358,9 +338,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
           else check(!exists(source), conflict)
           changes.push(name)
         }
-        for (const dir of dirs) move(dir, true)
-        for (const name of ['config.json', 'AGENTS.md'])
-          if (!exists(join(homePath(), name))) move(name)
+        if (changes.length) for (const dir of dirs) move(dir, true)
         const backups = join(next, 'backups')
         if (exists(backups)) for (const group of fs.readdirSync(backups)) move('backups/' + group)
         for (const name of changes) move(name)
@@ -376,8 +354,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
         if (JSON.stringify(state) !== JSON.stringify(candidate)) move(lockName)
         check(JSON.stringify(env.load()) === JSON.stringify(candidate), conflict)
         execute(program, 'verify', latest, flags)
-        // Prepare the commit marker before the last filtered workspace operation.
-        // Only a rename remains once the project skill index has been refreshed.
+        // Prepare the commit marker before the last filtered folder operation.
         const committed = join(mutex, 'committed.json')
         atomic(committed, { ...journal, committed: true })
         execute(program, 'index', latest, flags)

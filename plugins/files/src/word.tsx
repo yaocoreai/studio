@@ -19,7 +19,7 @@ async function renderWord(bytes: Uint8Array, signal: AbortSignal) {
     renderEndnotes: true,
   })
   signal.throwIfAborted()
-  // Document CSS and links must never reach the plugin toolbar or navigate the workspace.
+  // Document CSS and links must never reach the plugin toolbar or navigate the explorer.
   container.querySelectorAll('a, [href]').forEach((el) => el.removeAttribute('href'))
   container
     .querySelectorAll('script,iframe,object,embed,link,base,meta,form')

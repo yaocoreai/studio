@@ -6,8 +6,8 @@ import { dirname, join } from 'node:path'
 import { check } from '../contracts/index.mjs'
 
 const flags = fs.constants
-export function transport(files) {
-  // Only watch directories validated by the workspace resolver. Cap descriptor
+export function transport(files, singleFile) {
+  // Only watch directories validated by the folder resolver. Cap descriptor
   // use and reconcile periodically for network volumes and dropped events.
   const watchers = new Map()
   let dirty = false
@@ -53,9 +53,10 @@ export function transport(files) {
         dirs = new Set()
       while (queue.length && clients.size) {
         const dir = queue.pop()
-        let children
+        let children, directory
         try {
           const { p } = files.locate(dir)
+          directory = p
           dirs.add(dir)
           observe(dir, p)
           children = await fs.promises.readdir(p, { withFileTypes: true })
@@ -64,9 +65,10 @@ export function transport(files) {
         }
         for (const child of children) {
           const name = child.name
+          if (singleFile && (name !== singleFile || !child.isFile())) continue
           if (!clients.size) return
           if (name.startsWith('.studio-transfer-') || files.indexExcluded(name, child.isDirectory())) continue
-          const path = dir ? dir + '/' + name : name
+          const path = join(singleFile ? directory : dir, name)
           try {
             if (files.applies('file.reference', path)) {
               const ref = files.reference(path)

@@ -6,14 +6,14 @@
   "type": "plugin",
   "entry": "index.tsx",
   "viewBundle": "view.js",
-  "permissions": ["workspace.projects.read", "project.tasks.read"],
+  "permissions": ["explorer.projects.read", "project.tasks.read"],
   "consumes": [
     "layout.theme",
     "layout.notify",
-    "workspace.list-projects",
+    "explorer.list-projects",
     "dashboard.list-widgets",
-    "interactive-document.get-board-summary",
-    "interactive-document.board-changed",
+    "document.get-board-summary",
+    "document.board-changed",
     "files.markdown-outline",
     "privacy.redact-text"
   ],

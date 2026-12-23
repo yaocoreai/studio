@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Slot, useData, useStudio, watchFiles, type Item } from '@studio/sdk'
-import { Disclosure, Button, Input, EmptyState, LoadingState, ErrorState } from '@studio/ui'
+import { InlineMessage, Disclosure, Button, Input, EmptyState, LoadingState, ErrorState } from '@studio/ui'
 import { LockKeyhole } from 'lucide-react'
 import { request } from './request'
 import { deadline, useAccess, lockAccess } from './access'
@@ -25,7 +25,7 @@ export function Publish({
     <Disclosure title={text === undefined ? "Add protected file" : "Publish redacted preview"}>
       <div className="grid gap-2 py-2">
         <small>
-          Enter a new workspace-relative path in an existing folder. Existing files cannot be overwritten.
+          Enter a new absolute or relative path in an existing folder. Existing files cannot be overwritten.
           {text === undefined
             ? "Show only the encrypted status when locked."
             : "Anyone can read this copy while locked. The preview is stored in plaintext. Check it first."}
@@ -50,7 +50,7 @@ export function Publish({
         >
           {text === undefined ? "Show encrypted status only" : "Publish redacted copy"}
         </Button>
-        {message && <small role="status">{message}</small>}
+        {message && <InlineMessage as="small" kind="status">{message}</InlineMessage>}
       </div>
     </Disclosure>
   )
@@ -124,7 +124,7 @@ function Gate({
           <small>Read-only original · {deadline(expiresAt)}</small>
           <Button onClick={() => lockAccess(token)}>Lock now</Button>
         </div>
-        <Slot name="resource.views" first item={data.original} sourceOwner="files" select={viewer}>
+        <Slot name="resource.views" first item={data.original} select={viewer}>
           <EmptyState>No file viewer available for this format</EmptyState>
         </Slot>
       </div>
@@ -141,7 +141,7 @@ function Gate({
           </Button>
         )}
       </div>
-      <p className="py-2 text-sm">Verify the master password and key to unlock this workspace.</p>
+      <p className="py-2 text-sm">Verify the master password and key to unlock this explorer.</p>
       {prompt && (
         <div className="max-w-lg">
           <Vault unlockOnly />

@@ -8,7 +8,7 @@ import { Vault } from './vault'
 export default function Preferences() {
   const access = useAccess()
   return (
-    <div className="space-y-5">
+    <div className="preference-stack">
       <Vault settings />
       {access && <GrantSettings key={access.id} token={access.token} />}
       <PreferenceGroup title={"Data redaction"} card={false}>

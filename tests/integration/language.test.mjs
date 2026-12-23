@@ -5,9 +5,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { environment, workspaceExtensions } from '../../packages/services/environment.mjs'
+import { environment, directoryExtensions } from '../../packages/services/environment.mjs'
 import { serve } from '../../packages/server/index.mjs'
-import { userLanguage, saveLanguage } from '../../packages/services/language.mjs'
+import { execFileSync } from 'node:child_process'
+import {
+  userLanguage,
+  saveLanguage,
+  matchSystemLanguage,
+} from '../../packages/services/language.mjs'
 import { hash } from '../../packages/services/files.mjs'
 
 function isolate(t) {
@@ -22,18 +27,66 @@ function isolate(t) {
   return temp
 }
 
-test('English on first run, Chinese across local and global workspaces, temporary read-only changes', async (t) => {
+test('Host locales select only supported languages and respect Chinese script', () => {
+  for (const [tag, expected] of Object.entries({
+    'zh-Hans': 'zh-CN',
+    zh_CN: 'zh-CN',
+    'zh-SG': 'zh-CN',
+    'zh-Hant-CN': 'en',
+    'zh-TW': 'en',
+    'zh-HK': 'en',
+    'de_AT.UTF-8': 'de',
+    'ja-JP': 'ja',
+    'ko-KR': 'ko',
+    'en-US': 'en',
+    'fr-FR': 'en',
+    C: 'en',
+    '???': 'en',
+  }))
+    assert.equal(matchSystemLanguage(tag), expected, tag)
+  assert.equal(matchSystemLanguage(undefined), 'en')
+})
+
+test('Automatic selection follows host changes across launches until overridden', (t) => {
+  const home = isolate(t)
+  const launch = (locale) =>
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        "import { userLanguage } from './packages/services/language.mjs'; console.log(userLanguage())",
+      ],
+      { encoding: 'utf8', env: { ...process.env, LC_ALL: locale } },
+    ).trim()
+  assert.equal(launch('ja_JP.UTF-8'), 'ja')
+  assert(!fs.existsSync(join(home, '.studio')))
+  saveLanguage('en')
+  assert.equal(launch('de_DE.UTF-8'), 'en')
+  saveLanguage('system')
+  assert.equal(launch('de_DE.UTF-8'), 'de')
+  assert.equal(launch('fr_FR.UTF-8'), 'en')
+  if (process.platform === 'darwin') {
+    const dir = join(home, 'Library/Preferences')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      join(dir, '.GlobalPreferences.plist'),
+      '<plist version="1.0"><dict><key>AppleLanguages</key><array><string>zh-Hans-CN</string><string>en</string></array></dict></plist>',
+    )
+    assert.equal(launch('en_US.UTF-8'), 'zh-CN')
+  }
+})
+
+test('System language on first run, Chinese across local and global workspaces, temporary read-only changes', async (t) => {
   const temp = isolate(t)
   const global = join(temp, '.studio')
-  async function workspace(name, home, readonly = false) {
+  async function explorer(name, home, readonly = false) {
     const root = join(temp, name)
     fs.mkdirSync(root, { recursive: true })
-    const opts = { root, home, readonly, wid: hash(root) }
+    const opts = { root, home, readonly }
     const env = environment(opts)
-    if (!readonly) env.sync()
-    if (name === 'first') env.toggle('skill', 'studio-plugin-dev', true)
     const effective =
-      name === 'mixed' ? workspaceExtensions(env, environment({ home: global })) : env
+      name === 'mixed' ? directoryExtensions(env, environment({ home: global })) : env
     const app = await serve(opts, effective, 0, true)
     t.after(() => {
       app.server.closeAllConnections()
@@ -60,60 +113,53 @@ test('English on first run, Chinese across local and global workspaces, temporar
     }
   }
   const local = join(temp, 'first', '.studio')
-  const first = await workspace('first', local)
-  assert.equal((await first()).config.language, 'en')
+  const first = await explorer('first', local)
+  assert.equal((await first()).config.languagePreference, 'system')
+  assert.equal((await first()).config.language, userLanguage())
   assert(!fs.existsSync(global))
-  const instructions = { op: 'skillText', args: { id: 'studio-plugin-dev' } }
-  assert.match(await first(instructions), /# Plugin development/)
+  const instructions = { op: 'skillText', args: { id: 'document' } }
+  assert.match(await first(instructions), /# Interactive documents/)
   assert(!fs.existsSync(join(temp, 'first', 'AGENTS.md')))
   assert(!fs.existsSync(join(local, 'skills.json')))
-  const connected = await first({ op: 'connectSkills', args: { confirmed: true } })
-  const skill = connected.skills.find((s) => s.id === 'studio-plugin-dev')
+  const input = {id:'studio', enabled:true}
+  const plan = await first({op:'connectDiscovery', args:{...input, action:'preview'}})
+  const connected = await first({ op:'connectDiscovery', args:{...input, action:'apply', confirmed:true, token:plan.token} })
+  const skill = connected.plugins.find((s) => s.id === 'document')
   assert.equal(skill.installationScope, 'local')
   assert.equal(skill.distribution, 'official')
   assert(!skill.shadowedGlobalVersion)
-  assert(!skill.active)
-  assert.match(await first(instructions), /# Plugin development/)
-  await first({
-    op: 'toggle',
-    args: { type: 'skill', id: skill.id, enabled: true, selectionVersion: skill.selectionVersion },
-  })
-  assert.match(await first(instructions), /# Plugin development/)
-  assert.match(fs.readFileSync(join(local, 'AGENTS.md'), 'utf8'), /Check your environment/)
+  assert(skill.active && skill.hasGuide && connected.discoveryConnected)
+  assert(!fs.existsSync(join(local,'AGENTS.md')))
   await first('zh-CN')
-  assert.match(await first(instructions), new RegExp('# ' + chinese['Plugin development']))
-  assert.equal(JSON.parse(fs.readFileSync(join(local, 'config.json'))).language, undefined)
+  assert.match(await first(instructions), new RegExp('# ' + chinese['Interactive documents']))
+  assert(!fs.existsSync(join(local,'config.json')))
   assert.equal(userLanguage(), 'zh-CN')
-  const second = await workspace('second', global)
-  const disabled = (await second()).skills.find((row) => row.id === 'studio-plugin-dev')
-  assert.equal(disabled.active, false)
+  const second = await explorer('second', global)
+  const disabled = (await second()).plugins.find((row) => row.id === 'document')
+  assert(disabled.active && disabled.hasGuide)
   assert.equal(disabled.distribution, 'official')
   assert.equal(disabled.installationScope, 'global')
-  assert.match(await second(instructions), new RegExp('# ' + chinese['Plugin development']))
+  assert.match(await second(instructions), new RegExp('# ' + chinese['Interactive documents']))
   assert.equal((await second()).config.language, 'zh-CN')
-  assert.match(
-    fs.readFileSync(join(global, 'AGENTS.md'), 'utf8'),
-    new RegExp(
-      chinese[
-        'Check your environment with studio doctor. Run studio sync --dry-run before updating.'
-      ].split('studio doctor')[0] + 'studio doctor',
-    ),
-  )
-  const mixed = await workspace('mixed', join(temp, 'mixed', '.studio'))
+  assert(!fs.existsSync(join(global,'AGENTS.md')))
+  const mixed = await explorer('mixed', join(temp, 'mixed', '.studio'))
   const merged = await mixed()
   const fallback = await second()
-  for (const kind of ['plugins', 'skills']) {
+  for (const kind of ['plugins']) {
     for (const item of fallback[kind]) {
       assert.equal(item.installationScope, 'global')
       const matches = merged[kind].filter((m) => m.id === item.id)
       assert.equal(matches.length, 1)
-      assert.equal(matches[0].installationScope, 'local')
+      assert.equal(matches[0].installationScope, 'global')
       assert.equal(matches[0].distribution, 'official')
-      assert.equal(matches[0].shadowedGlobalVersion, item.version)
+      assert.equal(matches[0].shadowedGlobalVersion, undefined)
     }
   }
-  const reader = await workspace('third', global, true)
-  assert.match(await reader(instructions), new RegExp('# ' + chinese['Plugin development']))
+  const reader = await explorer('third', global, true)
+  assert.match(await reader(instructions), new RegExp('# ' + chinese['Interactive documents']))
+  await reader('system')
+  assert.equal((await reader()).config.languagePreference, 'system')
+  assert.equal(userLanguage(), 'zh-CN')
   await reader('en')
   assert.equal((await reader()).config.language, 'en')
   assert.equal(userLanguage(), 'zh-CN')
@@ -133,6 +179,9 @@ test('English on first run, Chinese across local and global workspaces, temporar
   assert.equal(userLanguage(), 'de')
   await second('en')
   assert.equal((await first()).config.language, 'en')
+  await first('system')
+  assert.equal((await second()).config.languagePreference, 'system')
+  assert.equal((await second()).config.language, userLanguage())
 })
 
 test('user language preserves other preferences and rejects links and invalid locales', (t) => {
@@ -150,15 +199,8 @@ test('user language preserves other preferences and rejects links and invalid lo
   assert.equal(JSON.parse(fs.readFileSync(join(temp, 'backup'))).language, 'zh-CN')
 })
 
-test('English is the default for skill metadata and presentation keys', () => {
-  for (const id of Object.keys(JSON.parse(fs.readFileSync('presets/skills.json')))) {
-    const dir = join('skills/official', id)
-    const meta = JSON.parse(fs.readFileSync(join(dir, 'skill.json')))
-    const body = fs.readFileSync(join(dir, 'SKILL.md'), 'utf8')
-    assert(body.includes('description: ' + meta.description + '\n'))
-    assert(body.includes('# ' + meta.title + '\n'))
-    assert(chinese[meta.title] && chinese[meta.description])
-  }
+test('English is the default for extension guides', () => {
+  assert.match(fs.readFileSync('plugins/document/skill/SKILL.md','utf8'),/# Interactive documents/)
 })
 
 test('language packs validate dictionaries and fall back to English for missing strings', async () => {
@@ -210,7 +252,7 @@ test('language packs validate dictionaries and fall back to English for missing 
   ])
     assert.throws(() => validate(change))
   assert.equal(translate('ja', 'Settings', row.messages), 'Translated settings')
-  assert.equal(translate('ja', 'Plugin development', row.messages), 'Plugin development')
+  assert.equal(translate('ja', 'Interactive documents', row.messages), 'Interactive documents')
 })
 
 test('Bundled translations use English keys and cover all official skills', async () => {
@@ -244,13 +286,9 @@ test('Bundled translations use English keys and cover all official skills', asyn
       const tokens = (s) => (s.match(/\{\w+\}|--[a-z-]+/g) || []).sort()
       assert.deepEqual(tokens(value), tokens(key), locale + ' ' + key)
     }
-    assert.equal(cliText('Workspace', locale), dictionary['Workspace'])
-    for (const id of Object.keys(JSON.parse(fs.readFileSync('presets/skills.json')))) {
-      const root = join('skills/official', id)
-      const meta = JSON.parse(fs.readFileSync(join(root, 'skill.json')))
-      const body = fs.readFileSync(join(root, 'SKILL.' + locale.split('-')[0] + '.md'), 'utf8')
-      assert(body.includes('description: ' + dictionary[meta.description] + '\n'))
-      assert(body.includes('# ' + dictionary[meta.title] + '\n'))
+    assert.equal(cliText('Folder', locale), dictionary['Folder'])
+    for (const [root,name] of [['plugins/document/skill','SKILL'],['packages/cli/guides','development'],['packages/cli/guides','skill'],['packages/cli/guides','workbench']]) {
+      const body = fs.readFileSync(join(root, name+'.' + locale.split('-')[0] + '.md'), 'utf8')
       for (const [, value] of body.matchAll(/```json\n([\s\S]*?)\n```/g)) JSON.parse(value)
       for (const [, link] of body.matchAll(/\]\(([^)]+)\)/g))
         assert(fs.existsSync(join(root, link)))
@@ -258,24 +296,16 @@ test('Bundled translations use English keys and cover all official skills', asyn
   }
 })
 
-test('Initial global sync preserves storage and rejects links and unknown directories', (t) => {
+test('Bundled discovery leaves existing storage untouched', t => {
   const temp = isolate(t)
   const home = join(temp, '.studio')
   fs.mkdirSync(home)
   saveLanguage('zh-CN')
-  const storage = join(home, 'keys')
-  fs.symlinkSync(temp, storage, 'dir')
-  const sync = () => environment({ home }).sync()
-  assert.throws(sync, /unmanaged/i)
-  fs.unlinkSync(storage)
-  fs.mkdirSync(storage)
-  fs.writeFileSync(join(storage, 'fixture'), 'keep')
-  fs.mkdirSync(join(home, 'unknown'))
-  assert.throws(sync, /unmanaged/i)
-  fs.rmdirSync(join(home, 'unknown'))
-  sync()
+  fs.symlinkSync(temp, join(home,'unknown'), 'dir')
+  const before = fs.readdirSync(home)
+  assert(environment({home}).inspect().some(r => r.active))
+  assert.deepEqual(fs.readdirSync(home),before)
   assert.equal(userLanguage(), 'zh-CN')
-  assert.equal(fs.readFileSync(join(storage, 'fixture'), 'utf8'), 'keep')
 })
 
 test('Default source and fixtures use English and keep localized text in language packs', () => {
@@ -296,7 +326,6 @@ test('Default source and fixtures use English and keep localized text in languag
     'examples',
     'tools',
     'tests',
-    'skills',
     'docs',
     'presets',
   ])

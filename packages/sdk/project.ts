@@ -17,7 +17,7 @@ export function projectFiles({ api }: Pick<API, 'api'>, root: string) {
     if (!name || /[\\\0]/.test(name) || name.split('/').some((p) => !p || p === '.' || p === '..'))
       throw Error("Invalid project path")
   }
-  validate(root)
+  validate(root.replace(/^\//, ''))
   function path(name: string) {
     validate(name)
     return root + '/' + name
@@ -51,10 +51,10 @@ export function projectFiles({ api }: Pick<API, 'api'>, root: string) {
  * Search stops at package projects unless mode is filesystem. Use kind openable for files and projects.
  * Each method still requires its host operation and permission.
  * @example
- * const files = workspaceFiles(useStudio())
+ * const files = fileSystem(useStudio())
  * const find = (query: string) => files.search(query)
  */
-export function workspaceFiles({ api }: Pick<API, 'api'>) {
+export function fileSystem({ api }: Pick<API, 'api'>) {
   return {
     list: (path = '', signal?: AbortSignal): Promise<Item[]> => api('list', { path }, signal),
     read: (path: string, signal?: AbortSignal): Promise<ProjectText> =>

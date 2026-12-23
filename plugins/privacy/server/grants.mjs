@@ -1,5 +1,5 @@
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
-import { check } from '@studio/sdk/server.mjs'
+import { check } from '@studio/sdk/server'
 
 export const pluginTable =
   'CREATE TABLE IF NOT EXISTS plugin_private (owner TEXT, name TEXT, value BLOB NOT NULL, revision TEXT NOT NULL, PRIMARY KEY(owner,name))'

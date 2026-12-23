@@ -1,0 +1,8 @@
+按工作区
+工作区 ZIP
+设置 → 插件
+Settings → Plugins
+不能停用、卸载
+cannot be disabled, uninstalled
+官方身份
+Keep official IDs reserved

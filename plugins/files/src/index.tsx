@@ -8,7 +8,7 @@ import markdown from './markdown'
 import text_editor from './text-editor'
 
 export default [
-  { slot: 'workspace.difference', id: 'files.difference', view: DifferenceMode },
+  { slot: 'explorer.difference', id: 'files.difference', view: DifferenceMode },
   { slot: 'settings.content', id: 'files', surface: 'settings', view: Preferences },
   { slot: 'settings.fields', category: 'files', id: 'wrapLines', title: "Wrap lines", default: true },
   extractMenu,

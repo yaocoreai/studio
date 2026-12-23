@@ -42,7 +42,7 @@ export function publicSettings(
     return { data, current: { value, revision: hash(JSON.stringify([stored, value])) } }
   }
   if (action === 'read') return read().current
-  check(!readonly, "Read-only workspace")
+  check(!readonly, "Read-only window")
   check(
     field.access === 'readwrite' && matches(field, value) && JSON.stringify(value).length <= 8192,
     'Invalid setting write',

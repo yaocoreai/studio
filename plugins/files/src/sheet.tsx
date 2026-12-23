@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react'
-import { IconButton, LoadingState, Shadcn, useLabels } from '@studio/ui'
+import { ActionTooltip, IconButton, LoadingState, Shadcn, useLabels } from '@studio/ui'
 import { copyText, useStudio } from '@studio/sdk'
 import { PreviewControls } from './preview-slots'
 import { Copy } from 'lucide-react'
@@ -222,34 +222,34 @@ function Grid({
     const text = value(sheet, key)
     const active = r <= bottomRow && e.r >= topRow && c <= rightCol && e.c >= leftCol
     cells.push(
-      <div
-        role="cell"
-        key={key}
-        data-cell={key}
-        title={text}
-        onMouseDown={(event) => {
-          if (event.button === 0) {
-            root.current?.focus({ preventScroll: true })
-            if (!event.shiftKey) select(s)
-            extend(s)
-          }
-        }}
-        onMouseEnter={(event) => {
-          if (event.buttons === 1) extend(s)
-        }}
-        style={{
-          ...cellStyle,
-          textAlign: cell?.t === 'n' ? 'right' : 'left',
-          ...styles[cell?.styleId ?? 0],
-          top: (r + 1) * height - shift,
-          left: offsets[c],
-          width: offsets[e.c + 1] - offsets[c],
-          height: height * (e.r - r + 1),
-          boxShadow: active ? 'inset 0 0 0 2px #059669, inset 0 0 0 100vmax #05966918' : undefined,
-        }}
-      >
-        {text}
-      </div>,
+      <ActionTooltip key={key} label={text} dense>
+        <div
+          role="cell"
+          data-cell={key}
+          onMouseDown={(event) => {
+            if (event.button === 0) {
+              root.current?.focus({ preventScroll: true })
+              if (!event.shiftKey) select(s)
+              extend(s)
+            }
+          }}
+          onMouseEnter={(event) => {
+            if (event.buttons === 1) extend(s)
+          }}
+          style={{
+            ...cellStyle,
+            textAlign: cell?.t === 'n' ? 'right' : 'left',
+            ...styles[cell?.styleId ?? 0],
+            top: (r + 1) * height - shift,
+            left: offsets[c],
+            width: offsets[e.c + 1] - offsets[c],
+            height: height * (e.r - r + 1),
+            boxShadow: active ? 'inset 0 0 0 2px #059669, inset 0 0 0 100vmax #05966918' : undefined,
+          }}
+       >
+          {text}
+        </div>
+      </ActionTooltip>,
     )
   }
   // Clip merge coverage to the visible window, keeping offscreen anchors visible.
@@ -285,29 +285,30 @@ function Grid({
         style={{ ...header, top: view.y, left: offsets[c], width, height }}
       >
         {column(c)}
-        <span
-          role="separator"
-          aria-orientation="vertical"
-          title={t('Resize column')}
-          style={{
-            position: 'absolute',
-            right: 0,
-            top: 0,
-            height: '100%',
-            width: 8,
-            cursor: 'col-resize',
-            touchAction: 'none',
-          }}
-          onPointerDown={(e) => {
-            e.currentTarget.setPointerCapture(e.pointerId)
-            e.currentTarget.dataset.origin = String(e.clientX - width)
-          }}
-          onPointerMove={(e) => {
-            if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
-            const next = (e.clientX - Number(e.currentTarget.dataset.origin)) / scale
-            resize((old) => ({ ...old, [c]: Math.max(44, Math.min(900, next)) }))
-          }}
-        />
+        <ActionTooltip label={t('Resize column')}>
+          <span
+            role="separator"
+            aria-orientation="vertical"
+            style={{
+              position: 'absolute',
+              right: 0,
+              top: 0,
+              height: '100%',
+              width: 8,
+              cursor: 'col-resize',
+              touchAction: 'none',
+            }}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId)
+              e.currentTarget.dataset.origin = String(e.clientX - width)
+            }}
+            onPointerMove={(e) => {
+              if (!e.currentTarget.hasPointerCapture(e.pointerId)) return
+              const next = (e.clientX - Number(e.currentTarget.dataset.origin)) / scale
+              resize((old) => ({ ...old, [c]: Math.max(44, Math.min(900, next)) }))
+            }}
+          />
+        </ActionTooltip>
       </div>,
     )
   }

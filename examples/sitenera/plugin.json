@@ -1,0 +1,219 @@
+{
+  "id": "sitenera",
+  "title": "Sitenera",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "type": "plugin",
+  "host": "host.mjs",
+  "entry": "index.tsx",
+  "viewBundle": "view.js",
+  "permissions": [
+    "read",
+    "write"
+  ],
+  "services": [
+    "resource"
+  ],
+  "skill": "skill/SKILL.md",
+  "resources": [
+    "skill/theme.md"
+  ],
+  "contributes": {
+    "slots": [
+      {
+        "slot": "project.types",
+        "id": "site",
+        "tree": true,
+        "match": {
+          "dir": true,
+          "extensions": [
+            ".sitenera"
+          ]
+        },
+        "identify": {
+          "allFiles": [
+            "project.json"
+          ]
+        }
+      },
+      {
+        "slot": "layout.navigation",
+        "id": "sitenera",
+        "title": "Sitenera"
+      },
+      {
+        "slot": "layout.content",
+        "id": "sitenera",
+        "render": true,
+        "acceptsUri": true
+      }
+    ]
+  },
+  "provides": [
+    {
+      "id": "list",
+      "command": "list",
+      "resourceOperation": "list",
+      "input": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          },
+          "cursor": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "uri": {
+                  "type": "string"
+                },
+                "expandable": {
+                  "type": "boolean"
+                },
+                "openable": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
+        }
+      },
+      "expose": [
+        "cli",
+        "mcp"
+      ],
+      "effect": "read"
+    },
+    {
+      "id": "read",
+      "command": "read",
+      "resourceOperation": "read",
+      "input": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
+      "expose": [
+        "cli",
+        "mcp"
+      ],
+      "effect": "read"
+    },
+    {
+      "id": "stat",
+      "command": "stat",
+      "resourceOperation": "stat",
+      "input": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string"
+          },
+          "editable": {
+            "type": "boolean"
+          }
+        }
+      },
+      "expose": [
+        "cli",
+        "mcp"
+      ],
+      "effect": "read"
+    },
+    {
+      "id": "open",
+      "command": "open",
+      "resourceOperation": "open",
+      "input": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "preview": {
+            "type": "boolean"
+          }
+        }
+      },
+      "expose": [
+        "cli",
+        "mcp"
+      ],
+      "effect": "read"
+    },
+    {
+      "id": "write",
+      "command": "write",
+      "resourceOperation": "write",
+      "input": {
+        "type": "object",
+        "properties": {
+          "uri": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "revision": {
+            "type": "string"
+          }
+        }
+      },
+      "expose": [
+        "cli",
+        "mcp"
+      ],
+      "effect": "write"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 import { currentText } from '@studio/sdk'
 import { useSaveFeedback } from './save-feedback'
-import { Disclosure, PreferenceSwitch, SelectField, Shadcn as UiKit } from '@studio/ui'
+import { InlineMessage, Disclosure, PreferenceSwitch, SelectField, Shadcn as UiKit } from '@studio/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useStudio } from '@studio/sdk'
 import { Button, Input } from '@studio/ui'
@@ -172,7 +172,7 @@ export function AiReview({
           {busy ? "Detecting…" : "Confirm and send for AI redaction"}
         </Button>
       )}
-      {info && <small role="status">{currentText(info)}</small>}
+      {info && <InlineMessage as="small" kind="status">{currentText(info)}</InlineMessage>}
       {rows.map((m, i) => (
         <label key={i} className="flex items-center gap-2">
           <UiKit.Checkbox
@@ -272,7 +272,7 @@ export function AiSettings() {
     return (
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={!token || busy || !model || !endpoint} onClick={test}>Test connection</Button>
-        {status.scope === scope && <small role={status.failed ? 'alert' : 'status'}>{status.message}</small>}
+        {status.scope === scope && <InlineMessage as="small" kind={status.failed ? 'alert' : 'status'}>{status.message}</InlineMessage>}
       </div>
     )
   }
@@ -365,7 +365,7 @@ export function AiSettings() {
       <small>
         Local and remote services are supported. Confirm each transfer. Text is filtered locally first. Use a trusted service and keep private data out of prompts.
       </small>
-      {error && <small role="alert">{error}</small>}
+      {error && <InlineMessage as="small" kind="alert">{error}</InlineMessage>}
       {options && (
         <fieldset disabled={busy} className="grid min-w-0 gap-3">
           <div className="grid gap-3 sm:grid-cols-2">
@@ -430,7 +430,7 @@ export function AiSettings() {
               Save model settings
             </Button>
             {!token && <small>Showing defaults. Create or unlock the vault to save encrypted settings.</small>}
-            {feedback.error && <small role="alert">{feedback.error}</small>}
+            {feedback.error && <InlineMessage as="small" kind="alert">{feedback.error}</InlineMessage>}
           </div>
         </fieldset>
       )}

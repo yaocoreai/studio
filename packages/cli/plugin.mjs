@@ -1,3 +1,4 @@
+import { localize } from './localize.mjs'
 import fs from 'node:fs'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
@@ -7,7 +8,10 @@ import { base } from '../services/environment.mjs'
 import { inside } from '../services/files.mjs'
 
 export function createPlugin(id, parent = '.') {
-  check(idPattern.test(id) && id.length <= 32, "Use a plugin ID starting with a lowercase letter, up to 32 characters")
+  check(
+    idPattern.test(id) && id !== 'studio' && id.length <= 32,
+    'Use a plugin ID starting with a lowercase letter, up to 32 characters',
+  )
   const dir = resolve(parent, id)
   fs.mkdirSync(dir)
   const write = (file, value) =>
@@ -20,7 +24,7 @@ export function createPlugin(id, parent = '.') {
     version,
     files: ['plugin.json', 'view.js'],
     studio: { type: 'plugin', manifest: 'plugin.json' },
-    scripts: { build: 'studio plugin build', typecheck: 'tsc --noEmit' },
+    scripts: { build: 'studio extension build .', typecheck: 'tsc --noEmit' },
     devDependencies: {
       typescript: '^5.9.3',
       '@types/react': '^19',
@@ -89,17 +93,28 @@ export function createPlugin(id, parent = '.') {
 export function sourceFile(dir, name) {
   check(typeof name === 'string' && name.length > 0, 'Invalid plugin entry')
   const file = resolve(dir, name)
-  check(inside(dir, file) && fs.realpathSync(file) === file, "Entry must be inside the plugin directory")
+  check(
+    inside(dir, file) && fs.realpathSync(file) === file,
+    'Entry must be inside the plugin directory',
+  )
   const stat = fs.lstatSync(file)
   check(stat.isFile() && stat.nlink === 1 && stat.size <= 64 * 1024 * 1024, 'Invalid plugin entry')
   return file
 }
 
 export function bundleInputs(dir, meta) {
-  check(meta.entry && /^[\w-]+\.js$/.test(meta.viewBundle), "Both entry and viewBundle are required")
+  check(
+    meta.entry && /^[\w-]+\.js$/.test(meta.viewBundle),
+    'Both entry and viewBundle are required',
+  )
   const input = sourceFile(dir, meta.entry)
   const assets = new Map(
-    viewAssets(meta).map((name) => [name, sourceFile(dir, meta.assets[name].entry)]),
+    viewAssets(meta).map((name) => [
+      name,
+      meta.assets[name].module
+        ? createRequire(join(dir, 'package.json')).resolve(meta.assets[name].module)
+        : sourceFile(dir, meta.assets[name].entry),
+    ]),
   )
   const sources = new Set([
     input,
@@ -109,20 +124,23 @@ export function bundleInputs(dir, meta) {
   for (const name of [...assets.keys(), meta.viewBundle]) {
     const file = join(dir, name)
     const stat = fs.lstatSync(file, { throwIfNoEntry: false })
-    check(!stat || (stat.isFile() && stat.nlink === 1 && !sources.has(file)), "Build output conflicts with entry")
+    check(
+      !stat || (stat.isFile() && stat.nlink === 1 && !sources.has(file)),
+      'Build output conflicts with entry',
+    )
   }
   return { input, assets }
 }
 
-export async function buildPlugin(directory, target, manifest) {
+export async function buildPlugin(directory, target, manifest, optionsForBuild = {}) {
   const dir = fs.realpathSync(directory)
   const meta =
     manifest ?? valid(JSON.parse(fs.readFileSync(join(dir, 'plugin.json'), 'utf8')), 'plugin')
-  installedFormat(meta)
+  installedFormat(meta, optionsForBuild.product === true)
   const { input, assets } = bundleInputs(dir, meta)
   const require = createRequire(join(dir, 'package.json'))
   const { build } = require('esbuild')
-  const sdk = join(base, 'dist/plugin-sdk')
+  const sdk = resolve(optionsForBuild.sdk ?? join(base, 'dist/plugin-sdk'))
   const options = {
     bundle: true,
     external: ['/monaco/monaco.js'],
@@ -142,12 +160,29 @@ export async function buildPlugin(directory, target, manifest) {
   }
   const outputs = new Map()
   for (const [name, file] of assets)
-    outputs.set(name, await build({ ...options, entryPoints: [file] }))
+    if (meta.assets[name].module) {
+      check(
+        /^(?:@[\w-]+\/)?[\w-]+(?:\/[\w.-]+)*\.m?js$/.test(meta.assets[name].module) &&
+          !meta.assets[name].module.includes('..'),
+        'Invalid asset module',
+      )
+      fs.copyFileSync(file, join(target ?? dir, name))
+    } else outputs.set(name, await build({ ...options, entryPoints: [file] }))
   outputs.set(
     meta.viewBundle,
     await build({
       ...options,
       format: 'esm',
+      ...(optionsForBuild.registration
+        ? {
+            plugins: [localize(dir, require('typescript'))],
+            splitting: true,
+            outdir: resolve(target),
+            entryNames: meta.viewBundle.slice(0, -3),
+            chunkNames: 'chunk-[hash]',
+            metafile: true,
+          }
+        : {}),
       stdin: {
         resolveDir: dir,
         contents:
@@ -161,6 +196,16 @@ export async function buildPlugin(directory, target, manifest) {
       },
     }),
   )
-  for (const [name, result] of outputs)
-    fs.writeFileSync(join(target ?? dir, name), result.outputFiles[0].contents)
+  const chunks = []
+  for (const [name, result] of outputs) {
+    for (const file of result.outputFiles) {
+      const out = file.path.split('/').pop()
+      if (out !== name && out !== '<stdout>') {
+        check(/^chunk-[A-Z0-9]{8}\.js$/.test(out), 'Unexpected view output: ' + out)
+        chunks.push(out)
+      }
+      fs.writeFileSync(join(target ?? dir, out === '<stdout>' ? name : out), file.contents)
+    }
+  }
+  return { chunks, metafile: outputs.get(meta.viewBundle).metafile }
 }

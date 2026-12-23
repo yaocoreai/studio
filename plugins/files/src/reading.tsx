@@ -1,7 +1,7 @@
 import { eligible, permitted } from './comparison'
 import { useEffect, useRef, useState } from 'react'
 import { readTextPreview, useStudio, useData, type Item, type TextPreviewResult } from '@studio/sdk'
-import { CodeEditor, Button, MoreMenu, LoadingState, ErrorState, useLabels } from '@studio/ui'
+import { ActionTooltip, CodeEditor, Button, MoreMenu, LoadingState, ErrorState, useLabels } from '@studio/ui'
 import { useReadStart } from './file-frame'
 
 export function useReadingPosition(item: Item, mode: string) {
@@ -120,12 +120,16 @@ function Comparison({
       aria-label={t('Compare files')}
     >
       <div className="bar text-sm">
-        <span className="min-w-0 flex-1 truncate" title={title}>
-          {title}
-        </span>
-        <span className="min-w-0 flex-1 truncate" title={name}>
-          {name}
-        </span>
+        <ActionTooltip label={title}>
+          <span className="min-w-0 flex-1 truncate">
+            {title}
+          </span>
+        </ActionTooltip>
+        <ActionTooltip label={name}>
+          <span className="min-w-0 flex-1 truncate">
+            {name}
+          </span>
+        </ActionTooltip>
         <Button onClick={close}>{t('Close')}</Button>
       </div>
       {error || (data && !permitted(data)) || value.length > 512000 ? (

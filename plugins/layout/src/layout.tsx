@@ -1,8 +1,9 @@
+import { Discovery } from './settings'
 import { ShortcutHints } from './keys'
 import { BrandIcon } from './brand'
 import { useEffect, createContext, useContext } from 'react'
 import { type ShellEvent, definePlugin, Slot, useStudio, useTranslation } from '@studio/sdk'
-import { NoticeHost, useNotice, PromptHost, Tabs, EmptyState, ordered } from '@studio/ui'
+import { ActionTooltip, NoticeHost, useNotice, PromptHost, Tabs, EmptyState, ordered } from '@studio/ui'
 import { Blocks, LayoutGrid } from 'lucide-react'
 function Logo() {
   const { config } = useStudio()
@@ -11,9 +12,11 @@ function Logo() {
   return (
     <div className="brand min-w-0 max-w-[35vw]">
       <BrandIcon />
-      <b className="truncate" title={name}>
-        {name}
-      </b>
+      <ActionTooltip label={name}>
+        <b className="truncate">
+          {name}
+        </b>
+      </ActionTooltip>
     </div>
   )
 }
@@ -31,7 +34,11 @@ function Layout({ event }: { event?: ShellEvent }) {
     else if (event.kind === 'saveFailed') notice(event.message || "Save failed", 'error')
     else if (event.kind === 'notice') notice(event.message, event.tone, event.automatic)
   }, [event?.id, notice])
-  const { registry, page, navigate, state, config } = useStudio()
+  const { registry, page, navigate, state, config, initialResource, askDiscovery } = useStudio()
+  useEffect(() => {
+    const receiver = registry.get('layout.navigation').find(row => row.acceptsResources)
+    if (initialResource && !state.route && receiver) navigate(receiver.id)
+  }, [initialResource?.path])
   const dirty = Object.entries(state).some(([k, v]) => k.startsWith('dirty:') && v)
   const available = registry
     .get('layout.navigation')
@@ -69,6 +76,7 @@ function Layout({ event }: { event?: ShellEvent }) {
           <Slot name="layout.settings" first />
         </div>
       </header>
+      {askDiscovery && <Discovery prompt />}
       <main>
         {active ? (
           pages.map((p) =>

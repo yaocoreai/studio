@@ -64,14 +64,14 @@ export function editHistory<T>(initial: T, limit = 100) {
   }
 }
 
-// Drag payloads are untrusted workspace-relative paths, never content or permissions.
+// Drag payloads are untrusted relative or absolute paths, never content or permissions.
 const fileType = 'application/x-studio-file'
 export function dragFile(transfer: DataTransfer, path: string) {
   transfer.setData(fileType, path)
 }
 export function droppedFile(transfer: DataTransfer): string {
   const path = transfer.getData(fileType)
-  return /[\\\0]/.test(path) || path.split('/').some((p) => !p || p === '.' || p === '..')
+  return /[\\\0]/.test(path) || path.replace(/^\//, '').split('/').some((p) => !p || p === '.' || p === '..')
     ? ''
     : path
 }

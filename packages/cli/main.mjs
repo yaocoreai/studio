@@ -1,18 +1,20 @@
-import { selectionOnly, projectSkills, skillText } from '../services/project-skills.mjs'
-import { discover } from '../services/control.mjs'
+import {filePath,parseResource} from '../contracts/resources.mjs'
+import { commands, usage, development, management, queries } from './commands.mjs'
+import { discover, withLaunchLock } from '../services/control.mjs'
+import { resolveInstance } from '../services/recent-folders.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
 import { cliText, userLanguage } from '../services/language.mjs'
 import { serverProviders } from '../services/providers.mjs'
 import { toolsFor } from '../services/tools.mjs'
 import { parseArgs } from 'node:util'
-import { dirname, resolve, join } from 'node:path'
+import { basename, dirname, resolve, join } from 'node:path'
 import fs from 'node:fs'
 import { spawn } from 'node:child_process'
 import { check } from '../contracts/index.mjs'
-import { environment, workspaceExtensions, base, version } from '../services/environment.mjs'
-import { json, exists, filesystem, hash, userStudioHome } from '../services/files.mjs'
+import { environment, directoryExtensions, base, version } from '../services/environment.mjs'
+import { managedProjectEnvironment, json, exists, filesystem, userStudioHome } from '../services/files.mjs'
 import { serve } from '../server/index.mjs'
-export async function main(argv, dev = false, desktop = '', installedUpdate = false) {
+export async function main(argv, dev = false, desktop = '') {
   const appOptions = argv[0] === 'app' && ['start', 'install'].includes(argv[1])
   const { values: v, positionals: args } = parseArgs({
     args: argv,
@@ -22,7 +24,8 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
         [
           'json',
           'security',
-          'start',
+          'safe-mode',
+          'project',
           'debug',
           'local',
           'global',
@@ -30,141 +33,153 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
           'no-open',
           'dry-run',
           'yes',
-          'check',
           'all',
           'allow-headless',
         ].map((k) => [k, { type: 'boolean' }]),
       ),
+      ...(argv[0] === 'distribution' && argv[1] === 'run' ? { desktop: {type:'boolean'} } : {}),
       ...(appOptions ? { window: { type: 'boolean' }, browser: { type: 'boolean' } } : {}),
+      uri:{type:'string'},revision:{type:'string'},stdin:{type:'boolean'},ui:{type:'boolean'},
       layout: { type: 'string' },
-      workspace: { type: 'string', short: 'w' },
+      cwd: { type: 'string', short: 'w' },
       home: { type: 'string' },
       port: { type: 'string', short: 'p' },
       output: { type: 'string' },
+      'sign-key': { type: 'string' },
+      'public-key': { type: 'string' },
       to: { type: 'string' },
       version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
   })
+  if (v.help) return console.log(usage(Object.hasOwn(commands, args[0]) ? args[0] : undefined))
+  if (v.version) return console.log(version)
+  const group = Object.hasOwn(commands, args[0]) ? args[0] : null
+  const extension = group === 'extension'
+  if (['app','file','distribution','extension'].includes(group) && !args[1])
+    return console.log(usage(group))
+  check([v.local, v.global, v.home].filter(Boolean).length <= 1, '--local, --global and --home are mutually exclusive')
+  if (v.project) {
+    check(extension && args[1] === 'create' && args.length === 3 && Object.keys(v).length === 1, 'Use --project with extension create')
+    return (await import('./plugin.mjs')).createPlugin(args[2])
+  }
+  const scoped = extension && (v.local || v.global) && ['create','dev','deploy'].includes(args[1])
+  check(!v.local || (extension && !v.port && (scoped || management.includes(args[1]) || ['list','info'].includes(args[1]))), 'Use --local for extension management')
+  if(v['safe-mode'] && v['public-key']){
+    check(!dev&&Object.keys(v).length===2 && (!args.length || (args.length===1&&args[0]==='restore')),'Unexpected recovery options')
+    const {recoverProduct}=await import('./kit.mjs')
+    return recoverProduct(v['public-key'],args.length===1)
+  }
+  if(v['safe-mode']){
+    check(!dev && Object.keys(v).length===1 && (!args.length || (args.length===1 && args[0]==='restore')),'studio --safe-mode [restore]')
+    const home=userStudioHome()
+    const globalEnv=environment({home})
+    const catalog=globalEnv.productCatalog()
+    const verifiers=Object.values(catalog).filter(p=>p.server?.verifier===true)
+    check(verifiers.length===1,'Recovery verifier unavailable')
+    const {id}=verifiers[0]
+    const row=globalEnv.inspect(r=>r.type==='plugin'&&r.id===id)[0]
+    if(!args.length)return console.log(JSON.stringify({id,active:!!row?.active,changed:!!row?.changed}))
+    check(row && row.source==='builtin' && (row.removed || !row.changed),'Repair the trusted distribution first')
+    const {authorizeInstall}=await import('../services/install-trust.mjs')
+    const permit=await authorizeInstall(catalog,{action:'restore',id,home,root:base})
+    permit()
+    return globalEnv.toggle('plugin',id,true)
+  }
+  if (v['sign-key'] || v['public-key']) check(args[0]==='distribution' && !v.help,'Keys require distribution')
+  if (group === 'distribution' || (extension && !scoped && development.includes(args[1]))) {
+    check(Object.keys(v).every(k=>['json','output','port','no-open','sign-key','public-key','ui','cwd','readonly','uri','desktop'].includes(k)), 'Unexpected development option')
+    const {kit}=await import('./kit.mjs')
+    return kit(args,v,launch)
+  }
+  check(!v.ui,'Use --ui with extension create')
+  check(v.uri===undefined,'Use --uri with distribution run or dev')
   if (v.security) check(args[0] === 'doctor', 'studio doctor [--security] [--json]')
-  if (!dev && args[0] === 'app' && (args.length > 1 || v.help)) {
-    const usage = 'studio app install|start [--window | --browser] [-w DIR] | uninstall | status'
-    if (v.help) return console.log(usage)
+  if (!dev && args[0] === 'app') {
     check(
-      args.length === 2 &&
+      (args.length === 2 || (args.length === 3 && args[1] === 'start' && !v.cwd && args[2].startsWith('studio://'))) &&
         ['install', 'start', 'uninstall', 'status'].includes(args[1]) &&
         !(v.window && v.browser) &&
-        Object.keys(v).every((k) => ['workspace', 'window', 'browser'].includes(k)),
-      usage,
+        Object.keys(v).every((k) => ['cwd', 'window', 'browser'].includes(k)),
+      usage('app'),
     )
     const { appCommand } = await import('./mac-app.mjs')
-    return appCommand(args[1], v.workspace, main, v.window ? 'window' : 'browser')
-  }
-  if (v.version) return console.log(version)
-  if (
-    !v.help &&
-    args[0] === 'plugin' &&
-    (args[1] === 'build' || (args[1] === 'create' && !v.global && !v.local && !v.home))
-  ) {
-    check(
-      argv.length === args.length &&
-        (args.length === 3 || (args[1] === 'build' && args.length === 2)),
-      'studio plugin create <id> | studio plugin build [directory]',
-    )
-    const { createPlugin, buildPlugin } = await import('./plugin.mjs')
-    return argv[1] === 'create' ? createPlugin(argv[2]) : buildPlugin(resolve(argv[2] || '.'))
+    return appCommand(args[1], v.cwd || args[2], main, v.window ? 'window' : 'browser')
   }
   const locale = userLanguage()
   const t = (text) => cliText(text, locale)
-  if (v.help)
-    return console.log(
-      t(
-        'studio [directory | -w directory] [--local | --global | --home path] [-p port] [--layout ID] [--readonly] [--no-open]\nLoads ~/.studio and the workspace .studio when present. Local extensions take precedence. Use --local to create a local environment or --global to use ~/.studio alone.\nstudio rotate NEW_VAULT OLD_RECOVERY_KEY NEW_DAILY_KEY NEW_RECOVERY_KEY\nstudio init | doctor | sync | rollback\nstudio plugin create <id> | studio plugin build [directory]\nstudio plugin|skill|toolkit list|info|install|enable|disable|update|uninstall|rollback [ID or npm package] [--dry-run]',
-      ) +
-        '\nstudio doctor [--security] [--json] [--global | --local | --home path]\nstudio update [--all] [--check | --dry-run] [--yes] [--global] [-w DIR]\nstudio app install|start [--window | --browser] [-w DIR] | uninstall | status (macOS)\nstudio skill active [--json] | select|unselect|show ID\nstudio docs sdk|ui|slots|services|actions|events|contexts|keybindings|settings [NAME] [--json]\nstudio docs service|action|event|context ID [--json]\nstudio docs types [--output FILE.d.ts]\nstudio plugin interfaces|slots|services|actions|events|contexts|commands|keybindings|settings [ID] [--json]\nstudio status [-w DIR] [-p PORT] [--json]\nstudio open PATH... [-w DIR] [-p PORT] [--json] [--start]\nstudio plugin create <id> [--global | --local]\nstudio plugin dev|deploy <id|./directory> (--global | --local) [--dry-run | --yes]',
-    )
-  if (args[0] === 'update') {
-    check(!dev && args.length === 1 &&
-      Object.keys(v).every(k => ['global','check','dry-run','all','yes','workspace'].includes(k)),
-      'studio update [--all] [--check | --dry-run] [--yes] [--global] [-w DIR]')
+  if (group === 'update') {
+    check(!dev && args.length === 1 && Object.keys(v).every(k => ['dry-run','all','yes'].includes(k)), usage(group))
     v.global = true
   }
-  const owner = Object.values(json(join(base, 'dist/official.json'), {})).find((m) =>
-    m.server?.commands?.includes(args[0]),
-  )
-  const cmd = owner
-    ? args.shift()
-    : [
-          'open',
-          'status',
-          'dev',
-          'doctor',
-          'update',
-          'docs',
-          'sync',
-          'init',
-          'rollback',
-          'plugin',
-          'skill',
-          'toolkit',
-        ].includes(args[0])
-      ? args.shift()
-      : 'dev'
-  check(
-    [v.local, v.global, v.home].filter(Boolean).length <= 1,
-    '--local, --global and --home are mutually exclusive',
-  )
-  if (cmd === 'dev')
-    check(args.length <= 1 && !(args.length && v.workspace), 'Specify only one workspace')
-  const target = resolve(v.workspace || (cmd === 'dev' && args[0]) || '.')
-  const root = fs.realpathSync(target)
-  check(fs.statSync(root).isDirectory(), 'Workspace must be a directory')
-  if (owner) {
-    check(
-      !v.readonly && !v['dry-run'] && !v.check && !v.home && !v.global,
-      'This command only runs locally offline',
-    )
-    return (await import('./provider.mjs')).runProviderCommand(owner, cmd, root, args)
+  const cmd = group ? args.shift() : 'launch'
+  const editing = extension && management.includes(args[0]) && !v.port
+  if (editing && !v.home && !v.local) v.global = true
+  if (extension && v.port) check(!management.includes(args[0]) || ['enable','disable','uninstall'].includes(args[0]), usage('extension'))
+  if (extension && management.includes(args[0])) {
+    check(!v.all || (args[0] === 'update' && args.length === 1), usage('extension'))
+    check(!v.to || (args[0] === 'update' && !v.all), usage('extension'))
+  }
+  const positionalUri=cmd==='launch'&&args[0]?.startsWith('studio://')?args[0]:undefined
+  const initialUri=positionalUri&&parseResource(positionalUri).protocol!=='file'?positionalUri:undefined
+  if (cmd === 'launch')
+    check(args.length <= 1 && !(args.length && v.cwd && !initialUri), 'Specify only one folder')
+  const opening = cmd === 'launch' && !dev && !v.cwd && !desktop
+  const worker = desktop==='worker' || desktop==='empty-worker'
+  const empty = desktop==='empty-worker' || (desktop && !worker && !v.cwd && !args.length) || !!initialUri&&!v.cwd || opening && !args.length && !v.local && !v.home
+  const raw = positionalUri ? initialUri?undefined:filePath(positionalUri) : args[0]
+  const target = empty ? '' : fs.realpathSync(resolve(v.cwd || (cmd === 'launch' && raw) || '.'))
+  const singleFile = cmd === 'launch' && target && fs.statSync(target).isFile() ? basename(target) : undefined
+  const detached = !!singleFile || empty
+  check(!detached || !v.local,'Directory required for --local')
+  const root = singleFile ? dirname(target) : target
+  check(empty || fs.statSync(root).isDirectory(), 'Folder must be a directory')
+  if (extension && args[0] === 'run') {
+    const [, id, command, ...params] = args
+    const owner = Object.values(json(join(base, 'dist/catalog.json'), {})).find(m => m.id === id)
+    check(owner?.server?.commands?.includes(command) && !Object.keys(v).some(k => k !== 'cwd'), usage('extension'))
+    const installed = environment({home:userStudioHome()})
+    check(installed.inspect(row => row.id === id)[0]?.active, 'Extension unavailable')
+    return (await import('./provider.mjs')).runProviderCommand(owner, command, root, params)
   }
   const local = join(root, '.studio')
-  check(!dev || !v.global, 'Development mode cannot sync to the global environment')
+  check(!dev || !v.global, 'Development mode cannot select the global environment')
   const inherit =
-    !v.home && !v.local && !v.global && (dev || (exists(local) && !selectionOnly(local)))
-  if ((inherit || v.local) && exists(local))
+    !detached && !v.home && !v.local && !v.global && (dev || managedProjectEnvironment(local))
+  if (((inherit && dev) || v.local) && exists(local))
     check(
       fs.lstatSync(local).isDirectory(),
-      'Workspace .studio must be a directory, not a file or symbolic link',
+      'Folder .studio must be a directory, not a file or symbolic link',
     )
   const globalHome = userStudioHome()
   const home = v.home ? resolve(v.home) : v.local || inherit ? local : globalHome
-  check(root !== home, 'Cannot use the user environment as a workspace')
+  check(root !== home, 'Cannot use the user environment as a folder')
   if (
     process.platform === 'darwin' &&
     !dev &&
-    cmd === 'dev' &&
+    cmd === 'launch' &&
     desktop &&
-    desktop !== 'worker' &&
-    Object.keys(v).every((key) => key === 'workspace') &&
-    argv[0] !== 'dev'
+    !worker &&
+    (positionalUri || Object.keys(v).every((key) => key === 'cwd'))
   ) {
     const { routeDesktop } = await import('./mac-app.mjs')
-    if (await routeDesktop(root, home, desktop)) return
+    if (await routeDesktop(root, home, desktop, positionalUri || (singleFile ? target : undefined))) return
   }
   if (cmd === 'open' || cmd === 'status') {
     check(!v.port || (/^\d+$/.test(v.port) && +v.port > 0 && +v.port <= 65535), 'Invalid port')
     check(
-      cmd === 'open' ? args.length > 0 && args.length <= 64 : !args.length && !v.start,
+      cmd === 'open' ? args.length > 0 && args.length <= 64 : !args.length,
       'studio open PATH... | studio status',
     )
-    const lookup = () => discover(root, v.home || v.local || v.global ? home : undefined, v.port)
+    const lookup = () => discover(v.port && !v.cwd ? undefined : root, v.home || v.local || v.global ? home : undefined, v.port)
     let client = await lookup()
-    if (!client && v.start) {
+    if (!client && cmd === 'open') {
       const flags = ['global', 'local', 'readonly'].filter((k) => v[k]).map((k) => '--' + k)
       if (v.home) flags.push('--home', home)
       if (v.port) flags.push('-p', v.port)
       const child = spawn(
         process.execPath,
-        [join(base, 'packages/cli/index.mjs'), 'dev', '-w', root, ...flags],
+        [join(base, 'packages/cli/index.mjs'), '-w', root, ...flags],
         { stdio: 'ignore', detached: true },
       )
       child.unref()
@@ -172,15 +187,21 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
         await delay(150)
         client = await lookup()
       }
-    } else if (client && v.start && !client.status.clients) openBrowser(client.url)
+    } else if (client && cmd === 'open' && !client.status.clients) openBrowser(client.url)
+    if (cmd === 'open' && client && !client.status.clients) {
+      for (let i = 0; i < 60 && !client?.status.clients; i++) {
+        await delay(150)
+        client = await lookup()
+      }
+    }
     const paths = [
-      ...new Set(args.map((p) => p.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, ''))),
+      ...new Set(args.map((p) => p.startsWith("studio://")?filePath(p):p.replaceAll('\\', '/').replace(/^\.\//, '').replace(/\/+$/, ''))),
     ]
     const result = !client
       ? { running: false, status: 'offline' }
       : cmd === 'status'
         ? client.status
-        : !client.status.clients && !v.start
+        : !client.status.clients
           ? { status: 'no-client' }
           : await client.open(paths)
     if (result.results)
@@ -192,22 +213,23 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
     return console.log(JSON.stringify(result, null, v.json ? 0 : 2))
   }
   const opts = {
-    desktop: desktop === 'worker',
+    desktop: worker,
+    detached, singleFile, initialUri,
     terminal:
+      !detached &&
       process.platform === 'darwin' &&
-      cmd === 'dev' &&
+      cmd === 'launch' &&
       !dev &&
       !desktop &&
       !v['dry-run'] &&
-      !v.check &&
       !v.home &&
       !v.local &&
       !v.global &&
       !v.layout,
     layout: v.layout,
-    inherited: !dev && home === local && home !== globalHome,
+    inherited: home === local && home !== globalHome,
     trustDir:
-      !dev && home === local && home !== globalHome
+      home === local && home !== globalHome
         ? join(dirname(globalHome), '.studio-trust')
         : undefined,
     root,
@@ -215,40 +237,22 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
     dev,
     base,
     readonly: v.readonly,
-    dryRun: v['dry-run'] || v.check,
+    dryRun: v['dry-run'],
     debug: v.debug,
-    wid: hash(root),
   }
   if (opts.desktop || opts.terminal) {
-    const { defaultSpace } = await import('../services/app-spaces.mjs')
-    opts.needsDefault = () => !defaultSpace()
-    opts.repairDefault = (context) => import('./mac-app.mjs').then((m) => m.repairDefault(context))
-    opts.manageSpaces = (context, request) =>
-      import('./mac-app.mjs').then((m) => m.manageSpaces(context, request))
+    opts.manageFolders = (context, request) =>
+      import('./mac-app.mjs').then((m) => m.manageFolders(context, request))
   }
-  const env = environment(opts)
+  const env = environment(dev && detached ? { ...opts, dev: false } : opts)
   const runtime =
     inherit && home !== globalHome
-      ? workspaceExtensions(env, environment({ home: globalHome, readonly: v.readonly }))
+      ? directoryExtensions(env, environment({ home: globalHome, readonly: v.readonly }))
       : env
-  const dry = v['dry-run'] || v.check
-  if (
-    cmd === 'docs' ||
-    (cmd === 'plugin' &&
-      [
-        'interfaces',
-        'slots',
-        'services',
-        'actions',
-        'contexts',
-        'events',
-        'commands',
-        'keybindings',
-        'settings',
-      ].includes(args[0]))
-  ) {
+  const dry = v['dry-run']
+  if (cmd === 'docs') {
     const { interfaces } = await import('./catalog.mjs')
-    if (cmd === 'docs' && args[0] === 'types') {
+    if (args[0] === 'types') {
       const { declarations } = await import('./types.mjs')
       const text = declarations(interfaces(runtime, base, 'interfaces'))
       if (!v.output) return process.stdout.write(text)
@@ -259,9 +263,9 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
           file.startsWith(root + '/') &&
           fs.realpathSync(resolve(file, '..')) === resolve(file, '..') &&
           !exists(file),
-        'Choose a new .d.ts file in this workspace',
+        'Choose a new .d.ts file in this folder',
       )
-      const providers = await serverProviders(runtime.official(), opts)
+      const providers = await serverProviders(runtime.productCatalog(), opts)
       try {
         filesystem({ ...opts, filters: providers.filters }).save(
           { path: file.slice(root.length + 1), text },
@@ -280,12 +284,7 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
       ),
     )
   }
-  if (cmd === 'plugin' && args[0] === 'info' && v.json) {
-    const { interfaces } = await import('./catalog.mjs')
-    return console.log(JSON.stringify(interfaces(runtime, base, 'interfaces', args[1])))
-  }
-
-  if (cmd === 'plugin' && ['create', 'dev', 'deploy'].includes(args[0])) {
+  if (scoped || (extension && args[0] === 'deploy')) {
     check(
       args.length === 2 && (v.local || v.global) && !dev,
       'Specify a plugin and --local or --global',
@@ -313,71 +312,36 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
       throw error
     }
   }
-  if (cmd === 'skill' && ['active', 'select', 'unselect', 'show'].includes(args[0])) {
-    const [action, id] = args
-    check(
-      args.length === (action === 'active' ? 1 : 2),
-      'studio skill active | select|unselect|show ID',
-    )
-    const providers = await serverProviders(runtime.official(), opts)
-    try {
-      const files = filesystem({ ...opts, filters: providers.filters })
-      const project = projectSkills(
-        { ...opts, strictSource: !!(v.local || v.global || v.home) },
-        files,
-      )
-      const rows = runtime.inspect((r) => r.type === 'skill')
-      const { skills, invalid } = project.describe(rows)
-      check(!invalid, 'Invalid .studio/skills.json')
-      if (action === 'active')
-        return console.log(
-          JSON.stringify(
-            skills
-              .filter((r) => r.active)
-              .map((r) => ({
-                id: r.id,
-                title: t(r.meta.title || r.id),
-                description: t(r.meta.description || '').slice(0, 360),
-              })),
-            null,
-            v.json ? 0 : 2,
-          ),
-        )
-      if (action === 'show')
-        return console.log(
-          skillText(
-            skills.find((r) => r.id === id),
-            locale,
-          ),
-        )
-      const row = rows.find((r) => r.type === 'skill' && r.id === id && !r.removed)
-      check(row || action === 'unselect', 'Skill not installed')
-      return console.log(
-        JSON.stringify(
-          project.change(row || { id, type: 'skill' }, action === 'select', undefined, {
-            dry,
-            rows,
-            language: locale,
-          }),
-        ),
-      )
-    } finally {
-      for (const provider of providers.routes.values()) provider.dispose()
-    }
+  if(cmd==='file'||cmd==='mcp'||(cmd==='extension' && args[0]==='call')){
+    check(Object.keys(v).every(k=>['stdin','revision','cwd','port','global','local','home','json'].includes(k)),'Unexpected option')
+    const {bridgeCommand}=await import('./bridge.mjs')
+    return bridgeCommand(cmd,args,v,{...opts,version},runtime)
+  }
+  if(cmd==='extension' && ['enable','disable','uninstall'].includes(args[0]) && v.port){
+    check(args.length===2 && Object.keys(v).every(k=>['cwd','port','json','dry-run'].includes(k)),'Unexpected management option')
+    const client=await discover(v.cwd?root:undefined,undefined,v.port)
+    check(client,'NO_SESSION')
+    return console.log(JSON.stringify(await client.dispatch({channel:'cli',management:args,dry:!!v['dry-run']})))
+  }
+  if (extension && !editing){
+    check(queries.includes(args[0]), usage('extension'))
+    const {extensionQuery}=await import('./extension-query.mjs')
+    const client = v.local ? undefined : await discover(v.port && !v.cwd ? undefined : root, v.home || v.global ? home : undefined, v.port)
+    check(client||!v.port,'NO_SESSION')
+    return extensionQuery(args,{...opts,json:v.json,localOnly:v.local},runtime,false,client)
   }
   if (cmd === 'update') {
-    if (installedUpdate) return refreshIndex()
     const { updateProgram } = await import('./update.mjs')
     return updateProgram(env, v, dry)
   }
   if (!dry && !v.readonly && cmd !== 'doctor') env.recover()
   const log = (value) => console.log(JSON.stringify(value, null, 2))
-  if (cmd !== 'doctor' || !v.json)
-    console.log(t('Workspace') + ' ' + root + '\n' + t('Studio environment') + ' ' + home)
+  if (!v.json)
+    console.log(t('Folder') + ' ' + root + '\n' + t('Studio environment') + ' ' + home)
   if (cmd === 'doctor') {
     const { securityReport } = await import('../services/plugin-security.mjs')
     const rows = runtime.inspect(row => !v.security || row.type === 'plugin')
-    const catalog = runtime.official()
+    const catalog = runtime.productCatalog()
     const security = securityReport(rows.filter(row => row.type === 'plugin' && !row.removed)
       .map(row => {
         const owner = row.global ? runtime.globalEnv : env
@@ -388,84 +352,45 @@ export async function main(argv, dev = false, desktop = '', installedUpdate = fa
     return log({
       program: base,
       version,
-      environment: env.load().version,
+      environment: home,
       security,
       extensions: rows.map(({ meta, ...row }) => ({ ...row, tools: toolsFor(meta) })),
     })
   }
-  async function refreshIndex(connect = false) {
-    if (!connect && (dry || v.readonly)) return
-    const providers = await serverProviders(runtime.official(), opts)
-    try {
-      const files = filesystem({ ...opts, filters: providers.filters })
-      const rows = runtime.inspect((row) => row.type === 'skill')
-      return projectSkills(opts, files).syncIndex(rows, locale, {
-        connect,
-        dry,
-      })
-    } finally {
-      for (const provider of providers.routes.values()) provider.dispose()
-    }
-  }
-  if (cmd === 'init') {
-    check(!v.readonly, 'Cannot write instructions')
-    const changed = await refreshIndex(true)
-    if (dry)
-      console.log(
-        t(changed ? 'Append Studio instructions to' : 'Studio already connected') +
-          ' ' +
-          join(root, 'AGENTS.md'),
-      )
-    return
-  }
-  if (cmd === 'sync' || cmd === 'rollback') {
-    const result =
-      cmd === 'sync'
-        ? env.sync(dry).map((line) => line.replace(/^\S+/, t))
-        : env.rollback('sync', dry)
-    await refreshIndex()
+  if (editing) {
+    const [action, id] = args
+    check(args.length === 2 || (action === 'update' && v.all && !id), usage('extension'))
+    const state = env.load()
+    const collection = action === 'install' ? id.endsWith('.json') :
+      Object.hasOwn(state.toolkits ?? {}, id) ||
+      (action === 'rollback' && !state.entries['plugin:' + id] && !Object.hasOwn(env.productCatalog(), id))
+    if (collection) check(!v.to, 'Collection versions are declared in their manifest')
+    const result = await env.manage(collection ? 'toolkit' : 'plugin', action, id, v)
+    if (action === 'update' && Array.isArray(result) && result.some(row => row.error)) process.exitCode = 1
     return log(result)
   }
-  if (
-    ['plugin', 'skill', 'toolkit'].includes(cmd) &&
-    args[0] === 'install' &&
-    !dry &&
-    !v.readonly &&
-    !exists(env.lock)
-  )
-    env.sync()
-  if (['plugin', 'skill', 'toolkit'].includes(cmd)) {
-    const action = args[0] || 'list'
-    const result = await env.manage(cmd, action, args[1], v)
-    if (action === 'update' && Array.isArray(result) && result.some(row => row.error))
-      process.exitCode = 1
-    if (cmd !== 'plugin' && !['info', 'list'].includes(action)) await refreshIndex()
-    if (cmd !== 'toolkit' && ['info', 'list'].includes(action)) {
-      for (const row of Array.isArray(result) ? result : [result]) {
-        if (row?.source !== 'builtin' || !row.meta) continue
-        row.meta = {
-          ...row.meta,
-          title: t(row.meta.title),
-          description: t(row.meta.description),
-        }
-      }
-    }
-    return log(result)
-  }
-  if ((!exists(env.lock) && !v.readonly) || (dev && !v.readonly)) env.sync()
-  if (env.load().version !== version && !v.readonly)
-    console.log(t('Environment version differs. Check studio sync --dry-run.'))
+  check(cmd === 'launch', 'Unknown command')
   return launch(opts, runtime, v, t)
 }
 
 async function launch(opts, runtime, v, t) {
-  const port = Number(v.port ?? 5173)
+  const port = Number(v.port ?? (opts.initialUri || opts.composition ? 0 : 5173))
   check(Number.isInteger(port) && port >= 0 && port <= 65535, 'Invalid port')
-  const app = await serve(opts, runtime, port, !!v.port)
+  async function start() {
+    return serve(opts, runtime, port, !!v.port)
+  }
+  const shared = (opts.desktop || opts.terminal) && !opts.detached && !opts.initialUri &&
+    !opts.preview && !v.global && !v.local && !v.home && (!v.port || (opts.desktop && process.send))
+  const app = shared ? await withLaunchLock(opts.root, async () => {
+    const live = await resolveInstance(opts.root, undefined, opts.composition ? opts.home : undefined, !!opts.readonly)
+    return live ? { url: live.url, live } : start()
+  }) : await start()
   console.log(
     'Studio ' + version + ' ' + t(v.readonly ? '· Read-only' : '· Writable') + '\n' + app.url,
   )
-  if (opts.preview) check(app.server, 'Preview port already in use')
+  if (opts.preview || (opts.composition && !app.live) || opts.initialUri) check(app.server, 'Preview port already in use')
+  if (opts.composition && opts.desktop && process.send)process.send({port:Number(new URL(app.url).port)})
+  if (app.hasLayout === false) console.warn('Studio · ' + t('No active shell.root view. CLI and services are available.'))
   if (!v['no-open']) {
     const connected =
       opts.terminal &&
@@ -473,12 +398,19 @@ async function launch(opts, runtime, v, t) {
         .desktopInstances()
         .then((instances) => instances.some((instance) => instance.status.appTabs?.length))
         .catch(() => false)
-    if (!connected) openBrowser(app.url)
+    if(opts.composition && opts.desktop){
+      const self = app.live ?? await discover(undefined,opts.home,app.server.address().port)
+      check(self,'Studio app unavailable')
+      const {ticket}=await self.grant('browser')
+      openBrowser(self.url+'/?studioApp=1#launch='+ticket)
+    }else if (!connected) openBrowser(app.url)
   }
-  if (!app.server) return
+  if (!app.server) return app
   for (const name of ['SIGTERM', 'SIGINT'])
     process.once(name, () => {
-      app.server.close(() => process.exit())
+      app.server.close(() => {
+        if(!opts.composition) process.exit()
+      })
       app.server.closeAllConnections()
     })
   return app

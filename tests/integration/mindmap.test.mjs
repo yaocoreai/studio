@@ -48,7 +48,7 @@ test('XMind round trip, multiple sheets and invalid input', async () => {
 test('The default Files plugin owns project, exchange and Markdown mind map views', async () => {
   const { readFileSync } = await import('node:fs')
   const { identifyProject } = await import('../../packages/services/project-types.mjs')
-  const catalog = JSON.parse(readFileSync('dist/official.json'))
+  const catalog = JSON.parse(readFileSync('dist/catalog.json'))
   assert.equal(catalog.mindmap, undefined)
   const files = catalog.files
   const rows = files.contributions
@@ -79,7 +79,7 @@ test('Published mind map examples reference the registered owner, actions and vi
   const { readFileSync } = await import('node:fs')
   const { valid } = await import('../../packages/contracts/index.mjs')
   const read = (path) => readFileSync(path, 'utf8')
-  const catalog = JSON.parse(read('dist/official.json'))
+  const catalog = JSON.parse(read('dist/catalog.json'))
   const ids = catalog.files.contributions
     .filter((row) => row.slot === 'resource.views' && row.id.startsWith('mindmap'))
     .map((row) => row.id)
@@ -87,7 +87,7 @@ test('Published mind map examples reference the registered owner, actions and vi
     'docs/runtime.ai/index.mdx',
     'docs/runtime.ai/index-zh.mdx',
     ...['', '.zh', '.ja', '.ko', '.de'].map(
-      (lang) => 'skills/official/studio-plugin-dev/SKILL' + lang + '.md',
+      (lang) => 'packages/cli/guides/development' + lang + '.md',
     ),
   ]
   for (const path of paths) {
@@ -97,7 +97,7 @@ test('Published mind map examples reference the registered owner, actions and vi
       'files.list-viewers',
       'files.list-formats',
       'files.viewers-changed',
-      'workspace.list-projects',
+      'explorer.list-projects',
       ...ids,
     ])
       assert(text.includes(key), path + ' ' + key)

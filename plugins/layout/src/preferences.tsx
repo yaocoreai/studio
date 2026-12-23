@@ -1,7 +1,8 @@
+import { SettingControl } from './settings'
 import { useRef, useState } from 'react'
 import { BrandIcon, readBrandIcon, useBrandIcon, type BrandTheme } from './brand'
 import { useStudio, useTranslation } from '@studio/sdk'
-import { PreferenceGroup, Button, Input, OrderSettings } from '@studio/ui'
+import { InlineMessage, PreferenceGroup, PreferenceRow, Button, Input, OrderSettings } from '@studio/ui'
 
 function IconSetting({ theme }: { theme: BrandTheme }) {
   const t = useTranslation()
@@ -59,31 +60,38 @@ function IconSetting({ theme }: { theme: BrandTheme }) {
           )}
         </div>
       </div>
-      {invalid && <small role="alert">Choose a PNG, JPG, WebP or SVG image up to 2 MB.</small>}
+      {invalid && <InlineMessage as="small" kind="alert">Choose a PNG, JPG, WebP or SVG image up to 2 MB.</InlineMessage>}
     </>
   )
 }
 
 export default function Preferences() {
   const { config, configure, registry } = useStudio()
+  const startPage = registry.get('settings.fields').find(
+    field => field.category === 'layout' && field.id === 'startPage',
+  )
   const t = useTranslation()
   return (
     <div>
       <PreferenceGroup title={"Branding"}>
         <IconSetting theme="light" />
         <IconSetting theme="dark" />
-        <label className="setting">
-          Brand name
+        <PreferenceRow label="Brand name" htmlFor="brand-name">
           <Input
-            className="max-w-60"
+            id="brand-name" className="max-w-60"
             maxLength={32}
             placeholder={t("Studio")}
             value={config.brandName || ''}
             onChange={(e) => configure('brandName', e.target.value)}
           />
-        </label>
+        </PreferenceRow>
       </PreferenceGroup>
       <PreferenceGroup title={"Navigation"}>
+        {startPage && (
+          <PreferenceRow label={startPage.title || ''}>
+            <SettingControl field={startPage} />
+          </PreferenceRow>
+        )}
         <OrderSettings
           configKey="navigation"
           items={registry

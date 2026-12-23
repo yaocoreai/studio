@@ -19,7 +19,7 @@ function fixture(t) {
   const root = join(home, 'work')
   fs.mkdirSync(root)
   const cli = (...args) =>
-    execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), ...args], {
+    execFileSync(process.execPath, ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, resolve('packages/cli/index.mjs'), ...args], {
       cwd: root,
       env: { ...process.env, HOME: home },
       encoding: 'utf8',
@@ -66,19 +66,19 @@ test('Offline types and CLI use real manifests', (t) => {
       assert(messages[entry.description], language + ' ' + name)
     }
   }
-  const viewer = list('plugin', 'slots', 'workspace').find((row) => row.id === 'resource.views')
+  const viewer = list('docs', 'slots', 'explorer').find((row) => row.id === 'resource.views')
   assert.equal(viewer.mode, 'single')
   assert.equal(viewer.selectable, true)
   assert.deepEqual(viewer.mapping.keys, ['item.dir', 'item.ext'])
   assert(ui.find((r) => r.name === 'Button').fields.some((k) => k.startsWith('variant')))
   assert(!JSON.stringify({ sdk, ui }).includes(process.cwd()))
-  const all = list('plugin', 'interfaces')
+  const all = list('docs', 'interfaces')
   assert.equal(all.length, 6)
   assert(all.every((r) => r.active))
   assert(list('docs', 'slots').some((r) => r.id === 'shell.root'))
-  assert(list('plugin', 'slots', 'dashboard').some((r) => r.id === 'dashboard.widgets'))
-  assert(list('plugin', 'services', 'workspace').some((r) => r.id === 'workspace.validate-name'))
-  assert(list('plugin', 'interfaces', 'privacy').services.some((r) => r.id === 'redact-text'))
+  assert(list('docs', 'slots', 'dashboard').some((r) => r.id === 'dashboard.widgets'))
+  assert(list('docs', 'services', 'explorer').some((r) => r.id === 'explorer.validate-name'))
+  assert(list('docs', 'interfaces', 'privacy').services.some((r) => r.id === 'redact-text'))
 })
 
 test('Service contracts reject invalid descriptors, callers and outputs', async () => {
@@ -164,7 +164,7 @@ test('Settings enforce scope, version, access and provider availability', (t) =>
   assert.throws(() => run(change))
   caller.consumesSettings.push('demo.theme:write')
   assert.throws(() => run({ ...change, value: 'foo' }))
-  assert.throws(() => run(change, true), /Read-only workspace/)
+  assert.throws(() => run(change, true), /Read-only window/)
   assert.throws(() => run({ key: 'private' }))
   assert(!fs.existsSync(path))
   assert.equal(run(change).value, 'dark')
@@ -183,54 +183,40 @@ test('Settings enforce scope, version, access and provider availability', (t) =>
   assert.throws(() => run())
 })
 
-test('Project selection validates root, source, links and write access', (t) => {
+test('Guide access is independent of project discovery and respects local overrides', (t) => {
   const { root, home, cli } = fixture(t)
-  cli('sync', '--global')
+  cli('extension','list','--global')
   const lock = join(home, '.studio/extensions.lock.json')
-  const baseline = fs.readFileSync(lock)
+  assert(!fs.existsSync(lock))
   const child = join(root, 'child'),
     other = join(home, 'other')
   for (const path of [root, child, other]) fs.mkdirSync(path, { recursive: true })
-  const active = (path = root) => JSON.parse(cli('skill', 'active', '--json', '-w', path))
-  const select = (...args) => cli('skill', 'select', 'studio-document', ...args)
-  assert.throws(() => select())
-  cli('init')
-  assert.deepEqual(active(), [])
-  assert.throws(() => cli('skill', 'show', 'studio-document'))
-  select('--dry-run')
-  assert(!fs.existsSync(join(root, '.studio')))
-  assert.throws(() => select('--readonly'))
-  select()
-  fs.writeFileSync(join(root, '.studio/.DS_Store'), 'fixture')
-  assert.deepEqual(
-    active().map((r) => r.id),
-    ['studio-document'],
-  )
-  assert(cli('skill', 'show', 'studio-document').includes('studio-document'))
-  assert.deepEqual(active(child), [])
-  cli('init', '-w', other)
-  assert.deepEqual(active(other), [])
-  assert(cli('doctor').includes(join(home, '.studio')))
-  assert.deepEqual(fs.readFileSync(lock), baseline)
-  const config = join(root, '.studio/skills.json')
-  const body = fs.readFileSync(config)
-  cli('skill', 'unselect', 'studio-document')
-  assert.deepEqual(active(), [])
-  fs.unlinkSync(config)
-  fs.symlinkSync(lock, config)
-  assert.throws(() => select())
-  fs.unlinkSync(config)
-  fs.writeFileSync(config, body)
-  cli('sync', '--local')
-  assert.deepEqual(active(), [])
-  assert.equal(JSON.parse(cli('skill', 'active', '--json', '--global')).length, 1)
-  assert.throws(() => cli('skill', 'show', 'studio-document'))
-  select('--local')
-  assert.throws(() => cli('skill', 'unselect', 'studio-document', '--global'), /source mismatch/)
-  assert.equal(active().length, 1)
-  cli('skill', 'disable', 'studio-document', '--local')
-  assert.deepEqual(active(), [])
-  assert.deepEqual(fs.readFileSync(lock), baseline)
+  const guide = path => cli('extension','skill','document','-w',path)
+  for(const path of [root,child,other]){
+    assert.match(guide(path), /index.mdx/)
+    assert(!fs.existsSync(join(path,'AGENTS.md')))
+  }
+  const mcp = () => {
+    const messages = [
+      { method: 'initialize' },
+      { method: 'tools/call', params: { name: 'studio.skill', arguments: { target: 'document' } } },
+    ]
+    const output = execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), 'mcp'], {
+      cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home },
+      input: messages.map((m,id) => JSON.stringify({jsonrpc:'2.0',id,...m})).join('\n') + '\n',
+    })
+    return JSON.parse(output.trim().split('\n').at(-1)).result
+  }
+  assert.equal(mcp().content[0].text, guide(root))
+  assert.throws(()=>cli('skill','select','studio-document'))
+  assert.throws(()=>cli('init'))
+  assert.match(guide(child), /index.mdx/)
+  assert(!fs.existsSync(lock))
+  cli('extension','disable','document','--local')
+  assert.throws(()=>guide(root))
+  assert(mcp().isError)
+  assert.match(guide(other),/index.mdx/)
+  assert(!fs.existsSync(join(root,'.studio/skills.json')))
 })
 
 test('Project scaffolds use host-validated services and release contributions', async (t) => {
@@ -242,7 +228,7 @@ test('Project scaffolds use host-validated services and release contributions', 
     if (oldHome === undefined) delete process.env.HOME
     else process.env.HOME = oldHome
   })
-  cli('plugin', 'create', 'outline')
+  cli('extension', 'create', 'outline', '--project')
   const source = join(root, 'outline')
   fs.symlinkSync(resolve('node_modules'), join(source, 'node_modules'), 'dir')
   const path = join(source, 'plugin.json')
@@ -278,14 +264,14 @@ test('Project scaffolds use host-validated services and release contributions', 
     join(provider, 'host.js'),
     "function execute({kind,command,payload}){ if(kind!=='service-call'||command!=='echo')throw Error(); return payload.toUpperCase() }",
   )
-  cli('plugin', 'deploy', './provider', '--global', '--yes')
+  cli('extension', 'deploy', './provider', '--global', '--yes')
   m.services.push('pluginStorage')
   m.permissions.push('plugin.storage.read', 'plugin.storage.write')
-  m.consumes = ['workspace.validate-name', 'provider.echo']
+  m.consumes = ['explorer.validate-name', 'provider.echo']
   m.consumesSettings = ['provider.color:read']
   fs.writeFileSync(path, JSON.stringify(m))
-  cli('plugin', 'deploy', './outline', '--global', '--yes')
-  cli('plugin', 'create', 'peer')
+  cli('extension', 'deploy', './outline', '--global', '--yes')
+  cli('extension', 'create', 'peer', '--project')
   const peerDir = join(root, 'peer')
   fs.symlinkSync(resolve('node_modules'), join(peerDir, 'node_modules'), 'dir')
   const peerPath = join(peerDir, 'plugin.json')
@@ -293,8 +279,8 @@ test('Project scaffolds use host-validated services and release contributions', 
   peerMeta.services = ['pluginStorage']
   peerMeta.permissions = ['plugin.storage.read', 'plugin.storage.write']
   fs.writeFileSync(peerPath, JSON.stringify(peerMeta))
-  cli('plugin', 'deploy', './peer', '--global', '--yes')
-  const opts = { root, home: join(home, '.studio'), wid: hash(root), base }
+  cli('extension', 'deploy', './peer', '--global', '--yes')
+  const opts = { root, home: join(home, '.studio'), base }
   const env = environment(opts)
   const app = await serve(opts, env, 0, true)
   t.after(() => {
@@ -313,7 +299,7 @@ test('Project scaffolds use host-validated services and release contributions', 
       ).json()
     ).value
   const data = await boot()
-  const info = JSON.parse(cli('plugin', 'interfaces', 'provider', '--global', '--json'))
+  const info = JSON.parse(cli('docs', 'interfaces', 'provider', '--global', '--json'))
   assert.deepEqual(info.hostServices, data.catalog.find((p) => p.id === 'provider').hostServices)
   const plugin = data.plugins.find((p) => p.id === 'outline')
   assert(data.catalog.find((p) => p.id === plugin.id).settings.some((f) => f.key === 'showTitle'))
@@ -339,7 +325,7 @@ test('Project scaffolds use host-validated services and release contributions', 
   const secret = (await rpc()).match(/name="studio" content="([^"]+)"/)[1]
   const call = (op, args) => rpc({ op, args }, secret)
   assert.equal(
-    (await call('callService', { id: 'workspace.validate-name', payload: '  Notes ' })).value,
+    (await call('callService', { id: 'explorer.validate-name', payload: '  Notes ' })).value,
     'Notes',
   )
   assert((await call('callService', { id: 'files.normalize-text', payload: 'text' })).error)
@@ -409,33 +395,17 @@ test('Project scaffolds use host-validated services and release contributions', 
   env.toggle('plugin', 'outline', true)
   await boot()
   assert((await call('pluginStorage', store)).error)
-  const renewed = (await rpc()).match(/name="studio" content="([^"]+)"/)[1]
-  assert.equal((await rpc({ op: 'pluginStorage', args: store }, renewed)).value.value, change.value)
+  const next = (await boot()).plugins.find(p => p.id === plugin.id)
+  assert.notEqual(next.origin, plugin.origin)
+  const renewed = (await rpc(undefined, undefined, next.origin)).match(/name="studio" content="([^"]+)"/)[1]
+  assert.equal((await rpc({ op: 'pluginStorage', args: store }, renewed, next.origin)).value.value, change.value)
 })
 
-test('Concurrent selection and integrity failures deny authorization', async (t) => {
-  const { root } = fixture(t)
-  const { projectSkills } = await import('../../packages/services/project-skills.mjs')
-  const { connectSkills } = await import('../../packages/services/skill-guide.mjs')
-  const { filesystem } = await import('../../packages/services/files.mjs')
-  const opts = { root, home: join(root, '.studio') }
-  const files = filesystem(opts)
-  connectSkills(files, root)
-  const project = projectSkills(opts, files)
-  const r = { type: 'skill', id: 'demo', active: true, meta: { id: 'demo' } }
-  const info = (row = r) => project.describe([row]).skills[0]
-  const before = info().selectionVersion
-  project.change(r, true, before)
-  assert.throws(() => project.change(r, false, before), /changed/)
-  assert(info().active)
-  assert.equal(info({ ...r, pending: true }).reason, 'pending')
-  assert.equal(info({ ...r, changed: true }).reason, 'changed')
-  assert.deepEqual(project.describe([]).missing, ['demo'])
-  const path = join(opts.home, 'skills.json')
-  fs.writeFileSync(
-    path,
-    '{"version":1,"enabled":[{"id":"demo","source":"local","token":"not-allowed"}]}',
-  )
-  assert.equal(info().reason, 'invalid')
-  assert.throws(() => project.change(r, true))
+test('Guide authorization rejects changed and pending sources', async () => {
+  const {readGuide}=await import('../../packages/cli/extension-query.mjs')
+  const row={active:true,meta:{skill:'skill/SKILL.md'},path:resolve('plugins/document')}
+  assert.match(readGuide(row),/index.mdx/)
+  for(const deny of [{pending:true},{changed:true},{active:false}])
+    assert.throws(()=>readGuide({...row,...deny}),/unavailable/)
+  assert.throws(()=>readGuide(row,'unknown.md'),/Undeclared/)
 })

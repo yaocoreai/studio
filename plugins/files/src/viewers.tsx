@@ -1,3 +1,4 @@
+import { downloadFile } from '@studio/ui'
 import { PDF } from './pdf'
 import { WebDocument } from './web'
 import { Slider } from '@studio/ui'
@@ -92,10 +93,7 @@ function Media({ src, video }: { src: string; video: boolean }) {
                   canvas.width = v.videoWidth
                   canvas.height = v.videoHeight
                   canvas.getContext('2d')!.drawImage(v, 0, 0)
-                  const a = document.createElement('a')
-                  a.href = canvas.toDataURL()
-                  a.download = 'frame.png'
-                  a.click()
+                  downloadFile(canvas.toDataURL(), 'frame.png')
                 }}
               >
                 <Camera />
@@ -143,10 +141,7 @@ function FontSample({ bytes }: { bytes: Uint8Array }) {
                 ctx.font = size + 'px ' + data.family
                 ctx.fillText(sample, 30, 75 + 100 * i, 1540)
               })
-              const a = document.createElement('a')
-              a.href = c.toDataURL()
-              a.download = 'sample.png'
-              a.click()
+              downloadFile(c.toDataURL(), 'sample.png')
             }}
           >
             <Download />
@@ -200,10 +195,7 @@ function PSD({ bytes }: { bytes: Uint8Array }) {
               {layer.canvas && (
                 <Button
                   onClick={() => {
-                    const link = document.createElement('a')
-                    link.href = layer.canvas!.toDataURL()
-                    link.download = (layer.name || 'layer') + '.png'
-                    link.click()
+                    downloadFile(layer.canvas!.toDataURL(), (layer.name || 'layer') + '.png')
                   }}
                 >
                   Export layer as PNG
@@ -255,6 +247,7 @@ function Preview({ item, kind }: { item: Item; kind: string }) {
   const [invalid, markInvalid] = useState(false)
   const [src, set] = useState(''),
     [code, edit] = useState(false),
+    [dimensions, measure] = useState(''),
     [zoom, scale] = useState(1)
   const { data, error } = useData(
     async (signal) => {
@@ -286,7 +279,6 @@ function Preview({ item, kind }: { item: Item; kind: string }) {
       <Slot
         name="resource.views"
         select="text-editor"
-        sourceOwner="files"
         item={{ ...item, viewer: 'text-editor', viewerOwner: 'files' }}
       />
     ) : (
@@ -299,6 +291,7 @@ function Preview({ item, kind }: { item: Item; kind: string }) {
   return (
     <PreviewSlots>
       <FileFrame
+        status={kind === 'image' && <span>{dimensions} · {Math.round(zoom*100)}%</span>}
         item={item}
         kind={kind}
         bytes={data?.size}
@@ -330,6 +323,7 @@ function Preview({ item, kind }: { item: Item; kind: string }) {
             {kind === 'image' && src && (
               <div className="scroll p-3">
                 <img
+                  onLoad={({currentTarget:img})=>measure(img.naturalWidth+" × "+img.naturalHeight)}
                   onError={() => markInvalid(true)}
                   className="mx-auto"
                   style={{ width: zoom * 100 + '%', maxWidth: 'none' }}

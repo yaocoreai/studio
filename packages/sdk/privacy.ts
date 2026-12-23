@@ -1,21 +1,31 @@
-import { useExtensionActions, useExtensionServices } from './index'
+import { useStudio, useExtensionActions, useExtensionServices } from './index'
 import type { StorageValue } from './storage'
 
 export type GrantOptions = { mode?: 'once' | 'session' } | { mode: 'timed'; minutes: number }
-function usePrivacyCall() {
+function useProvider(role:string){
+  const bindings=useStudio().providerBindings
+  return (name:string)=>{
+    const id=bindings?.[role]
+    if(!id)throw Error('PROVIDER_INACTIVE')
+    return id+'.'+name
+  }
+}
+function usePrivacyCall(role:string) {
+  const target=useProvider(role)
   const services = useExtensionServices()
   return <T>(name: string, payload: object) =>
-    services.call('privacy.' + name, payload, { version: 1 }) as Promise<T>
+    services.call(target(name), payload, { version: 1 }) as Promise<T>
 }
 
-/** Ask the official provider for a scoped grant. Status is advisory, never proof of authorization.
+/** Ask the selected provider for a scoped grant. Status is advisory, never proof of authorization.
  * @example
  * const auth = useAuthorization()
  * const approve = () => auth.request('encrypt')
  */
 export function useAuthorization() {
-  const call = usePrivacyCall()
+  const call = usePrivacyCall('authorization')
   const actions = useExtensionActions()
+  const target=useProvider('authorization')
   return {
     async request(scope: string, options: GrantOptions = {}): Promise<boolean> {
       const ticket = await call<string>('prepare-grant', {
@@ -23,7 +33,7 @@ export function useAuthorization() {
         mode: options.mode ?? 'once',
         minutes: options.mode === 'timed' ? options.minutes : 0,
       })
-      return actions.run('privacy.approve-grant', { ticket }, { version: 1, timeout: 120000 })
+      return actions.run(target('approve-grant'), { ticket }, { version: 1, timeout: 120000 })
     },
     status: (scope: string) => call<boolean>('grant-status', { scope }),
     revoke: (scope: string) => call<boolean>('revoke-grant', { scope }),
@@ -45,7 +55,7 @@ function encode(bytes: Uint8Array) {
  * const save = () => encryption.encrypt({ draft: true })
  */
 export function useEncryption() {
-  const call = usePrivacyCall()
+  const call = usePrivacyCall('protection')
   return {
     encrypt(value: StorageValue) {
       const binary = value instanceof Uint8Array
@@ -75,7 +85,7 @@ function encodeRecord(binary: boolean, bytes: Uint8Array) {
  * const exists = () => secrets.has('apiKey')
  */
 export function useSecrets() {
-  const call = usePrivacyCall()
+  const call = usePrivacyCall('secrets')
   const inspect = (key: string) =>
     call<{ exists: boolean; revision: string }>('secret-has', { key })
   return {
@@ -93,15 +103,16 @@ export function useSecrets() {
  * const inspect = () => privacy.inspectResource('notes.md')
  */
 export function usePrivacy() {
-  const call = usePrivacyCall()
+  const call = usePrivacyCall('protection')
   const actions = useExtensionActions()
+  const target=useProvider('protection')
   return {
     inspectResource: (path: string) => call<{ guarded: boolean }>('inspect-resource', { path }),
     inspectText: (text: string) => call<{ matched: boolean }>('inspect-text', { text }),
     redactText: (text: string) =>
       call<{ text: string; redacted: boolean }>('redact-text', { text }),
     validateRedaction: (text: string) => call<{ matched: boolean }>('validate-redaction', { text }),
-    openProtection: (path: string) => actions.run('privacy.open-protection', { path }),
-    openRedaction: (path: string) => actions.run('privacy.open-redaction', { path }),
+    openProtection: (path: string) => actions.run(target('open-protection'), { path }),
+    openRedaction: (path: string) => actions.run(target('open-redaction'), { path }),
   }
 }

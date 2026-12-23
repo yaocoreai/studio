@@ -32,10 +32,9 @@ test('PDF supports continuous high-DPI reading, page jumps and narrow views', as
     )
     await source.pdf({ path: join(root, 'Sample.pdf') })
     await source.close()
-    const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+    const opts = { base: process.cwd(), root, home: join(root, '.studio') }
     const env = environment(opts)
-    env.sync()
-    const folder = join(opts.home, 'workspaces', opts.wid)
+    const folder = join(opts.home, 'cache', hash(opts.root))
     fs.mkdirSync(folder, { recursive: true })
     const file = { name: 'Sample.pdf', path: 'Sample.pdf', ext: '.pdf', dir: false }
     fs.writeFileSync(
@@ -50,9 +49,9 @@ test('PDF supports continuous high-DPI reading, page jumps and narrow views', as
           viewport: { width: 1600, height: 1000 },
         })
         page.setDefaultTimeout(10000)
-        await page.goto(app.url + '/#workspace')
+        await page.goto(app.url + '/#explorer')
         const layout = page.frameLocator('[data-plugin="layout"]')
-        const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+        const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
         const view = ws.frameLocator('iframe[data-plugin="files"][data-surface="page"]:visible')
         const first = view.locator('[data-pdf-page="1"]')
         await first.getByText('Sheet 1').waitFor()

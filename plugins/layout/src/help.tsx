@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   copyText,
   currentText,
@@ -20,6 +20,7 @@ import {
   Code2,
 } from 'lucide-react'
 import {
+  InlineMessage,
   Accordion,
   Button,
   PreferenceGroup,
@@ -172,12 +173,12 @@ function topics(p: PluginDescriptor, l: ReturnType<typeof useLabels>) {
   }))
 }
 
-export function DeveloperInterfaces({ id, open }: { id: string; open: (id: string) => void }) {
+export function DeveloperInterfaces({ id, open, children }: { children?: ReactNode; id: string; open: (id: string) => void }) {
   const p = useExtensionCatalog().plugin(id),
     l = useLabels()
   if (!p) return null
   return (
-    <div className="min-w-0 wrap-anywhere pt-5 pb-6" data-developer={id}>
+    <div className="min-w-0 wrap-anywhere" data-developer={id}>
       <PreferenceGroup title={l('Developer')} card={false}>
         <Disclosure title={l('Developer interfaces')}>
           <div className="mb-2 text-sm">
@@ -186,27 +187,26 @@ export function DeveloperInterfaces({ id, open }: { id: string; open: (id: strin
               ? l('Active')
               : l('Inactive · declarations only')}
           </div>
-          {topics(p, l).map((group) => (
-            <details key={group.title} className="border-b py-2">
-              <summary className="cursor-pointer">
-                {group.title} · {group.rows.length}
-              </summary>
-              {!group.rows.length && <small>{l('None declared')}</small>}
-              {group.rows.map((row, i) => (
-                <details key={i} className="ml-3 py-1">
-                  <summary className="cursor-pointer font-mono text-xs break-all">
-                    {row.title}
-                  </summary>
-                  <div className="my-2">{row.body}</div>
-                  <Snippet text={row.code} />
-                </details>
-              ))}
-            </details>
-          ))}
+          <div className="grid min-w-0 gap-2">
+            {topics(p, l).map((group) => (
+              <Disclosure key={group.title} lazy title={group.title + ' · ' + group.rows.length}>
+                {!group.rows.length && <small>{l('None declared')}</small>}
+                <div className="grid min-w-0 gap-2">
+                  {group.rows.map((row, i) => (
+                    <Disclosure key={i} lazy title={<span className="font-mono text-xs break-all">{row.title}</span>}>
+                      <div className="mb-2">{row.body}</div>
+                      <Snippet text={row.code} />
+                    </Disclosure>
+                  ))}
+                </div>
+              </Disclosure>
+            ))}
+          </div>
           <Button className="mt-3" onClick={() => open(id)}>
             {l('Open reference')}
           </Button>
         </Disclosure>
+        {children}
       </PreferenceGroup>
     </div>
   )
@@ -228,7 +228,7 @@ export function Help({ initial, select }: { initial: string; select: (key: strin
     l('Guide'),
     l('Framework'),
     l('Plugins'),
-    l('Skills'),
+    l('AI guide'),
   ]
   const chapters: Topic[][] = handbook(l).map((items) =>
     items.map(([title, body, code]) => ({ title, body, code })),
@@ -324,7 +324,7 @@ export function Help({ initial, select }: { initial: string; select: (key: strin
             )
           })}
         </Tabs.List>
-        {error && <p role="alert">{error}</p>}
+        {error && <InlineMessage as="p" kind="alert">{error}</InlineMessage>}
         {names.map((name, i) => (
           <Tabs.Content key={name} value={String(i)} className="mt-3 min-w-0">
             {last > 0 && (

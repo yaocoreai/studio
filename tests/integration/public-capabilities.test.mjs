@@ -1,3 +1,4 @@
+import {catalogModules} from '../../packages/services/providers.mjs'
 import { vault } from '../../plugins/privacy/server/vault.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -23,7 +24,7 @@ function fixture(t, readonly = false) {
   fs.writeFileSync(join(folder, 'canvas.json'), JSON.stringify({ version: 1, nodes: [] }))
   fs.writeFileSync(join(folder, 'index.mdx'), '# Entry')
   fs.writeFileSync(join(folder, 'note.md'), '# Demo')
-  const plugins = Object.values(json('dist/official.json')).map((p) => ({
+  const plugins = Object.values(json('dist/catalog.json')).map((p) => ({
     ...p,
     active: true,
     official: true,
@@ -40,7 +41,10 @@ function fixture(t, readonly = false) {
   const config = { language: 'en' }
   const provider = vault({ root, keyBase: home, readonly })
   t.after(() => provider.lock())
+  const modules = catalogModules(json('dist/catalog.json'))
+  for(const mod of modules.values()) mod.active=true
   const api = publicAPI({
+    modules,
     invoke(owner, plugin, row, payload) {
       assert.equal(owner.id, 'privacy')
       return provider.access.invoke(row.command, payload, {
@@ -65,7 +69,7 @@ function fixture(t, readonly = false) {
   })
   const call = (id, payload = {}, kind = 'service') => api.call(caller, { id, payload, kind })
   const doc = (id, fields = {}, kind) =>
-    call('interactive-document.' + id, { project, ...fields }, kind)
+    call('document.' + id, { project, ...fields }, kind)
   return { api, provider, doc, call, caller, plugins, project, root, home, folder, state, config }
 }
 
@@ -99,7 +103,7 @@ test('Files exposes mind map projects separately from files and Markdown alterna
   const folder = join(root, query.name)
   fs.mkdirSync(folder)
   const projects = async () =>
-    (await call('workspace.list-projects')).projects.filter((r) => r.path === query.name)
+    (await call('explorer.list-projects')).projects.filter((r) => r.path === query.name)
   assert.deepEqual(await projects(), [])
   fs.writeFileSync(join(folder, 'map.json'), JSON.stringify({ title: 'Trip', children: [] }))
   assert.deepEqual(await projects(), [
@@ -127,7 +131,7 @@ test('Grid, navigation, format discovery, Markdown AST and stateless masking', a
   assert.equal(await call('layout.theme', {}, 'context'), 'light')
   assert((await call('layout.list-navigation')).length)
   assert((await call('dashboard.get-layout')).length)
-  assert.equal((await call('workspace.list-projects')).projects[0].path, 'Demo.ai')
+  assert.equal((await call('explorer.list-projects')).projects[0].path, 'Demo.ai')
   assert((await call('files.detect-format', { name: 'demo.MD' })).some((v) => v.id === 'markdown'))
   assert.deepEqual(await call('files.get-capabilities', { owner: 'files', id: 'mindmap' }), [
     'preview',
@@ -242,7 +246,7 @@ test('Task versions, independent extension values, coalesced events, conflicts a
 })
 test('No implicit caller, undeclared access, wrong API version, invalid inputs or removed provider', async (t) => {
   const { doc, api, caller, plugins, project } = fixture(t)
-  const args = { id: 'interactive-document.list-tasks', payload: { project } }
+  const args = { id: 'document.list-tasks', payload: { project } }
   assert.throws(() => api.resolve(null, args), /INACTIVE/)
   assert.throws(() => api.resolve(caller, { ...args, version: 2 }), /INCOMPATIBLE/)
   await assert.rejects(doc('list-tasks', { caller: 'trusted' }), /INVALID_INPUT/)
@@ -252,7 +256,7 @@ test('No implicit caller, undeclared access, wrong API version, invalid inputs o
   caller.permissions = ['project.tasks.read']
   caller.consumes = []
   await assert.rejects(doc('list-tasks'), /PERMISSION_DENIED/)
-  plugins.find((p) => p.id === 'interactive-document').active = false
+  plugins.find((p) => p.id === 'document').active = false
   await assert.rejects(doc('list-tasks'), /PROVIDER_INACTIVE/)
 })
 test('Read-only, symlinks and unchanged board on denied writes', async (t) => {
@@ -274,7 +278,7 @@ test('CLI generated TypeScript and machine-readable catalog use the same schema'
       encoding: 'utf8',
       stdio: 'pipe',
     })
-  const row = JSON.parse(cli('service', 'interactive-document.create-task', '--json'))
+  const row = JSON.parse(cli('service', 'document.create-task', '--json'))
   assert(row.input.required.includes('expectedRevision'))
   assert(row.permissions.includes('project.tasks.write'))
   cli('types', '--output', 'demo.d.ts')
@@ -378,7 +382,7 @@ test('Execute every official service, event revision and context using its publi
   assert.deepEqual(await privacy('secret-has', { key }), { exists: true, revision: version })
   await approve('secret-remove')
   assert(await privacy('secret-remove', { key, revision: version }))
-  const w = (id, a) => run('workspace.' + id, a)
+  const w = (id, a) => run('explorer.' + id, a)
   const type = 'files:mindmap',
     creation = {
       type,
@@ -462,7 +466,7 @@ test('Execute every official service, event revision and context using its publi
   assert(!old.stable)
   await f('upgrade-mindmap', { project: legacy, expectedRevision: old.revision, confirm: true })
   await w('create-resource', { type: 'files:text', path: 'demo.txt' })
-  const task = (key, fields = {}) => run('interactive-document.' + key, { project, ...fields })
+  const task = (key, fields = {}) => run('document.' + key, { project, ...fields })
   const meta = await task('get-project')
   await task('set-project-status', { expectedRevision: meta.revision, status: 'in-progress' })
   const board = await task('get-board')
@@ -594,7 +598,7 @@ test('Global prompts require explicit consumption and permission and never trust
 
 test('Creation scopes providers to kind and caller, drops inactive owners and rejects conflicting writes', async (t) => {
   const { call, plugins, root, caller, state } = fixture(t)
-  const create = (a) => call('workspace.create-resource', a)
+  const create = (a) => call('explorer.create-resource', a)
   const type = 'sample:notes'
   const sample = {
     id: 'sample',
@@ -628,11 +632,11 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
   await assert.rejects(create({ ...custom, dir: true }))
   await assert.rejects(create({ ...custom, type: 'files:mindmap' }))
   assert.equal(fs.existsSync(join(root, custom.path)), false)
-  await call('workspace.preview-create', custom)
+  await call('explorer.preview-create', custom)
   await create(custom)
   assert.equal(fs.readFileSync(join(root, custom.path), 'utf8'), 'Report.v2')
-  for (const type of ['files:text', 'files:markdown', 'interactive-document:ai']) {
-    const { schema } = JSON.parse(await call('workspace.get-create-schema', { type }))
+  for (const type of ['files:text', 'files:markdown', 'document:ai']) {
+    const { schema } = JSON.parse(await call('explorer.get-create-schema', { type }))
     assert.deepEqual(schema.properties, {})
   }
   await create({ path: 'Board.ai', dir: true })
@@ -665,7 +669,7 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
   state['dirty:' + project] = false
   caller.consumes = caller.consumes.filter((id) => id !== 'files.export-resource')
   await assert.rejects(
-    call('workspace.export-resource', { path: project, target: 'bad.md' }),
+    call('explorer.export-resource', { path: project, target: 'bad.md' }),
     /PERMISSION_DENIED/,
   )
   caller.permissions = caller.permissions.filter((p) => p !== 'write')
@@ -709,7 +713,7 @@ test('Private form actions are owner-only, omitted from public interfaces and ca
     () => plugins,
     () => assert.fail('unexpected host dispatch'),
   )
-  await assert.rejects(services.call(caller, args.id, args.payload), /VIEW_UNAVAILABLE/)
+  await assert.rejects(services.call(caller, args.id, args.payload), /Unauthorized service call/)
   const alias = { ...action, visibility: 'public', id: 'alias' }
   assert.throws(() => valid({ ...owner, provides: [action, alias] }, 'plugin'), /cannot share/)
   assert.throws(
@@ -722,15 +726,15 @@ test('Private form actions are owner-only, omitted from public interfaces and ca
 
 test('Folder browsing stays local to the tab and resource discovery respects project identity', async (t) => {
   const { call, plugins, root, state, config } = fixture(t)
-  assert.equal(await call('workspace.get-current-folder'), '')
+  assert.equal(await call('explorer.get-current-folder'), '')
   state.tabs[0].browseFolder = true
-  assert.equal(await call('workspace.get-current-folder'), 'Demo.ai')
-  assert.deepEqual(await call('workspace.list-tabs'), [{ path: 'Demo.ai', dir: true }])
+  assert.equal(await call('explorer.get-current-folder'), 'Demo.ai')
+  assert.deepEqual(await call('explorer.list-tabs'), [{ path: 'Demo.ai', dir: true }])
   delete state.tabs[0].browseFolder
   config.slotAssociations = {
-    '["resource.views",true,".ai"]': { owner: 'workspace', id: 'folder-browser' },
+    '["resource.views",true,".ai"]': { owner: 'explorer', id: 'folder-browser' },
   }
-  assert.equal(await call('workspace.get-current-folder'), 'Demo.ai')
+  assert.equal(await call('explorer.get-current-folder'), 'Demo.ai')
   const match = { dir: true, extensions: ['.ai'] }
   const plugin = {
     active: true,
@@ -738,7 +742,7 @@ test('Folder browsing stays local to the tab and resource discovery respects pro
     contributions: [
       { slot: 'project.types', id: 'doc', match, identify: { allFiles: ['extra.txt'] } },
       { slot: 'resource.views', id: 'doc', match },
-      { slot: 'resource.views', id: 'reader', projectType: 'interactive-document:ai' },
+      { slot: 'resource.views', id: 'reader', projectType: 'document:ai' },
       {
         slot: 'resource.views',
         id: 'other',
@@ -748,7 +752,7 @@ test('Folder browsing stays local to the tab and resource discovery respects pro
   }
   plugins.push(plugin)
   const candidates = async (path) =>
-    (await call('workspace.resolve-resource', { path }))
+    (await call('explorer.resolve-resource', { path }))
       .map((r) => r.type)
       .filter((id) => id.startsWith('extra:'))
   assert.deepEqual(await candidates('Demo.ai'), ['extra:reader'])
@@ -762,27 +766,27 @@ test('Resource discovery distinguishes creation extensions and examples grant on
   const { call, caller, plugins, root } = fixture(t)
   fs.writeFileSync(join(root, 'Entry.mdx'), '# Entry')
   fs.writeFileSync(join(root, 'Note.unknown'), 'Example')
-  const fallback = await call('workspace.resolve-resource', { path: 'Note.unknown' })
+  const fallback = await call('explorer.resolve-resource', { path: 'Note.unknown' })
   assert.deepEqual(
     fallback.map((r) => r.type),
-    ['workspace:basic-file'],
+    ['explorer:basic-file'],
   )
-  const bundle = await call('workspace.resolve-resource', { path: 'Demo.ai' })
-  assert(bundle.some((r) => r.type === 'workspace:folder-browser'))
-  assert(bundle.some((r) => r.type === 'interactive-document:ai'))
-  const md = await call('workspace.get-resource-type', { type: 'files:markdown' })
+  const bundle = await call('explorer.resolve-resource', { path: 'Demo.ai' })
+  assert(bundle.some((r) => r.type === 'explorer:folder-browser'))
+  assert(bundle.some((r) => r.type === 'document:ai'))
+  const md = await call('explorer.get-resource-type', { type: 'files:markdown' })
   assert.deepEqual(md.createExtensions, ['.md'])
   assert(md.extensions.includes('.mdx'))
-  const match = (await call('workspace.resolve-resource', { path: 'Entry.mdx' })).find(
+  const match = (await call('explorer.resolve-resource', { path: 'Entry.mdx' })).find(
     (r) => r.type === md.type,
   )
   assert(!match.operations.includes('create'))
-  const samples = json('dist/capabilities.json').find((p) => p.id === 'workspace').services
+  const samples = json('dist/capabilities.json').find((p) => p.id === 'explorer').services
   for (const id of ['preview-create', 'create-resource', 'export-resource']) {
     const sample = samples.find((s) => s.id === id)
-    caller.consumes = ['workspace.' + id, ...(sample.exampleConsumes ?? [])]
+    caller.consumes = ['explorer.' + id, ...(sample.exampleConsumes ?? [])]
     caller.permissions = sample.permissions
-    const result = await call('workspace.' + id, JSON.parse(sample.example))
+    const result = await call('explorer.' + id, JSON.parse(sample.example))
     if (id === 'export-resource') assert.equal(result, 'Plan.opml')
   }
   assert.equal(fs.readFileSync(join(root, 'Plan.opml'), 'utf8').includes('Plan'), true)

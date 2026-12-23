@@ -2,64 +2,122 @@ import { fork } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 const worker = fileURLToPath(new URL('./worker.mjs', import.meta.url))
-export function pool() {
+const nativeWorker = fileURLToPath(new URL('./native.mjs', import.meta.url))
+export function pool({ native, root } = {}) {
+  function terminate(entry) {
+    if (entry.native && process.platform !== 'win32' && entry.child.pid) {
+      try {
+        process.kill(-entry.child.pid, 'SIGKILL')
+      } catch {}
+    } else entry.child.kill('SIGKILL')
+  }
   const children = new Map()
   function stop(name) {
     const entry = children.get(name)
     if (entry) {
       children.delete(name)
       clearTimeout(entry.idle)
-      entry.child.kill('SIGKILL')
+      terminate(entry)
     }
   }
-  function run(name, code, request, transient = false) {
+  function run(name, code, request, transient = false, call, deactivate) {
     let entry = children.get(name),
       source
-    if (entry && entry.code !== code) {
+    const trusted = native?.(name, code) === true
+    if (entry?.native && entry.code === code && !trusted) {
+      stop(name)
+      return Promise.reject(Error('Native approval revoked'))
+    }
+    if (entry && (entry.code !== code || entry.native !== trusted)) {
       stop(name)
       entry = null
     }
     if (!entry) {
-      const child = fork(worker, [], {
-        execArgv: ['--permission', '--allow-fs-read=' + worker, '--max-old-space-size=80'],
-        stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
-        env: {},
-      })
+      const child = trusted
+        ? fork(nativeWorker, [root || ''], {
+            execArgv: [],
+            detached: process.platform !== 'win32',
+            stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+            env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR },
+          })
+        : fork(worker, [], {
+            execArgv: ['--permission', '--allow-fs-read=' + worker, '--max-old-space-size=80'],
+            stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+            env: {},
+          })
       const jobs = new Map()
-      entry = { child, jobs, code, transient }
+      entry = { child, jobs, code, transient, native: trusted }
       source = code
       children.set(name, entry)
-      child.on('message', (m) => jobs.get(m.id)?.(m))
+      child.on('message', (m) => {
+        if (trusted && m.idle && !jobs.size && children.get(name) === entry) {
+          clearTimeout(entry.idle)
+          entry.idle = setTimeout(() => {
+            if (children.get(name) === entry && !jobs.size)
+              void retire(name, entry.deactivate).catch(() => {})
+          }, 5000)
+          entry.idle.unref()
+        }
+        const job = jobs.get(m.id)
+        if (!job) return
+        if (m.call) void job.dispatch(m.call)
+        else job(m)
+      })
       const end = () => {
         clearTimeout(entry.idle)
-        if (children.get(name) === entry) children.delete(name)
-        for (const finish of jobs.values()) finish({ error: "Plugin host exited" })
+        if (children.get(name) === entry) {
+          children.delete(name)
+          if (entry.native) terminate(entry)
+        }
+        for (const finish of jobs.values()) finish({ error: 'Plugin host exited' })
       }
       child.on('exit', end)
       child.on('error', end)
     }
-    // Only stateless permission probes can opt in. A single stateful invocation
-    // pins this generation until normal plugin retirement.
+    if (deactivate) entry.deactivate = deactivate
     clearTimeout(entry.idle)
     entry.transient &&= transient
     return new Promise((resolve, reject) => {
       const id = randomUUID()
-      const timer = setTimeout(() => {
-        if (children.get(name) === entry) stop(name)
-        finish({ error: "Extension timed out" })
-      }, 3000)
+      const timer = setTimeout(
+        () => {
+          if (children.get(name) === entry) {
+            if (entry.jobs.size === 1) stop(name)
+            else if (entry.child.connected) entry.child.send({ id, cancel: true }, () => {})
+          }
+          finish({ error: 'Extension timed out' })
+        },
+        entry.native ? 30000 : 3000,
+      )
       function finish(m) {
         if (!entry.jobs.has(id)) return
         clearTimeout(timer)
         entry.jobs.delete(id)
-        if (entry.transient && !entry.jobs.size && children.get(name) === entry) {
+        if (m.held !== undefined) entry.held = m.held
+        if (entry.transient && !entry.held && !entry.jobs.size && children.get(name) === entry) {
           entry.idle = setTimeout(() => {
-            if (children.get(name) === entry && !entry.jobs.size) stop(name)
+            if (children.get(name) === entry && !entry.jobs.size)
+              void retire(name, entry.deactivate).catch(() => {})
           }, 5000)
           entry.idle.unref()
         }
         if (m.error) reject(Error(m.error))
         else resolve(m.value)
+      }
+      let remaining = 32
+      finish.dispatch = async ({ token, service, payload, version }) => {
+        const reply = { token }
+        try {
+          if (!call || --remaining < 0 || children.get(name) !== entry)
+            throw Error('PERMISSION_DENIED')
+          reply.value = await call({ id: service, payload, version })
+        } catch (error) {
+          reply.error = /^[A-Z_]+$/.test(error.message) ? error.message : 'SERVICE_FAILED'
+        }
+        if (entry.jobs.has(id) && entry.child.connected)
+          entry.child.send({ id, reply }, (error) => {
+            if (error) finish({ error: 'Extension communication failed' })
+          })
       }
       entry.jobs.set(id, finish)
       entry.child.send({ id, source, request }, (e) => {
@@ -77,7 +135,7 @@ export function pool() {
     try {
       if (done) await done
     } finally {
-      entry.child.kill('SIGKILL')
+      terminate(entry)
     }
   }
   return {

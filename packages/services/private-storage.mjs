@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { check } from '../contracts/index.mjs'
 import { exists, inside, json, atomic } from './files.mjs'
 
-// Private provider state is outside the ordinary workspace file API.
+// Private provider state is outside the ordinary folder file API.
 export function privateStorage(roots, directories = []) {
   const allowed = new Set(roots)
   function path(p, directory = false) {

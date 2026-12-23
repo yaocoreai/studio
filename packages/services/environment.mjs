@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto'
+import { authorizeInstall } from './install-trust.mjs'
+import { verifyResources } from './extension-resources.mjs'
 import { acquireRecovery, acquireWriter, retireWriter } from './update-lock.mjs'
 import { diagnosePlugin, matchesGrants, securityReport, validGrantRecord } from './plugin-security.mjs'
 import { pluginSource } from './plugin-storage.mjs'
-import { selectionOnly } from './project-skills.mjs'
-import { cliText, languagePreferenceFile } from './language.mjs'
 import { independentUpdates, references, reconcileOwnership, assertCompatible, memberKey } from './toolkit-members.mjs'
 import fs from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
@@ -12,25 +13,16 @@ import { fileURLToPath } from 'node:url'
 import { check, idPattern, valid } from '../contracts/index.mjs'
 import { json, mkdir, atomic, exists, hash, inside, userStudioHome } from './files.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
-// A local environment may have created per-user state before the first global sync.
-// Do not traverse, adopt or overwrite any of these independent storage directories.
-function onlyUserState(home) {
-  if (home !== userStudioHome() || !fs.lstatSync(home).isDirectory()) return false
-  return fs.readdirSync(home).every(name => {
-    if (name === 'config.json') return languagePreferenceFile(home)
-    return ['keys', 'privacy', 'plugin-storage', 'app'].includes(name) && fs.lstatSync(join(home, name)).isDirectory()
-  })
-}
-
 function checkInstalledView(meta, path) {
+  if(meta.runtime==='native')check(process.platform!=='win32','Managed process groups unavailable')
+  verifyResources(path,meta)
   installedFormat(meta)
   for (const name of viewAssets(meta))
     check(fs.lstatSync(join(path, name)).isFile(), "Missing view asset")
 }
 export const base = fileURLToPath(new URL('../../', import.meta.url))
 export const version = json(join(base, 'package.json')).version
-export const defaults = json(join(base, 'presets/default.json'))
-const skillDefaults = json(join(base, 'presets/skills.json'))
+export const defaults = json(join(base, 'presets/default.json'), [])
 const metadata = (t) => t + '.json'
 const key = (t, id) => t + ':' + id
 export function digest(dir, { npmTree = false } = {}) {
@@ -61,60 +53,52 @@ function copy(src, dst) {
   fs.cpSync(src, dst, { recursive: true, errorOnExist: true, force: false })
 }
 export function environment(options) {
-  const { home, dev, readonly } = options
+  const { home, readonly } = options
   // A project lock alone cannot authorize npm code on a different machine or in a copied folder.
   function approval(row) {
-    if (!options.trustDir || row.source !== 'npm') return
+    const trustDir = row.runtime==='native' ? join(dirname(userStudioHome()),'.studio-trust') : options.trustDir
+    if (!trustDir || row.source !== 'npm') return
     const fingerprint = hash(
       JSON.stringify([
         home,
-        row.type === 'skill' ? 'skill:' + row.id : row.id,
+        row.id,
         row.hash,
-        row.type === 'plugin' ? pluginSource(row) : row.packageName,
-        row.permissions,
+        pluginSource(row),
+        row.permissions, row.runtime, row.hostDigest, row.installation,
       ]),
     )
-    return join(options.trustDir, fingerprint)
+    return join(trustDir, fingerprint)
   }
   function approve(row) {
     const path = approval(row)
     if (path) atomic(path, 'approved')
   }
   const lock = join(home, 'extensions.lock.json')
-  const official = () => json(join(base, 'dist/official.json'))
-  const protectedPlugin = (type, id) => type === 'plugin' && Object.hasOwn(official(), id)
+  const productCatalog = () => json(join(base, 'dist/catalog.json'), {})
+  const protectedPlugin = (type, id) => type === 'plugin' && Object.hasOwn(productCatalog(), id)
   function requireMutable(type, id) {
-    check(!protectedPlugin(type, id), "Official plugins can only be replaced through slots")
+    check(!protectedPlugin(type, id), "Extension ID reserved by the distribution")
   }
-  const builtin = (t, id, release = base) =>
-    join(release, t === 'plugin' ? (dev ? 'plugins' : 'dist/plugins') : 'skills/official', id)
-  function dir(t, id, source) {
-    check(['skill', 'plugin'].includes(t) && idPattern.test(id), "Invalid extension ID")
-    return join(
-      home,
-      t === 'plugin' ? 'plugins' : source === 'builtin' ? 'skills/official' : 'skills/community',
-      id,
-    )
+  const builtin = id => join(base, 'dist/plugins', id)
+  function dir(t, id) {
+    check(t === 'plugin' && idPattern.test(id), "Invalid extension ID")
+    return join(home, 'plugins', id)
   }
   function load() {
     const state = json(lock, { format: 1, entries: {} })
     check(state.format === 1 && state.entries && typeof state.entries === 'object', "Invalid environment manifest")
-    for (const [k, r] of Object.entries(state.entries))
+    for (const [k, r] of Object.entries(state.entries)) {
       check(
-        idPattern.test(r.id) &&
-          ['plugin', 'skill'].includes(r.type) &&
+        typeof r?.id === 'string' && idPattern.test(r.id) &&
+          (r.type === 'plugin' || r.type === 'skill') &&
           ['builtin', 'npm'].includes(r.source) &&
           k === key(r.type, r.id),
-        "Invalid extension record",
+        "Invalid extension record in " + lock,
       )
+      if (r.source === 'builtin' || r.type !== 'plugin') delete state.entries[k]
+    }
     return state
   }
-  const developmentLink = (path, row) =>
-    dev &&
-    row.source === 'builtin' &&
-    row.hash === 'link' &&
-    fs.lstatSync(path).isSymbolicLink() &&
-    fs.realpathSync(path) === resolve(builtin(row.type, row.id))
   function readInstalled(path, row, catalog) {
     const meta = valid(json(join(path, metadata(row.type))), row.type)
     check(meta.id === row.id)
@@ -122,7 +106,7 @@ export function environment(options) {
       if (meta[field])
         check(fs.lstatSync(join(path, meta[field])).isFile(), 'Invalid entry point')
     }
-    if (row.source === 'npm' && row.type === 'plugin') {
+    if (row.source === 'npm') {
       const pkg = json(join(path, 'package.json'))
       check(
         !Object.hasOwn(catalog, row.id) && pkg.name === row.packageName &&
@@ -131,40 +115,46 @@ export function environment(options) {
         'SOURCE_CONFLICT',
       )
       check(Array.isArray(row.permissions) && matchesGrants(row, meta), 'GRANT_MISMATCH')
+      check((meta.runtime??'isolated')===(row.runtime??'isolated'),'GRANT_MISMATCH')
+      if(meta.runtime==='native')check(hash(fs.readFileSync(join(path,meta.host)))===row.hostDigest,'GRANT_MISMATCH')
       checkInstalledView(meta, path)
     }
     return meta
   }
   const inspect = (accept = () => true) => {
-    const catalog = official()
-    // Retired built-ins stay on disk but no longer participate in discovery.
-    return Object.values(load().entries)
+    const catalog = productCatalog()
+    const state = load()
+    const bundled = defaults.flatMap(id => {
+      const meta = catalog[id]
+      if (!meta) return []
+      const value = Object.hasOwn(state.productState ?? {},id) ? state.productState[id] : null
+      const path = builtin(id)
+      const row = { type: 'plugin', id, path, source: 'builtin', version: meta.version,
+        enabled: !value, removed: value === 'removed', hash: hash(JSON.stringify(meta)) }
+      if (!accept(row)) return []
+      try {
+        const manifest = readInstalled(path, row, catalog)
+        return [{ ...row, meta: manifest, active: row.enabled, changed: false }]
+      } catch {
+        return [{ ...row, active: false, changed: true, meta: null }]
+      }
+    })
+    const installed = Object.values(state.entries)
       .filter(accept)
-      .filter(
-        (row) =>
-          row.source !== 'builtin' || row.type !== 'plugin' || Object.hasOwn(catalog, row.id),
-      )
       .map((row) => {
-        const path = dir(row.type, row.id, row.source)
+        const path = dir(row.type, row.id)
         let changed = true,
           validationIssue,
           meta = null
         try {
-          const link = fs.lstatSync(path).isSymbolicLink()
-          if (link)
-            check(
-              dev &&
-                row.source === 'builtin' &&
-                fs.realpathSync(path) === resolve(builtin(row.type, row.id)),
-            )
-          else check(fs.realpathSync(path) === resolve(path))
-          changed = !link && digest(path) !== row.hash
-          if (!changed) meta = readInstalled(link ? fs.realpathSync(path) : path, row, catalog)
+          check(fs.realpathSync(path) === resolve(path))
+          changed = digest(path) !== row.hash
+          if (!changed) meta = readInstalled(path, row, catalog)
         } catch (error) {
           if (['SOURCE_CONFLICT', 'GRANT_MISMATCH'].includes(error.message))
             validationIssue = error.message
         }
-        const receipt = options.inherited && approval(row)
+        const receipt = (options.inherited || row.runtime==='native') && approval(row)
         const pending =
           !!receipt &&
           (!exists(receipt) ||
@@ -185,17 +175,15 @@ export function environment(options) {
             !changed &&
             !pending &&
             !row.removed &&
-            (row.enabled ||
-              (row.source === 'builtin' &&
-                row.type === 'plugin' &&
-                Object.hasOwn(catalog, row.id))),
+            !!row.enabled && !(row.runtime==='native' && (readonly)),
         }
       })
+    return [...bundled, ...installed]
   }
   function verifyBackup(snapshot, row, catalog) {
     const path = join(snapshot, row.type + '-' + row.id)
     check(
-      ['builtin', 'npm'].includes(row.source) && fs.realpathSync(path) === path &&
+      row.source === 'npm' && fs.realpathSync(path) === path &&
         digest(path) === row.hash,
       'Snapshot mismatch',
     )
@@ -232,7 +220,7 @@ export function environment(options) {
     if (!row || row.removed || row.type !== 'plugin') return
     const installed = inspect(r => r.type === 'plugin' && r.id === row.id)[0]
     check(installed, 'Invalid extension record')
-    const report = diagnosePlugin(installed, official())
+    const report = diagnosePlugin(installed, productCatalog())
     check(report.level !== 'blocked', JSON.stringify(report))
   }
   const mutex = join(home, '.updating')
@@ -244,13 +232,12 @@ export function environment(options) {
     const current = load()
     if (current.lastTransaction === journal.group) return
     for (const record of [...journal.records].reverse()) {
-      check(idPattern.test(record.id) && ['plugin', 'skill'].includes(record.type), "Invalid recovery record")
-      const destination = dir(record.type, record.id, record.source)
+      check(idPattern.test(record.id) && record.type === 'plugin', "Invalid recovery record")
+      const destination = dir(record.type, record.id)
       const backup = join(home, 'backups', journal.group, record.type + '-' + record.id)
       if (exists(backup)) {
         check(
-          !fs.lstatSync(backup).isSymbolicLink() ||
-            developmentLink(backup, current.entries[key(record.type, record.id)] || {}),
+          fs.lstatSync(backup).isDirectory(),
           "Invalid recovery snapshot",
         )
         if (exists(destination)) fs.rmSync(destination, { recursive: true, force: true })
@@ -266,11 +253,7 @@ export function environment(options) {
     check(fs.realpathSync(home) === resolve(home), "Unverified link in environment path")
     for (const sub of [
       'plugins',
-      'skills',
-      'skills/official',
-      'skills/community',
       'backups',
-      'workspaces',
       'storage',
       'cache',
       'logs',
@@ -303,7 +286,7 @@ export function environment(options) {
   }
   function apply(changes, group, mutate = () => {}) {
     for (const { row, remove } of changes)
-      if (remove || row.source !== 'builtin') requireMutable(row.type, row.id)
+      if (!remove) requireMutable(row.type, row.id)
     return write((state) => {
       const undo = [],
         snapshot = join(home, 'backups', group)
@@ -313,19 +296,18 @@ export function environment(options) {
       const journal = { group, records: [] }
       atomic(journalFile, journal)
       try {
-        for (const { row, from, remove, link, reviewedHash, previousHash } of changes) {
+        for (const { row, from, remove, reviewedHash, previousHash } of changes) {
           const { type, id, source } = row,
             k = key(type, id),
             old = state.entries[k],
-            dest = dir(type, id, source)
+            dest = dir(type, id)
           if (reviewedHash) check(old?.hash === previousHash, 'Package changed after preview. Review again.')
           const save = join(snapshot, type + '-' + id)
           if (exists(dest)) {
             check(
               old &&
-                (old.source === source || (type === 'plugin' && Object.hasOwn(official(), id))) &&
-                ((remove && developmentLink(dest, old)) ||
-                  (!fs.lstatSync(dest).isSymbolicLink() && digest(dest) === old.hash)),
+                (old.source === source || (type === 'plugin' && Object.hasOwn(productCatalog(), id))) &&
+                !fs.lstatSync(dest).isSymbolicLink() && digest(dest) === old.hash,
               "Local changes preserved " + id,
             )
             journal.records.push({ type, id, source, existed: true })
@@ -345,19 +327,18 @@ export function environment(options) {
           }
           mkdir(dirname(dest))
           undo.push(() => fs.rmSync(dest, { recursive: true, force: true }))
-          if (link) fs.symlinkSync(from, dest, 'dir')
-          else copy(from, dest)
+          copy(from, dest)
           state.entries[k] = {
             ...row,
             removed: false,
-            hash: link ? 'link' : digest(dest),
+            hash: digest(dest),
           }
           if (reviewedHash) {
             check(state.entries[k].hash === reviewedHash, 'Package changed after preview. Review again.')
             if (old && !old.removed) state.entries[k].grantSnapshot = group
           }
-          // A snapshot can come from a copied workspace. Restoration must never confer trust.
-          if (group.startsWith('undo-') && !link)
+          // A snapshot can come from a copied folder. Restoration must never confer trust.
+          if (group.startsWith('undo-'))
             check(state.entries[k].hash === row.hash, 'Snapshot mismatch')
           else if (source === 'npm') approve(state.entries[k])
         }
@@ -368,7 +349,6 @@ export function environment(options) {
         })
         mutate(state)
         reconcileOwnership(state)
-        if (group.startsWith('sync-')) state.version = version
         state.lastTransaction = group
         atomic(lock, state)
       } catch (e) {
@@ -382,101 +362,33 @@ export function environment(options) {
       }
     })
   }
-  function checkInitializable() {
-    if (!exists(lock))
-      check(
-        !exists(home) ||
-          !fs.readdirSync(home).length ||
-          onlyUserState(home) ||
-          (options.root && home === join(options.root, '.studio') && selectionOnly(home)),
-        "Unmanaged environment directory. No changes made.",
-      )
+  function setProductState(id, value) {
+    check(idPattern.test(id))
+    write(state => {
+      state.productState = { ...state.productState, [id]: value }
+      atomic(lock, state)
+    })
   }
-  function sync(dry = false, preview) {
-    check(!preview || dry)
-    const plugins = preview ? json(join(preview, 'presets/default.json')) : defaults
-    const skills = preview ? json(join(preview, 'presets/skills.json')) : skillDefaults
-    const state = load(),
-      changes = [],
-      report = []
-    const targets = [
-      ...plugins.map((id) => ['plugin', id]),
-      ...Object.entries(skills).map(([id, enabled]) => ['skill', id, enabled]),
-      ...Object.values(state.entries)
-        .filter(
-          (r) =>
-            r.source === 'builtin' &&
-            !r.removed &&
-            !plugins.includes(r.id) &&
-            r.type === 'plugin' &&
-            Object.hasOwn(official(), r.id),
-        )
-        .map((r) => [r.type, r.id]),
-    ]
-    for (const [type, id, initialEnabled = true] of targets) {
-      check(idPattern.test(id))
-      const old = state.entries[key(type, id)]
-      if (old && (old.removed || old.source !== 'builtin')) continue
-      const src = builtin(type, id, preview),
-        dest = dir(type, id, 'builtin')
-      const meta = valid(json(join(src, metadata(type))), type)
-      if (exists(dest)) {
-        if (
-          dev &&
-          fs.lstatSync(dest).isSymbolicLink() &&
-          fs.realpathSync(dest) === resolve(src) &&
-          old
-        )
-          continue
-        if (!old || fs.lstatSync(dest).isSymbolicLink() || digest(dest) !== old.hash) {
-          report.push("Keeping local changes " + id)
-          continue
-        }
-        if (!dev && old.hash === digest(src)) continue
-      } else if (old && !dev) {
-        report.push("Keeping local deletion " + id)
-        continue
-      }
-      report.push("Sync " + id + ' ' + meta.version)
-      changes.push({
-        row: {
-          id,
-          type,
-          source: 'builtin',
-          enabled: type === 'plugin' ? true : (old?.enabled ?? initialEnabled),
-          version: meta.version,
-        },
-        from: src,
-        link: dev,
-      })
-    }
-    if (!dry) {
-      checkInitializable()
-      if (changes.length || state.version !== version) apply(changes, 'sync-' + Date.now())
-      for (const n of [
-        'themes',
-        'icons',
-        'languages',
-        'templates',
-        'storage',
-        'workspaces',
-        'logs',
-        'cache',
-        'skills/local',
-        'skills/community',
-      ])
-        mkdir(join(home, n))
-      if (!exists(join(home, 'config.json'))) atomic(join(home, 'config.json'), {})
-      if (!exists(join(home, 'AGENTS.md')))
-        atomic(
-          join(home, 'AGENTS.md'),
-          `# Studio\n${cliText("Check your environment with studio doctor. Run studio sync --dry-run before updating.")}\n`,
-        )
-    }
-    return report
+  async function authorize(action, changes) {
+    check(!readonly, 'Read-only mode')
+    const members = changes.filter(c=>!c.remove && c.row.source==='npm').map(c=>{
+      const actual = digest(c.from)
+      const previous = load().entries[key(c.row.type,c.row.id)]?.hash
+      check(!c.reviewedHash || (c.reviewedHash===actual && c.previousHash===previous),'Package changed after preview. Review again.')
+      if (c.row.runtime === 'native') readInstalled(c.from, c.row, productCatalog())
+      c.reviewedHash = actual
+      c.previousHash = previous
+      return {...c.row,hash:c.reviewedHash}
+    })
+    if(!members.length)return
+    const verifier=Object.values(productCatalog()).find(p=>p.server?.verifier)
+    check(!verifier || inspect(r=>r.type==='plugin' && r.id===verifier.id).some(r=>r.active && r.source==='builtin'),'Verifier unavailable')
+    const consume=await authorizeInstall(productCatalog(), {action,home,root:options.root||process.cwd(),members})
+    consume()
   }
-  function rollback(prefix, dry) {
+  async function rollback(prefix, dry) {
     const backup = join(home, 'backups')
+    check(exists(backup), 'No snapshot available')
     const folder = fs
       .readdirSync(backup)
       .filter((n) => n.startsWith(prefix + '-') && /^\d+$/.test(n.slice(prefix.length + 1)))
@@ -487,30 +399,26 @@ export function environment(options) {
       log = json(join(snapshot, 'snapshot.json'))
     const changes = log.records.map(({ k, old, row }) => {
       check(
-        ['skill', 'plugin'].includes(row.type) && idPattern.test(row.id) &&
+        row.type === 'plugin' && idPattern.test(row.id) &&
           k === key(row.type, row.id) && (!old || key(old.type, old.id) === k) &&
-          (prefix === 'sync' || prefix.startsWith('toolkit-') || prefix === row.type + '-' + row.id),
+          (prefix.startsWith('toolkit-') || prefix === row.type + '-' + row.id),
         'Snapshot mismatch',
       )
-      if (!old || old.removed || !old.enabled || old.source !== 'builtin')
-        requireMutable(row.type, row.id)
       const from = join(snapshot, row.type + '-' + row.id)
-      if (old && !old.removed && developmentLink(from, old))
-        return { row: old, from: builtin(old.type, old.id), link: true }
-      if (old && !old.removed) verifyBackup(snapshot, old, official())
+      if (old && !old.removed) verifyBackup(snapshot, old, productCatalog())
       return { row: old || row, from, remove: !old || old.removed }
     })
     if (!dry) {
+      await authorize('rollback',changes)
       apply(changes, 'undo-' + Date.now(), (state) => {
         if (prefix.startsWith('toolkit-')) state.toolkits = log.toolkits || {}
-        if (prefix === 'sync') state.version = log.version
       })
       fs.renameSync(snapshot, snapshot + '.restored')
     }
     return folder
   }
   function toggle(type, id, enabled, dry = false) {
-    if (!enabled) requireMutable(type, id)
+    check(type === 'plugin', 'Invalid extension type')
     if (!enabled) check(!references(load(), { type, id }).length, "Extension still referenced by a toolkit")
     if (!enabled)
       check(
@@ -518,33 +426,21 @@ export function environment(options) {
         "Other plugins depend on this extension",
       )
     check(idPattern.test(id))
+    if (protectedPlugin(type, id)) {
+      const row = inspect(r => r.id === id)[0]
+      check(row && (enabled || !row.removed), 'Extension not found')
+      if (enabled) check(row.meta && !row.changed, 'Repair the trusted distribution first')
+      if (!dry) setProductState(id, enabled ? null : 'disabled')
+      return { id, enabled }
+    }
     const row = load().entries[key(type, id)]
-    if (!row || row.removed) {
-      check(enabled && type === 'plugin' && Object.hasOwn(official(), id), "Extension not found")
-      const meta = official()[id]
-      if (!dry)
-        apply(
-          [
-            {
-              row: {
-                id,
-                type,
-                source: 'builtin',
-                version: meta.version,
-                enabled: true,
-              },
-              from: builtin(type, id),
-              link: dev,
-            },
-          ],
-          type + '-' + id + '-' + Date.now(),
-        )
-    } else if (!dry)
+    check(row && !row.removed, 'Extension not found')
+    if (!dry)
       write((state) => {
         if (enabled) {
           const candidate = inspect().find((r) => r.type === type && r.id === id)
           check(candidate?.meta && !candidate.changed, "Extension modified or unreadable. Check the installation.")
-          approve(state.entries[key(type, id)])
+          check(!candidate.pending, 'Approve this installation from a local terminal')
         }
         state.entries[key(type, id)].enabled = enabled
         atomic(lock, state)
@@ -553,7 +449,7 @@ export function environment(options) {
   }
   async function toolkit(action, id, flags = {}) {
     const state = load()
-    const dry = flags['dry-run'] || flags.check
+    const dry = flags['dry-run']
     if (action === 'list') return Object.values(state.toolkits || {})
     if (action === 'info') return state.toolkits?.[id]
     check(id, "Specify a toolkit")
@@ -601,12 +497,13 @@ export function environment(options) {
       "Invalid toolkit manifest",
     )
     check(action !== 'update' || meta.id === id, "Toolkit ID changed")
+    check(!Object.hasOwn(state.entries, key('plugin',meta.id)) && !protectedPlugin('plugin', meta.id), 'Collection ID already in use')
     const prepared = [],
       members = []
     const seen = new Set()
     try {
       for (const member of meta.members) {
-        check(['plugin', 'skill'].includes(member.type) && idPattern.test(member.id), "Invalid member")
+        check(member.type === 'plugin' && member.id !== meta.id && idPattern.test(member.id), "Invalid member")
         check(
           typeof member.package === 'string' &&
             typeof member.version === 'string' &&
@@ -681,7 +578,7 @@ export function environment(options) {
           if (reports.length) console.error(JSON.stringify(securityReport(reports)))
           check(false, "Review the toolkit installation and confirm with --yes")
         }
-        if (!exists(lock)) sync()
+        await authorize(action,prepared)
         apply([...prepared, ...obsolete], 'toolkit-' + meta.id + '-' + Date.now(), (next) => {
           next.toolkits ||= {}
           next.toolkits[meta.id] = {
@@ -705,7 +602,8 @@ export function environment(options) {
   }
   async function manage(type, action, id, flags = {}) {
     if (type === 'toolkit') return toolkit(action, id, flags)
-    const dry = flags['dry-run'] || flags.check
+    check(type === 'plugin', 'Invalid extension type')
+    const dry = flags['dry-run']
     if (action === 'list') return inspect().filter((r) => r.type === type && !r.removed)
     if (action === 'info') return inspect().find((r) => r.type === type && r.id === id)
     if (flags.all && action === 'update') {
@@ -720,45 +618,59 @@ export function environment(options) {
       return result
     }
     check(id, "Specify an extension")
-    if (action === 'uninstall') requireMutable(type, id)
     if (['enable', 'disable'].includes(action)) {
       if (action === 'disable')
         check(!references(load(), { type, id }).length, "Extension still referenced by a toolkit")
+      if (action==='enable' && !dry) {
+        const candidate=inspect(r=>r.type===type && r.id===id)[0]
+        if(candidate?.meta && candidate.source==='npm' && (candidate.pending || (approval(candidate) && !exists(approval(candidate))))) {
+          const row=load().entries[key(type,id)]
+          await authorize('enable',[{row,from:candidate.path}])
+          check(JSON.stringify(load().entries[key(type,id)])===JSON.stringify(row) && digest(candidate.path)===row.hash,'Installation changed')
+          approve(row)
+        }
+      }
       return toggle(type, id, action === 'enable', dry)
     }
     if (action === 'rollback') {
+      requireMutable(type, id)
       check(idPattern.test(id))
       check(!references(load(), {type,id}).length, 'Managed by toolkit')
       return rollback(type + '-' + id, dry)
     }
-    const old = load().entries[key(type, id)]
+    const bundled = protectedPlugin(type, id)
+    const old = bundled ? inspect(r => r.id === id)[0] : load().entries[key(type, id)]
     if (action === 'uninstall' || action === 'disable')
       check(!references(load(), { type, id }).length, "Extension still referenced by a toolkit")
 
     if (action === 'uninstall') {
       check(old && !old.removed, "Not installed")
       check(!inspect().some((r) => r.active && r.meta.requires?.includes(id)), "Dependencies found")
-      if (type === 'plugin' && !flags['allow-headless'] && !dry) {
+      if (!flags['allow-headless'] && !dry) {
         const roots = inspect().filter(
           (r) =>
             r.type === 'plugin' &&
             r.active &&
             (r.meta.layout ||
               (r.source === 'builtin'
-                ? official()[r.id]?.contributions
+                ? productCatalog()[r.id]?.contributions
                 : r.meta.contributes?.slots
               )?.some((row) => row.slot === 'shell.root' && row.render)),
         )
         check(roots.length !== 1 || roots[0].id !== id, "Confirm headless mode with --allow-headless")
       }
+      if (bundled) {
+        if (!dry) setProductState(id, 'removed')
+        return { uninstall: id, path: old.path }
+      }
       if (!dry) apply([{ row: old, remove: true }], type + '-' + id + '-' + Date.now())
-      return { uninstall: id, path: dir(type, id, old.source) }
+      return { uninstall: id, path: dir(type, id) }
     }
     check(
       action === 'install' || (action === 'update' && old?.source === 'npm' && !old.removed),
       "Select an independent npm extension",
     )
-    check(action !== 'update' || !old.localBuild, 'Use studio plugin deploy for a local build')
+    check(action !== 'update' || !old.localBuild, 'Use studio extension deploy for a local build')
     if (action === 'update') {
       check(!old.toolkit && !references(load(), old).length, 'Managed by toolkit')
       checkPrevious(old)
@@ -804,21 +716,19 @@ export function environment(options) {
           return allowed
         },
       })
-      if (type === 'plugin') check(!unsafeEntry, 'Extension contains links')
+      check(!unsafeEntry, 'Extension contains links')
       const src = join(tmp, 'package'),
         pkg = json(join(src, 'package.json'))
       check(pkg.studio?.type === type && pkg.studio.manifest === metadata(type), "Missing Studio declaration")
       const m = valid(json(join(src, metadata(type))), type)
       check(m.version === pkg.version && pkg.name === data.name, "Version mismatch")
-      if (type === 'plugin') {
-        check(validGrantRecord(m), 'Invalid grants')
-        checkInstalledView(m, src)
-      }
-      if (type === 'skill') check(exists(join(src, 'SKILL.md')), "Missing SKILL.md")
+      check(validGrantRecord(m), 'Invalid grants')
+      checkInstalledView(m, src)
       for (const field of ['host', 'view', 'viewScript', 'viewBundle'])
         if (m[field])
           check(/^[\w.-]+$/.test(m[field]) && fs.statSync(join(src, m[field])).isFile(), "Invalid entry point")
       requireMutable(type, m.id)
+      check(!Object.hasOwn(load().toolkits ?? {}, m.id), 'Collection ID already in use')
       const prev = load().entries[key(type, m.id)]
       if (action === 'update')
         check(JSON.stringify(prev) === JSON.stringify(old), 'Package changed after preview. Review again.')
@@ -832,7 +742,7 @@ export function environment(options) {
           check(!prev.toolkit && !references(load(), prev).length, 'Managed by toolkit')
         checkPrevious(prev)
       }
-      if (type === 'plugin' && prev && !prev.removed && prev.registry)
+      if (prev && !prev.removed && prev.registry)
         check(prev.registry === registry, 'Registry source changed')
       const row = {
         type,
@@ -842,6 +752,7 @@ export function environment(options) {
         registry,
         integrity: data.integrity,
         ...(flags.localBuild && local ? { localBuild: true } : {}),
+        ...(m.runtime==='native'?{runtime:'native',hostDigest:hash(fs.readFileSync(join(src,m.host))),installation:randomUUID()}:{}),
         permissions: m.permissions || [],
         ...(m.consumes?.length ? { consumes: m.consumes } : {}),
         ...(m.consumesSettings?.length ? { consumesSettings: m.consumesSettings } : {}),
@@ -858,9 +769,7 @@ export function environment(options) {
         { type, id: m.id, version: m.version, package: pkg.name },
         flags.toolkit,
       )
-      const security = type === 'plugin'
-        ? diagnosePlugin({ ...row, meta: m }, official(), prev, true)
-        : undefined
+      const security = diagnosePlugin({ ...row, meta: m }, productCatalog(), prev, true)
       check(security?.level !== 'blocked', JSON.stringify(security))
       const review = security ? { reviewedHash: digest(src), previousHash: prev?.hash } : {}
       // Reinstalling identical files would replace the last useful rollback snapshot.
@@ -868,8 +777,6 @@ export function environment(options) {
         check(row.integrity === flags.integrity, 'Package changed after preview. Review again.')
       if (action === 'update' && prev.version === row.version &&
           (review.reviewedHash ?? digest(src)) === prev.hash) {
-        if (type === 'skill')
-          check(inspect(r => r.type === type && r.id === row.id)[0]?.meta, 'Member modified')
         return { ...row, security, unchanged: true }
       }
       if (flags.prepare) {
@@ -883,7 +790,6 @@ export function environment(options) {
         }
       }
       if (!dry) {
-        if (!exists(lock)) sync()
         if (!flags.yes && security?.level === 'review') console.error(JSON.stringify(security))
         check(
           flags.yes ||
@@ -893,8 +799,10 @@ export function environment(options) {
               (!prev || prev.version.split('.')[0] === m.version.split('.')[0])),
           "Permissions or major version changed. Review with --dry-run and confirm with --yes.",
         )
+        const change={ row: { ...row, toolkit: undefined }, from: src, ...review }
+        await authorize(action,[change])
         apply(
-          [{ row: { ...row, toolkit: undefined }, from: src, ...review }],
+          [change],
           type + '-' + m.id + '-' + Date.now(),
         )
       }
@@ -905,19 +813,18 @@ export function environment(options) {
   }
   return {
     lock,
-    sync,
+    setProductState,
     inspect,
     diagnose,
     manage,
     toggle,
     rollback,
-    official,
+    productCatalog,
     load,
     // Only a global release may recover its cross-component journal. The callback
     // stays synchronous so the normal writer lock covers the whole transaction.
     release: (run, recover) => {
       check(home === userStudioHome())
-      if (!exists(mutex)) checkInitializable()
       return write(state => run(mutex, state), recover)
     },
     recover: () => {
@@ -927,10 +834,15 @@ export function environment(options) {
 }
 
 // Only extension discovery is layered. Settings, state and trust stay in their own environment.
-export function workspaceExtensions(local, globalEnv) {
+export function directoryExtensions(local, globalEnv) {
   return {
     ...local,
     globalEnv,
+    toggle(type, id, enabled, dry) {
+      const state = local.load()
+      const owner = Object.hasOwn(state.entries, key(type, id)) || Object.hasOwn(state.productState ?? {}, id)
+      return (owner ? local : globalEnv).toggle(type, id, enabled, dry)
+    },
     globalLock: globalEnv.lock,
     load() {
       const primary = local.load()
@@ -942,10 +854,12 @@ export function workspaceExtensions(local, globalEnv) {
         )
         if (members.length) toolkits['global:' + kit.id] = { ...kit, members }
       }
-      return { ...primary, toolkits, globalEntries: fallback.entries }
+      return { ...primary, toolkits, globalEntries: fallback.entries, globalProductState: fallback.productState }
     },
     inspect(accept) {
-      const localRows = local.inspect(accept)
+      const overrides = local.load().productState ?? {}
+      const localRows = local.inspect(accept).filter(row =>
+        row.source !== 'builtin' || Object.hasOwn(overrides, row.id))
       // Disabled and untrusted local copies must not fall through to a global copy.
       const claimed = new Set(localRows.map((r) => key(r.type, r.id)))
       const extra = globalEnv
@@ -954,5 +868,39 @@ export function workspaceExtensions(local, globalEnv) {
         .map((r) => ({ ...r, global: true }))
       return [...localRows, ...extra]
     },
+  }
+}
+
+
+// Product code is bound by object identity. A project lock cannot claim a signed role.
+export function productRegistry(profile, installed, product) {
+  const owns = (type,id) => type === 'plugin' && product().rows.some(row=>row.id===id)
+  function inspect(accept=()=>true) {
+    const state=profile.load().productState ?? {}
+    const productRows=product().rows.map(row=>{
+      const value=state[row.id]
+      return {...row,active:!value,enabled:!value,removed:value==='removed'}
+    }).filter(accept)
+    const extra=installed?.inspect(row=>row.type==='plugin' && !owns(row.type,row.id) && accept(row)) ?? []
+    return [...productRows,...extra]
+  }
+  function change(id,value,dry) {
+    if(value)check(!inspect().some(r=>r.active && r.meta?.requires?.includes(id)), 'Other plugins depend on this extension')
+    if(!dry)profile.setProductState(id,value)
+    return {id,enabled:!value}
+  }
+  return {
+    ...(installed??profile),
+    productCatalog:()=>({}),
+    load:()=>({...installed?.load(),productState:profile.load().productState,composition:product().generation}),
+    inspect,
+    isProduct:row=>product().rows.some(p=>p.id===row.id && p.meta===row.meta && !p.preview),
+    toggle:(type,id,on,dry)=>owns(type,id)?change(id,on?null:'disabled',dry):installed.toggle(type,id,on,dry),
+    manage(type,action,id,flags={}){
+      if(!owns(type,id))return installed.manage(type,action,id,flags)
+      check(['enable','disable','uninstall'].includes(action),'Rebuild the product to replace a signed module')
+      if(action==='uninstall' && flags['dry-run'])return {uninstall:id,path:product().rows.find(r=>r.id===id).path}
+      return change(id,action==='uninstall'?'removed':action==='disable'?'disabled':null,flags['dry-run'])
+    }
   }
 }

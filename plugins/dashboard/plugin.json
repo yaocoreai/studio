@@ -3,6 +3,7 @@
     "keybindings": [
       {
         "id": "dashboard.home",
+        "publicLauncher": true,
         "title": "Go to Welcome",
         "titleEn": "Go to Welcome",
         "keys": "Mod+Shift+H",
@@ -28,5 +29,6 @@
   "version": "1.0.0",
   "entry": "src/index.tsx",
   "services": [],
-  "description": "Choose which plugin cards to show on the dashboard and arrange their order."
+  "description": "Choose which plugin cards to show on the dashboard and arrange their order.",
+  "viewBundle": "view.js"
 }

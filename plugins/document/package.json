@@ -1,0 +1,30 @@
+{
+  "name": "@yaocoreai/studio-plugin-document",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@lezer/javascript": "^1.5.8",
+    "@mdx-js/mdx": "^3.1.1",
+    "esbuild": "0.28.2",
+    "remark-gfm": "^4.0.1"
+  },
+  "studio": {
+    "type": "plugin",
+    "manifest": "plugin.json",
+    "registration": true,
+    "server": "server/index.mjs",
+    "serverServices": "server/capabilities.mjs",
+    "styles": "src"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "lucide-react": "0.561.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  }
+}

@@ -8,6 +8,7 @@ import { EditSourceButton, FileFrame, SourceView, useReadStart, useSmallView } f
 import { readTextPreview } from '@studio/sdk'
 
 import Markdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { isValidElement, useState, useMemo, useLayoutEffect, useRef, type ReactNode } from 'react'
 import { useStudio, useData, definePlugin, Slot, type Item } from '@studio/sdk'
 import {
@@ -38,6 +39,11 @@ function MarkdownBody({ text, item, initial }: { text: string; item: Item; initi
   const { client, viewer } = useDiagrams()
   const components = useMemo(
     () => ({
+      table: ({ children }: { children?: ReactNode }) => (
+        <div className="document-table-scroll">
+          <table>{children}</table>
+        </div>
+      ),
       pre: ({ children }: { children?: ReactNode }) => {
         if (
           !protectedSource &&
@@ -63,7 +69,7 @@ function MarkdownBody({ text, item, initial }: { text: string; item: Item; initi
           })
         }
       >
-        <Markdown skipHtml components={components}>
+        <Markdown skipHtml components={components} remarkPlugins={[remarkGfm]}>
           {text}
         </Markdown>
       </article>

@@ -1,0 +1,1 @@
+Open the project folder. Inspect the selected theme source under themes/NAME. Ask the user to review the script in package.json before using the extension preview button. Do not install dependencies or publish a theme.

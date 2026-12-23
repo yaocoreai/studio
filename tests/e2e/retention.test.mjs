@@ -7,9 +7,9 @@ import { chromium } from 'playwright-core'
 import { serve } from '../../packages/server/index.mjs'
 import { environment, base } from '../../packages/services/environment.mjs'
 import { hash } from '../../packages/services/files.mjs'
-import { saveSpace, defaultSpace, readSpaces } from '../../packages/services/app-spaces.mjs'
+import { rememberFolder, readFolders } from '../../packages/services/recent-folders.mjs'
 import { discover } from '../../packages/services/control.mjs'
-import { manageSpaces } from '../../packages/cli/mac-app.mjs'
+import { manageFolders } from '../../packages/cli/mac-app.mjs'
 
 test('lazy cards, independent local clients and draft-safe preview eviction', async (t) => {
   const previous = process.env.HOME
@@ -30,14 +30,12 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
     const opts = {
       root,
       home,
-      wid: hash(root),
       base,
-      manageSpaces,
+      manageFolders,
       desktop: name === 'Alpha',
       terminal: name === 'Beta',
     }
     const env = environment(opts)
-    if (!fs.existsSync(env.lock)) env.sync()
     const app = await serve(opts, env, 0, true)
     t.after(() => {
       app.server.closeAllConnections()
@@ -53,7 +51,7 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   t.after(() => browser.close())
   const page = await browser.newPage({ viewport: { width: 410, height: 420 } })
   page.setDefaultTimeout(10000)
-  saveSpace(a.root, true, readSpaces().version)
+  rememberFolder(a.root, readFolders().version)
   const { ticket } = await (await discover(a.root)).grant('browser')
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -73,8 +71,8 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   await last.scrollIntoViewIfNeeded()
   await last.locator('iframe').waitFor()
   await page.setViewportSize({ width: 1180, height: 760 })
-  await layout.getByRole('tab', { name: 'Space' }).click()
-  const ws = layout.frameLocator('iframe[data-plugin=workspace][data-surface=page]')
+  await layout.getByRole('tab', { name: 'Explorer' }).click()
+  const ws = layout.frameLocator('iframe[data-plugin=explorer][data-surface=page]')
   const select = (name) => ws.locator('[data-tree-path="' + name + '"].tree-name').click()
   await ws.locator('[data-tree-path="Draft.unlisted"].tree-name').waitFor()
   assert.equal(await ws.getByRole('button', { name: 'Refresh folder' }).count(), 0)
@@ -103,9 +101,9 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   await dirty.click()
   assert.equal(await draft.inputValue(), 'Only in this tab')
   assert.equal(fs.readFileSync(join(a.root, 'Draft.unlisted'), 'utf8'), 'before')
-  const toggle = ws.getByRole('button', { name: 'Switch workspace' })
+  const toggle = ws.getByRole('button', { name: 'Switch folder' })
   const beta = ws.getByRole('button', { name: /^Beta/ })
-  const menu = ws.getByRole('dialog', { name: 'Workspaces' })
+  const menu = ws.getByRole('dialog', { name: 'Folders' })
   const actions = ws.getByRole('button', { name: 'Folder actions', exact: true })
   const outside = await actions.boundingBox()
   assert.ok(outside)
@@ -123,7 +121,7 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   let dropped = 0
   await page.route('**/api', async (route) => {
     const body = route.request().postData()
-    if (body?.includes('"appSpaces"') && body.includes('"list"') && dropped < 2) {
+    if (body?.includes('"appFolders"') && body.includes('"list"') && dropped < 2) {
       dropped++
       return route.fulfill({ status: 503, json: { error: 'Studio app unavailable' } })
     }
@@ -136,15 +134,15 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   await page.unroute('**/api')
   await menu.waitFor()
   const triggerBox = await ws
-    .getByRole('button', { name: 'Switch workspace', includeHidden: true })
+    .getByRole('button', { name: 'Switch folder', includeHidden: true })
     .boundingBox()
   const menuBox = await menu.boundingBox()
   assert.ok(triggerBox && menuBox)
   assert.ok(Math.abs(menuBox.y - triggerBox.y - triggerBox.height - 10) <= 1)
   await menu.getByRole('button', { name: 'Open folder' }).waitFor()
-  const copy = ws.getByRole('button', { name: 'Copy workspace URL Beta' })
+  const copy = ws.getByRole('button', { name: 'Copy window URL Beta' })
   const selected = ws.locator('button[aria-current="true"]').filter({ hasText: 'Alpha' })
-  await selected.getByText('Default', { exact: true }).waitFor()
+  await selected.getByText('Recent', { exact: true }).waitFor()
   await beta.getByText('Terminal', { exact: true }).waitFor()
   assert.equal(await menu.getByText('Terminal workspaces', { exact: true }).count(), 0)
   assert.equal(await selected.evaluate((el) => getComputedStyle(el).opacity), '1')
@@ -160,28 +158,28 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   const copied = await copy.evaluate(() => window.copied)
   assert.equal(copied, b.url)
   const linked = await browser.newPage()
-  await linked.goto(copied + '/#workspace')
+  await linked.goto(copied + '/#explorer')
   const linkedView = linked
     .frameLocator('iframe[data-plugin=layout]')
-    .frameLocator('iframe[data-plugin=workspace][data-surface=page]')
-  await linkedView.getByRole('button', { name: 'Switch workspace' }).click()
-  await linkedView.getByRole('button', { name: 'Copy workspace URL Beta' }).waitFor()
+    .frameLocator('iframe[data-plugin=explorer][data-surface=page]')
+  await linkedView.getByRole('button', { name: 'Switch folder' }).click()
+  await linkedView.getByRole('button', { name: 'Copy window URL Beta' }).waitFor()
   assert.equal(await linkedView.getByText('Alpha', { exact: true }).count(), 0)
-  for (const name of ['Open folder', 'Set as default workspace', 'Open in browser Beta'])
+  for (const name of ['Open folder', 'Set as default explorer', 'Open in browser Beta'])
     assert.equal(await linkedView.getByRole('button', { name }).count(), 0)
   await linked.close()
-  const initial = readSpaces()
+  const initial = readFolders()
   for (const name of ['ExtraA', 'ExtraB', 'ExtraC']) {
     const dir = join(temp, name)
     fs.mkdirSync(dir)
-    saveSpace(dir, false, readSpaces().version)
+    rememberFolder(dir, readFolders().version)
   }
-  const search = menu.getByRole('textbox', { name: 'Search workspaces' })
+  const search = menu.getByRole('textbox', { name: 'Search folders' })
   await search.fill('ExtraA')
   await menu.getByText('ExtraA', { exact: true }).waitFor()
   fs.writeFileSync(
-    join(home, 'app/workspaces.json'),
-    JSON.stringify({ defaultWorkspace: initial.defaultWorkspace, recent: initial.recent }),
+    join(home, 'app/recent-folders.json'),
+    JSON.stringify(initial.recent),
   )
   await menu.getByText('No matches').waitFor()
   await search.fill('  bEtA  ')
@@ -199,24 +197,16 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   await dirty.waitFor({ state: 'hidden' })
   assert.equal(fs.readFileSync(join(a.root, 'Draft.unlisted'), 'utf8'), 'Only in this tab')
   const other = await browser.newPage()
-  await other.goto(a.url + '/#workspace')
+  await other.goto(a.url + '/#explorer')
   const direct = other
     .frameLocator('iframe[data-plugin=layout]')
-    .frameLocator('iframe[data-plugin=workspace][data-surface=page]')
+    .frameLocator('iframe[data-plugin=explorer][data-surface=page]')
   await direct.locator('[data-tree-path="Draft.unlisted"].tree-name').waitFor()
   await toggle.click()
-  await ws.getByRole('button', { name: 'Set as default workspace' }).click()
-  await ws.getByRole('button', { name: 'Confirm', exact: true }).click()
-  await ws.getByRole('button', { name: 'Confirm', exact: true }).waitFor({ state: 'hidden' })
-  assert.equal(defaultSpace(), b.root)
-  assert.equal(new URL(page.url()).origin, a.url)
-  if (!(await beta.isVisible())) await toggle.click()
-  await beta.getByText('Default', { exact: true }).waitFor()
-  assert.equal(await beta.getByText('Terminal', { exact: true }).count(), 0)
   await selected.getByText('Recent', { exact: true }).waitFor()
   await beta.click()
   await page.waitForURL(b.url + '/**')
-  await layout.getByRole('tab', { name: 'Space' }).waitFor()
+  await layout.getByRole('tab', { name: 'Explorer' }).waitFor()
   assert.equal(new URL(page.url()).origin, b.url)
   assert.equal(new URL(other.url()).origin, a.url)
   await direct.locator('[data-tree-path="Draft.unlisted"].tree-name').click()

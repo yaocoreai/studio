@@ -1,8 +1,0 @@
-{
-  "id": "studio-skill-dev",
-  "type": "skill",
-  "apiVersion": 1,
-  "version": "1.0.0",
-  "title": "Skill development",
-  "description": "Write, validate and package Studio skills and supporting resources."
-}

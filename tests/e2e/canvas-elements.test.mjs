@@ -19,18 +19,17 @@ test('Canvas lines snap to notes and files, follow movement and support keyboard
   const { hash } = await import('../../packages/services/files.mjs')
   const root = join(temp, 'work')
   fs.mkdirSync(root)
-  const opts = { base: process.cwd(), root, home: join(temp, '.studio'), wid: hash(root) }
-  environment(opts).sync()
+  const opts = { base: process.cwd(), root, home: join(temp, '.studio') }
   const tabs = Array.from({ length: 2 }, (_, i) => {
     const name = 'Long example document number ' + i + '.md'
     fs.writeFileSync(join(root, name), '# Visible document ' + i)
     return { name, path: name, ext: '.md', dir: false }
   })
-  const folder = join(opts.home, 'workspaces', opts.wid)
+  const folder = join(opts.home, 'cache', hash(opts.root))
   fs.mkdirSync(folder, { recursive: true })
   fs.writeFileSync(
     join(folder, 'state.json'),
-    JSON.stringify({ tabs, active: tabs.at(-1).path, sidebar: false, workspaceMode: 'canvas' }),
+    JSON.stringify({ tabs, active: tabs.at(-1).path, sidebar: false, explorerMode: 'canvas' }),
   )
   const app = await serve(opts, environment(opts), 0, true)
   t.after(() => {
@@ -45,10 +44,10 @@ test('Canvas lines snap to notes and files, follow movement and support keyboard
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.setDefaultTimeout(10000)
-  await page.goto(app.url + '/#workspace')
+  await page.goto(app.url + '/#explorer')
   const ws = page
     .frameLocator('[data-plugin="layout"]')
-    .frameLocator('[data-plugin="workspace"][data-surface="page"]')
+    .frameLocator('[data-plugin="explorer"][data-surface="page"]')
 
   const canvas = ws.locator('[data-file-canvas]')
   const world = canvas.locator('.board-world')

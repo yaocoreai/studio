@@ -10,7 +10,7 @@ export function lifecycle(hosts) {
     retiring.set(id, done)
     return done
   }
-  async function activate(plugin, code) {
+  async function activate(plugin, code, call) {
     while (retiring.has(plugin.id)) await retiring.get(plugin.id)
     let entry = entries.get(plugin.id)
     if (entry?.code === code && (entry.pending || hosts.children.has(plugin.id))) return entry.ready
@@ -18,11 +18,18 @@ export function lifecycle(hosts) {
     entries.set(plugin.id, entry)
     entry.ready = (async () => {
       if (plugin.lifecycle?.activate)
-        await hosts.run(plugin.id, code, {
-          kind: 'lifecycle',
-          command: plugin.lifecycle.activate,
-          payload: {},
-        })
+        await hosts.run(
+          plugin.id,
+          code,
+          {
+            kind: 'lifecycle',
+            command: plugin.lifecycle.activate,
+            payload: {},
+          },
+          true,
+          call,
+          plugin.lifecycle?.deactivate,
+        )
     })().finally(() => {
       entry.pending = false
     })

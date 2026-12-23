@@ -1,3 +1,10 @@
+import { formatResourceRange, filePath, fileUri, parseResource } from '../contracts/uri.mjs'
+/** Encode a POSIX absolute path without granting file access. */
+export const toFileUri: (path: string) => string = fileUri
+/** Decode one file URI, rejecting traversal and encoded separators. */
+export const fromFileUri: (uri: string) => string = filePath
+/** Return the protocol and the untouched address. */
+export const parseStudioUri: (uri: string) => {protocol:string;uri:string} = parseResource
 import { passwordTarget } from '../contracts/keybindings.mjs'
 import { useExtensionCatalog, type PluginDescriptor } from './catalog'
 export * from './catalog'
@@ -15,7 +22,7 @@ import { LockKeyhole } from 'lucide-react'
 import { EmptyState, ErrorState } from '../ui/empty-state'
 import { currentText } from './i18n'
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react'
-import { matchesCondition, officialOwner, Registry, type Context, type Contribution } from '../core'
+import { matchesCondition, protectedOwner, Registry, type Context, type Contribution } from '../core'
 export type { Context, Contribution }
 // Internal channel. The receiving frame supplies the source path from its own props.
 export const ResourceLink = createContext<((path: string, href: string) => void) | null>(null)
@@ -49,6 +56,8 @@ export type Item = {
   ext: string
   blocked?: boolean
   readOnly?: boolean
+  projectUri?: boolean
+  hostedTree?: boolean
   project?: boolean
   presentation?: 'package' | 'folder'
   projectState?:
@@ -66,18 +75,15 @@ export type Item = {
   readOnlyReason?: string
 }
 export type Meta = {
+  externalOpen?: {page:string;command:string}
   description?: string
   toolkits?: string[]
   installed?: boolean
   pending?: boolean
-  projectDisconnected?: boolean
-  selected?: boolean
+  hasGuide?: boolean
   installationScope?: 'global' | 'local' | 'custom'
   distribution?: 'official' | 'local' | 'community'
   shadowedGlobalVersion?: string
-  skillSource?: string
-  selectionVersion?: string
-  reason?: string
   packageName?: string
   tools?: { name: string; available: boolean }[]
   requires?: string[]
@@ -92,7 +98,7 @@ export type Meta = {
   generation?: string
   active: boolean
   source?: string
-  official?: boolean
+  viewGrants?: string[]
   global?: boolean
   script?: string
   view?: string
@@ -114,6 +120,8 @@ export type Meta = {
   contributions?: Contribution[]
 }
 export type Snapshot = {
+  providerBindings?: Record<string,string>
+  initialResource?: Item
   availableBindings?: string[]
   root: string
   home: string
@@ -121,10 +129,11 @@ export type Snapshot = {
   version: string
   changed: string[]
   plugins: Meta[]
-  skills: Meta[]
+  canConnect?: boolean
   catalog?: PluginDescriptor[]
-  skillStamp?: string
-  missingSkills?: string[]
+  discoveryStamp?: string
+  discoveryConnected?: boolean
+  askDiscovery?: boolean
   revision: string
   build: number
   devSession?: string
@@ -142,8 +151,9 @@ export type ShellEvent = { id: number } & (
 export type API = Snapshot & {
   /** Display hint only. The host verifies callers independently. */
   invokeBinding?: (id: string) => void
-  officialView?: boolean
-  /** Official views can observe trusted workbench input without its contents. */
+  commandBridge?: boolean
+  resourceLinks?: boolean
+  /** Views granted activity.receive can observe activity signals without input contents. */
   onUserActivity: (listener: () => void) => () => void
   registry: Registry
   api: (op: string, args?: any, signal?: AbortSignal) => Promise<any>
@@ -196,7 +206,7 @@ export const ContextAPI = createContext<API>(null!)
 /** Access shared workbench state, preferences and permission-checked operations. Never store secrets in shared state. */
 export const useStudio = () => useContext(ContextAPI)
 /**
- * Declare contributions in the same order as contributes.slots.
+ * Match each rendered contribution by its slot and ID in contributes.slots.
  * @example
  * export default definePlugin([{ slot: 'dashboard.widgets', id: 'outline', view: Card }])
  */
@@ -281,7 +291,7 @@ export function Slot({
   const { registry, config } = useStudio()
   // A filtered content source can provide a read-only Blob to the final viewer.
   if (name === 'resource.views' && ctx.item && !ctx.item.dir && !ctx.item.sourceBlob) {
-    const filter = registry.get('file.afterRead', ctx).find((row) => row.view && row[officialOwner])
+    const filter = registry.get('file.afterRead', ctx).find((row) => row.view && row[protectedOwner])
     if (filter) {
       const Transform = filter.view
       return (
@@ -308,7 +318,7 @@ export function Slot({
     (x) =>
       x.view &&
       (!select || (x.id === select && (!selectOwner || x.owner === selectOwner))) &&
-      (!ctx.item?.sourceBlob || (!!ctx.sourceOwner && x[officialOwner] === ctx.sourceOwner)),
+      (!ctx.item?.sourceBlob || (x[protectedOwner] && x[protectedOwner] === x.owner)),
   )
   if (!rows.length) return <>{children}</>
   return (
@@ -345,8 +355,8 @@ export function useData<T>(load: (signal: AbortSignal) => Promise<T>, deps: any[
   return { data, error }
 }
 export const baseName = (p: string) => p.split('/').pop()!
-export const parent = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) : '')
-export const pathJoin = (p: string, n: string) => (p ? p + '/' + n : n)
+export const parent = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '')
+export const pathJoin = (p: string, n: string) => (n.startsWith('/') || !p ? n : p.replace(/\/$/, '') + '/' + n)
 
 export * from './files'
 export * from './storage'
@@ -418,7 +428,7 @@ export function resolveViewer(s: API, item: Item) {
     item.guarded ||
     item.sourceBlob ||
     item.blocked ||
-    s.registry.get('file.afterRead', { item }).some((r) => r.view && r[officialOwner])
+    s.registry.get('file.afterRead', { item }).some((r) => r.view && r[protectedOwner])
   )
     return {
       ...result,
@@ -539,7 +549,7 @@ type CallOptions = { signal?: AbortSignal; timeout?: number; version?: number }
  * Call a declared service via the host. Check canCall before optional operations.
  * @example
  * const services = useExtensionServices()
- * const checkName = (name: string) => services.call('workspace.validate-name', name)
+ * const checkName = (name: string) => services.call('demo.validate-name', name)
  */
 export function useExtensionServices() {
   const catalog = useExtensionCatalog()
@@ -547,6 +557,8 @@ export function useExtensionServices() {
   return {
     describe: (id: string) => catalog.services().find((s) => s.id === id),
     list: () => api('services'),
+    callContract: (contract: string, version: number, payload: unknown, signal?: AbortSignal): Promise<unknown> =>
+      api('callService', {id: {contract, version}, payload}, signal),
     has: (id: string) => catalog.services().some((r) => r.id === id && r.active),
     canCall: (id: string, version?: number) => api('canCall', { id, version }) as Promise<boolean>,
     call: async <K extends string>(id: K, ...args: ServiceArgs<K>): Promise<ServiceResult<K>> => {
@@ -588,3 +600,64 @@ export function useTranslation() {
 }
 
 export { currentText, setCurrentLanguage } from './i18n'
+
+
+export type ResourceNode = {
+  id:string
+  label:string
+  uri:string
+  expandable:boolean
+  openable:boolean
+}
+export type ResourcePage = {items:ResourceNode[];nextCursor?:string}
+/** Access the active resource provider with the current view's grants. */
+export function useResources(){
+  const {api}=useStudio()
+  return {
+    initialUri:(signal?:AbortSignal):Promise<string|null> => api('initialUri',{},signal),
+    list:(target:{uri:string}|{project:string},cursor?:string,signal?:AbortSignal):Promise<ResourcePage> =>
+      api('resource',{operation:'list',...target,payload:cursor?{cursor}:{}},signal),
+    call:(operation:'stat'|'read'|'write'|'open',uri:string,payload:Record<string,unknown>={},signal?:AbortSignal):Promise<unknown> =>
+      api('resource',{operation,uri,payload},signal),
+  }
+}
+
+/** Resolve copy targets without reading file contents. Providers may supply their own URI. */
+export function resourceAddress(item: Item, root: string) {
+  if (item.blocked || item.guarded || item.sourceBlob) return
+  if (item.path.startsWith('studio://')) return { uri: parseStudioUri(item.path).uri }
+  const base = root.replace(/\/$/, '')
+  const absolute = item.path.startsWith('/') ? item.path : item.path && item.path !== '.' ? base + '/' + item.path : root
+  if (!absolute || (!root && !item.path.startsWith('/'))) return
+  const relative = !root ? undefined : absolute === root ? '.' : absolute.startsWith(base + '/') ? absolute.slice(base.length + 1) : undefined
+  let local: string
+  try { local = toFileUri(absolute) } catch { return }
+  const owner = item.projectType?.split(':')[0]
+  const uri = owner && (item.hostedTree || item.projectUri) ? local.replace('studio://file/', 'studio://' + owner + '/') : local
+  return { uri, absolute, relative }
+}
+
+/** Copy addresses only. Read the current workbench guide once per batch. */
+export function aiInstructions(...uris: string[]) {
+  if (!uris.length) throw Error('INVALID_URI')
+  return [...new Set(uris.map(uri => parseStudioUri(uri).uri)), 'studio extension skill studio'].join('\n')
+}
+
+/** Editor offsets are UTF-16 and end-exclusive. Line numbers are one-based. */
+export function fileSelection(uri: string, text: string, start: number, end: number) {
+  fromFileUri(uri)
+  const source = text.replace(/\r\n?/g, '\n')
+  const point = (offset:number) => {
+    const before=source.slice(0,offset)
+    return {line:before.split('\n').length,column:offset-before.lastIndexOf('\n')}
+  }
+  const {line,column}=point(start)
+  const last=point(end)
+  const whole = start === end || (column===1 && (last.column===1 || end===source.length || source[end]==='\n'))
+  const endLine = whole && end>start && last.column===1 ? last.line-1 : last.line
+  const range = whole ? {startLine:line,endLine} : {startLine:line,startColumn:column,endLine,endColumn:last.column}
+  return {line,column,endLine,length:end-start,uri:formatResourceRange(uri,range)}
+}
+
+export { parseResourceRange, formatResourceRange, readTextRange, replaceTextRange } from '../contracts/uri.mjs'
+export type { ResourceRange } from '../contracts/uri.mjs'

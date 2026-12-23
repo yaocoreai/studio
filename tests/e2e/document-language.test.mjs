@@ -23,9 +23,8 @@ test('Localized project entry and explicitly opened base document edit independe
   const root = join(temp, 'work')
   fs.mkdirSync(root)
   fs.cpSync('docs/runtime.ai', join(root, 'runtime.ai'), { recursive: true })
-  const opts = { base: process.cwd(), root, home: join(root, '.studio'), wid: hash(root) }
+  const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
-  env.sync()
   const app = await serve(opts, env, 0, true)
   try {
     const browser = await chromium.launch(
@@ -36,15 +35,15 @@ test('Localized project entry and explicitly opened base document edit independe
       page.setDefaultTimeout(10000)
       const errors = []
       page.on('pageerror', (e) => errors.push(e.message))
-      await page.goto(app.url + '/#workspace')
+      await page.goto(app.url + '/#explorer')
       const layout = page.frameLocator('[data-plugin="layout"]')
-      const ws = layout.frameLocator('[data-plugin="workspace"][data-surface="page"]')
+      const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       const rendered = (view) =>
         view
-          .frameLocator('[data-plugin="interactive-document"]')
-          .frameLocator('iframe.plugin-frame[sandbox="allow-scripts"]:visible')
+          .frameLocator('[data-plugin="document"]')
+          .frameLocator('iframe.plugin-frame[sandbox~="allow-scripts"]:visible')
       const project = ws.frameLocator(
-        'iframe[data-plugin="interactive-document"][data-surface="page"]:visible',
+        'iframe[data-plugin="document"][data-surface="page"]:visible',
       )
       const file = 'iframe[data-plugin="files"][data-surface="page"]:visible'
       const windowAt = (i) => project.frameLocator(`[data-note="${i}"] ` + file)

@@ -23,7 +23,6 @@ test('update hands off to the installed release, preserves App mode and leaves l
     'dist/providers',
     'languages',
     'presets',
-    'skills/official',
     'dist/plugins',
   ]) {
     fs.cpSync(resolve(dir), join(pkg, dir), {
@@ -31,15 +30,15 @@ test('update hands off to the installed release, preserves App mode and leaves l
       filter: (path) => !path.includes('node_modules'),
     })
   }
-  fs.copyFileSync('dist/official.json', join(pkg, 'dist/official.json'))
+  fs.copyFileSync('dist/catalog.json', join(pkg, 'dist/catalog.json'))
   fs.symlinkSync(resolve('node_modules'), join(pkg, 'node_modules'), 'dir')
   const manifest = join(pkg, 'package.json')
   fs.writeFileSync(manifest, JSON.stringify({ version: '1.0.0', type: 'module' }))
   const release = join(home, 'package')
   fs.mkdirSync(release)
-  for (const dir of ['presets', 'skills/official', 'dist/plugins'])
+  for (const dir of ['presets', 'dist/plugins'])
     fs.cpSync(join(pkg, dir), join(release, dir), { recursive: true })
-  const skill = 'skills/official/studio-document/SKILL.md'
+  const skill = 'dist/plugins/document/skill/SKILL.md'
   fs.writeFileSync(join(release, skill), 'release two')
   await tar.c({ cwd: home, file: join(home, 'release.tgz') }, ['package'])
   for (const version of ['1.0.0', '2.0.0']) {
@@ -90,7 +89,7 @@ if test -e "$HOME/fail-verify"; then
   cat >> "$dir/packages/cli/update-installed.mjs" <<'END'
 if(process.argv[2]==='verify') {
   const current = environment({home:userStudioHome()}).load()
-  if(current.version==='2.0.0' && current.entries['plugin:demo'].version==='2.0.0')
+  if(version==='2.0.0' && current.entries['plugin:demo'].version==='2.0.0')
     console.error('fixture: failed after switching program and plugin')
   process.exitCode=17
 }
@@ -102,9 +101,9 @@ esac
     { mode: 0o755 },
   )
   const cli = (...args) =>
-    spawnSync(process.execPath, [join(pkg, 'packages/cli/index.mjs'), ...args], {
+    spawnSync(process.execPath, ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, join(pkg, 'packages/cli/index.mjs'), ...args], {
       cwd,
-      env: { ...process.env, HOME: home, PATH: home + delimiter + process.env.PATH },
+      env: { ...process.env, HOME: home, PATH: home + delimiter + process.env.PATH, NODE_OPTIONS:'--import='+new URL('../fixtures/install-terminal.mjs',import.meta.url).href },
       encoding: 'utf8',
     })
   const ok = (...args) => {
@@ -114,19 +113,20 @@ esac
   }
   for (const arg of ['--local', '--readonly', '--home=other'])
     assert.notEqual(cli('update', arg).status, 0)
-  assert.match(ok('update', '--check'), /2.0.0/)
+  assert.match(ok('update', '--dry-run'), /2.0.0/)
   assert(!fs.existsSync(join(home, '.studio')))
   assert.equal(JSON.parse(fs.readFileSync(manifest)).version, '1.0.0')
-  ok('sync', '--global')
-  assert.match(ok('update', '--dry-run'), /Sync studio-document/)
-  const script = join(home, 'Applications/Studio.app/Contents/MacOS/Studio')
+  assert.match(ok('update', '--dry-run'), /2.0.0/)
+  const script = join(home, 'Applications/Studio.app/Contents/Resources/Studio.sh')
   assert(!fs.existsSync(script))
   if (process.platform === 'darwin') {
     ok('app', 'install', '--window')
     fs.appendFileSync(script, '# old launcher')
   }
-  ok('plugin', 'install', 'demo@1.0.0', '--global')
+  ok('extension', 'install', 'demo@1.0.0', '--global')
   const global = join(home, '.studio')
+  fs.mkdirSync(join(global,'storage'),{recursive:true})
+  fs.writeFileSync(join(global,'config.json'),'{}')
   fs.writeFileSync(join(global, 'storage/data'), 'fixture user data')
   const guide = join(cwd, 'AGENTS.md')
   fs.writeFileSync(guide, 'fixture\n<!-- studio:begin -->\nold index\n<!-- studio:end -->\n')
@@ -134,7 +134,6 @@ esac
     guide,
     manifest,
     join(pkg, skill),
-    join(global, skill),
     join(global, 'plugins/demo/plugin.json'),
     join(global, 'extensions.lock.json'),
     join(global, 'config.json'),
@@ -142,7 +141,7 @@ esac
     ...(process.platform === 'darwin' ? [script] : []),
   ].map((path) => [path, fs.readFileSync(path)])
   const backups = fs.readdirSync(join(global, 'backups'))
-  const dashboard = join(global, 'plugins/dashboard/release.txt')
+  const dashboard = join(pkg, 'dist/plugins/dashboard/release.txt')
   function restored() {
     assert(!fs.existsSync(dashboard))
     for (const [path, data] of originals) assert.deepEqual(fs.readFileSync(path), data, path)
@@ -190,7 +189,7 @@ fs.renameSync=(from,to)=>{
           ...process.env,
           HOME: home,
           PATH: home + delimiter + process.env.PATH,
-          NODE_OPTIONS: '--import=' + hook,
+          NODE_OPTIONS: '--import=' + hook + ' --import='+new URL('../fixtures/install-terminal.mjs',import.meta.url).href,
           FIXTURE_PHASE: phase,
         },
       },
@@ -212,7 +211,7 @@ fs.renameSync=(from,to)=>{
   const hold = launch('hold')
   await waitFor(() => fs.existsSync(join(home, 'locked')))
   assert.match(cli('update').stderr, /Environment update in progress/)
-  assert.notEqual(cli('sync', '--global').status, 0)
+  assert.notEqual(cli('extension','disable','dashboard').status, 0)
   hold.child.kill('SIGKILL')
   await hold.done
   const denied = cli('update', '--all')
@@ -247,7 +246,7 @@ fs.renameSync=(from,to)=>{
   const rescue = launch('recover')
   await waitFor(() => fs.existsSync(join(home, 'claimed')))
   assert.notEqual(cli('update').status, 0)
-  assert.notEqual(cli('sync', '--global').status, 0)
+  assert.notEqual(cli('extension','disable','dashboard').status, 0)
   go('claimed')
   assert.equal((await rescue.done)[0], 0)
   restored()
@@ -287,7 +286,7 @@ fs.renameSync=(from,to)=>{
   assert(fs.existsSync(saved))
   fs.writeFileSync(owner, JSON.stringify({ pid: 2147483647 }))
   assert.notEqual(cli('update', '--dry-run').status, 0)
-  assert.notEqual(cli('sync', '--global').status, 0)
+  assert.notEqual(cli('extension','disable','dashboard').status, 0)
   assert(fs.existsSync(saved))
   const journalFile = join(mutex, 'release.json')
   const broken = structuredClone(interrupted)
@@ -312,13 +311,10 @@ fs.renameSync=(from,to)=>{
   await waitFor(() => !fs.existsSync(join(mutex, 'worker-' + indexWorker)))
   assert.match(ok('update'), /"recovered":true/)
   assert(!fs.existsSync(mutex))
-  assert.doesNotMatch(fs.readFileSync(guide, 'utf8'), /old index/)
+  assert.match(fs.readFileSync(guide, 'utf8'), /old index/)
   assert.equal(fs.readFileSync(dashboard, 'utf8').trim(), 'release two')
-  assert.equal(fs.readFileSync(join(home, '.studio', skill), 'utf8'), 'release two')
-  assert.equal(
-    JSON.parse(fs.readFileSync(join(home, '.studio/extensions.lock.json'))).version,
-    '2.0.0',
-  )
+  assert.equal(fs.readFileSync(join(pkg,skill),'utf8'), 'release two')
+  assert(!fs.existsSync(join(global,skill.slice(5))))
   assert.deepEqual(fs.readdirSync(join(cwd, '.studio')), [])
   if (process.platform === 'darwin') {
     assert.match(fs.readFileSync(script, 'utf8'), /--window/)
@@ -328,7 +324,7 @@ fs.renameSync=(from,to)=>{
   const plugin = () => JSON.parse(fs.readFileSync(join(home, '.studio/plugins/demo/plugin.json')))
   ok('update')
   assert.equal(plugin().version, '1.0.0')
-  assert.match(ok('update', '--all', '--check'), /write/)
+  assert.match(ok('update', '--all', '--dry-run'), /write/)
   assert.equal(plugin().version, '1.0.0')
   assert.notEqual(cli('update', '--all').status, 0)
   assert.equal(plugin().version, '1.0.0')
@@ -336,7 +332,7 @@ fs.renameSync=(from,to)=>{
   assert.equal(plugin().version, '2.0.0')
   assert(!fs.existsSync(script))
 
-  // First global sync can share the user directory with unrelated user state.
+  // Program update can share the user directory with unrelated user state.
   fs.renameSync(global, join(home, 'previous-environment'))
   fs.mkdirSync(join(global, 'keys'), { recursive: true })
   fs.writeFileSync(join(global, 'keys/fixture'), 'untouched')
@@ -349,7 +345,7 @@ fs.renameSync=(from,to)=>{
 test('third-party batch skips removed, local and pinned members and continues after failure', async () => {
   const calls = []
   const entries = ['demo', 'deploy', 'removed', 'pinned', 'docs'].map((id) => ({
-    type: id === 'docs' ? 'skill' : 'plugin',
+    type: 'plugin',
     id,
     source: 'npm',
     localBuild: id === 'deploy',
@@ -367,6 +363,6 @@ test('third-party batch skips removed, local and pinned members and continues af
   assert.deepEqual(calls, [
     ['toolkit', 'update', 'kit', true],
     ['plugin', 'update', 'demo', true],
-    ['skill', 'update', 'docs', true],
+    ['plugin', 'update', 'docs', true],
   ])
 })

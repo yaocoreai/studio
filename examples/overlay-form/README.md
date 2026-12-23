@@ -1,6 +1,6 @@
 # Nested overlay form
 
-Run from the Studio repository root with the updated build. Use a fresh temporary workspace so the examples stay local. Review both plugins before using `--yes` to trust the builds.
+Run from the Studio repository root with the updated build. Use a fresh temporary explorer so the examples stay local. Review both plugins before using `--yes` to trust the builds.
 
 
 ```sh
@@ -18,5 +18,5 @@ Open **Welcome → bridge → Edit**. Select Design and turn on Request review. 
 - [Probe](probe/index.tsx) contributes both the launcher and a separate workbench overlay. The [manifest](probe/plugin.json) declares the public setting and file access separately from the private action.
 
 
-**Settings** saves non-sensitive data to the workspace’s public `probe.profile` setting. **File** creates or updates `probe-profile.json` in the workspace root. Reopen each to compare the saved values. Change the file elsewhere while editing to test conflict handling.
+**Settings** saves non-sensitive data to the explorer’s public `probe.profile` setting. **File** creates or updates `probe-profile.json` in the explorer root. Reopen each to compare the saved values. Change the file elsewhere while editing to test conflict handling.
 

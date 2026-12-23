@@ -1,7 +1,7 @@
 import { descriptor, grantedHostServices } from '../contracts/descriptors.mjs'
 import { contributions } from '../contracts/contributions.mjs'
 import { check } from '../contracts/index.mjs'
-import { exists, json } from '../services/files.mjs'
+import { json } from '../services/files.mjs'
 import { join } from 'node:path'
 export function interfaces(runtime, base, kind, id) {
   if (['sdk', 'ui'].includes(kind)) {
@@ -13,18 +13,18 @@ export function interfaces(runtime, base, kind, id) {
     check(row, 'Unknown capability')
     return row
   }
-  const builtins = runtime.official()
+  const builtins = runtime.productCatalog()
   const rows = runtime
     .inspect((r) => r.type === 'plugin')
     .filter((r) => r.type === 'plugin' && !r.removed)
-  const defaults = json(join(base, 'presets/default.json'))
-  const official = Object.values(builtins).map((m) => ({
+  const product = Object.values(builtins).map((m) => ({
     ...m,
     active:
-      rows.find((r) => r.id === m.id)?.active ?? (!exists(runtime.lock) && defaults.includes(m.id)),
+      rows.find((r) => r.id === m.id)?.active ?? false,
   }))
+  const providers = [...product.filter(p=>p.active),...rows.filter(r=>r.source==='npm'&&r.active&&r.meta).map(r=>r.meta)].filter(p=>p.viewDefaults).sort((a,b)=>a.id.localeCompare(b.id))
   const plugins = [
-    ...official,
+    ...product,
     ...rows
       .filter((r) => r.source === 'npm' && r.meta)
       .map((r) => ({
@@ -34,7 +34,7 @@ export function interfaces(runtime, base, kind, id) {
         services: grantedHostServices(r.meta, r.permissions),
         contributions: contributions(
           r.meta,
-          official.filter((p) => p.active),
+          providers,
         ),
       })),
   ]

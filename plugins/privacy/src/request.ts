@@ -9,7 +9,7 @@ export async function request(action: string, args: object = {}, file?: File) {
     keepalive: action === 'lock',
   })
   if (action === 'import') {
-    // Vault-only imports do not appear in the workspace file watch.
+    // Vault-only imports do not appear in the explorer file watch.
     const channel = new BroadcastChannel('studio.privacy.statistics')
     channel.postMessage('updated')
     channel.close()
