@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { authorizeInstall } from './install-trust.mjs'
+import { formatTerminalPlan } from './terminal-plan.mjs'
 import { verifyResources } from './extension-resources.mjs'
 import { acquireRecovery, acquireWriter, retireWriter } from './update-lock.mjs'
 import { diagnosePlugin, matchesGrants, securityReport, validGrantRecord } from './plugin-security.mjs'
@@ -189,7 +190,7 @@ export function environment(options) {
     )
     readInstalled(path, row, catalog)
   }
-  function diagnose(row, catalog) {
+  function diagnose(row, catalog, locale) {
     let previous
     if (row.grantSnapshot && row.source === 'npm' && row.meta) {
       try {
@@ -213,15 +214,15 @@ export function environment(options) {
       }
     }
     return diagnosePlugin(
-      { ...row, historyUnavailable: !!row.grantSnapshot && !previous }, catalog, previous,
+      { ...row, historyUnavailable: !!row.grantSnapshot && !previous }, catalog, previous, false, locale,
     )
   }
-  function checkPrevious(row) {
+  function checkPrevious(row, locale) {
     if (!row || row.removed || row.type !== 'plugin') return
     const installed = inspect(r => r.type === 'plugin' && r.id === row.id)[0]
     check(installed, 'Invalid extension record')
-    const report = diagnosePlugin(installed, productCatalog())
-    check(report.level !== 'blocked', JSON.stringify(report))
+    const report = diagnosePlugin(installed, productCatalog(), undefined, false, locale)
+    check(report.level !== 'blocked', formatTerminalPlan('Extension security', report).trimEnd())
   }
   const mutex = join(home, '.updating')
   const journalFile = join(mutex, 'transaction.json')
@@ -518,7 +519,7 @@ export function environment(options) {
           check(prior.packageName === member.package, "Member source mismatch")
 
         if (prior && !prior.removed && prior.version === member.version) {
-          checkPrevious(prior)
+          checkPrevious(prior, flags.locale)
           check(
             inspect().some((r) => r.id === member.id && r.type === member.type && !r.changed),
             "Member modified",
@@ -561,7 +562,7 @@ export function environment(options) {
           continue
         const row = state.entries[memberKey(member)]
         if (row?.toolkit && !row.removed) {
-          checkPrevious(row)
+          checkPrevious(row, flags.locale)
           check(
             !inspect().some((r) => r.active && r.meta.requires?.includes(member.id)),
             "External dependencies found",
@@ -575,7 +576,7 @@ export function environment(options) {
       if (!dry && !unchanged) {
         if (!flags.yes) {
           const reports = prepared.map(item => item.security).filter(Boolean)
-          if (reports.length) console.error(JSON.stringify(securityReport(reports)))
+          if (reports.length) process.stderr.write(formatTerminalPlan('Collection security review', securityReport(reports)))
           check(false, "Review the toolkit installation and confirm with --yes")
         }
         await authorize(action,prepared)
@@ -673,7 +674,7 @@ export function environment(options) {
     check(action !== 'update' || !old.localBuild, 'Use studio extension deploy for a local build')
     if (action === 'update') {
       check(!old.toolkit && !references(load(), old).length, 'Managed by toolkit')
-      checkPrevious(old)
+      checkPrevious(old, flags.locale)
     }
     const spec = action === 'install' ? id : old.packageName + '@' + (flags.to || 'latest')
     let retained = false
@@ -740,7 +741,7 @@ export function environment(options) {
       if (action === 'install') {
         if (!flags.prepare && prev && !prev.removed)
           check(!prev.toolkit && !references(load(), prev).length, 'Managed by toolkit')
-        checkPrevious(prev)
+        checkPrevious(prev, flags.locale)
       }
       if (prev && !prev.removed && prev.registry)
         check(prev.registry === registry, 'Registry source changed')
@@ -769,8 +770,8 @@ export function environment(options) {
         { type, id: m.id, version: m.version, package: pkg.name },
         flags.toolkit,
       )
-      const security = diagnosePlugin({ ...row, meta: m }, productCatalog(), prev, true)
-      check(security?.level !== 'blocked', JSON.stringify(security))
+      const security = diagnosePlugin({ ...row, meta: m }, productCatalog(), prev, true, flags.locale)
+      check(security?.level !== 'blocked', formatTerminalPlan('Extension security', security).trimEnd())
       const review = security ? { reviewedHash: digest(src), previousHash: prev?.hash } : {}
       // Reinstalling identical files would replace the last useful rollback snapshot.
       if (!dry && flags.integrity)
@@ -790,7 +791,7 @@ export function environment(options) {
         }
       }
       if (!dry) {
-        if (!flags.yes && security?.level === 'review') console.error(JSON.stringify(security))
+        if (!flags.yes && security?.level === 'review') process.stderr.write(formatTerminalPlan('Extension security review', security))
         check(
           flags.yes ||
             (security?.level !== 'review' && !row.permissions.length &&

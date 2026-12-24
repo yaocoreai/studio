@@ -1,3 +1,4 @@
+import { report, reportText } from "./output.mjs";
 import { queries } from './commands.mjs'
 import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -79,8 +80,16 @@ export async function extensionQuery(
           providers && filesystem({ ...opts, filters: providers.filters }),
         );
     if (returnText) return value;
-    if (args[0] === "skill") process.stdout.write(value);
-    else console.log(JSON.stringify(value, null, opts.json ? 0 : 2));
+    if (args[0] === "skill") reportText(value, opts.json);
+    else if (args[0] === "list" && !opts.json) {
+      report("Extension list", value.map(row => ({
+        extension: row.id + " " + (row.version ?? ""),
+        title: row.title,
+        status: row.changed ? "Modified" : row.pending ? "Approval required" : row.active ? "Active" : row.type === "collection" ? "Collection" : row.enabled === false ? "Disabled" : "Inactive",
+        source: row.source,
+        collection: row.collection,
+      })));
+    } else report("Extension " + args[0], value, opts.json);
   } finally {
     for (const provider of providers?.modules.values() ?? [])
       provider.dispose?.();

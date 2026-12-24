@@ -692,7 +692,7 @@ test('Removed translation operation stays unavailable after unlock', async (t) =
   }
 })
 
-test('One-time code enrollment, replay protection and persistent recovery code consumption', (t) => {
+test('One-time code enrollment, replay protection and persistent recovery code consumption', async (t) => {
   const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'fixture-auth-'))
   const opts = { root: join(root, 'work'), keyBase: root }
   fs.mkdirSync(opts.root)
@@ -705,6 +705,28 @@ test('One-time code enrollment, replay protection and persistent recovery code c
   })
   const password = 'fixture-only'
   const { token } = service.run({ action: 'create', local: true, password })
+  const previousHome = process.env.HOME
+  process.env.HOME = root
+  t.after(() => {
+    if (previousHome === undefined) delete process.env.HOME
+    else process.env.HOME = previousHome
+  })
+  const { verifyInstall } = await import('../../plugins/privacy/server/index.mjs')
+  const prompts = []
+  const authorize = (...answers) => {
+    prompts.length = 0
+    return verifyInstall({
+      root: opts.root, digest: 'test-plan', challenge: 'test-challenge',
+      prompt: async label => {
+        prompts.push(label)
+        return answers.shift()
+      },
+    })
+  }
+  await assert.rejects(authorize('wrong password'))
+  assert.deepEqual(prompts, ['Current master password'])
+  assert.equal((await authorize(password)).digest, 'test-plan')
+  assert.deepEqual(prompts, ['Current master password'])
   const { key } = service.run({ action: 'enroll', token })
   const bits = [...key]
     .map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0'))
@@ -722,6 +744,10 @@ test('One-time code enrollment, replay protection and persistent recovery code c
   assert.equal(new Set(codes).size, 8)
   assert.throws(() => service.run({ action: 'enroll', token }))
   service.lock()
+  await assert.rejects(authorize(password, 'invalid'))
+  assert.deepEqual(prompts, ['Current master password', 'Authentication or recovery code'])
+  assert.equal((await authorize(password, codes[7])).challenge, 'test-challenge')
+  await assert.rejects(authorize(password, codes[7]))
   const unlock = (code) => peer.run({ action: 'unlock', password, code })
   assert.throws(() => unlock())
   assert.throws(() => unlock(otp(tick)))

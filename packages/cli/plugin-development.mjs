@@ -1,4 +1,6 @@
 import { diagnosePlugin } from '../services/plugin-security.mjs'
+import { formatDevelopmentPlan } from '../services/terminal-plan.mjs'
+import { report } from './output.mjs'
 import fs from 'node:fs'
 import { compileArtifact } from './artifact.mjs'
 import { tmpdir } from 'node:os'
@@ -120,7 +122,7 @@ export function fingerprint(dir) {
   return hash(JSON.stringify(files))
 }
 
-export async function localPlugin(action, target, { opts, env, dry, yes }) {
+export async function localPlugin(action, target, { opts, env, dry, yes, json }) {
   const { home } = opts
   if (exists(home)) directory(home)
   const scoped = idPattern.test(target)
@@ -141,23 +143,26 @@ export async function localPlugin(action, target, { opts, env, dry, yes }) {
       'Invalid or reserved plugin ID',
     )
     check(!exists(dir), 'Plugin directory exists')
-    console.log(dir)
-    if (dry) return
+    if (dry) return report("Extension creation preview", {id:target, source:dir}, json)
     directory(home, true)
     directory(join(home, 'development'), true)
     createPlugin(target, directory(parent, true))
-    return
+    return report("Extension created", {id:target, source:dir}, json)
   }
   check(!inside(join(home, 'plugins'), dir), 'Use the development source, not the installed plugin')
   const initial = describe(dir, scoped ? target : undefined, env)
   const { policy } = initial
   const security = diagnosePlugin(
     { ...policy, source:'npm', localBuild:true, version:initial.meta.version, meta:initial.meta },
-    env.productCatalog(), env.load().entries['plugin:' + policy.id], true,
+    env.productCatalog(), env.load().entries['plugin:' + policy.id], true, 'en',
   )
   const plan = { action, source: dir, environment: home, version: initial.meta.version, ...policy, security }
-  console.log(JSON.stringify(plan, null, 2))
-  if (dry) return plan
+  if (dry) {
+    if (json) report("Extension plan", plan, true)
+    else process.stdout.write(formatDevelopmentPlan(plan))
+    return plan
+  }
+  ;(json ? process.stderr : process.stdout).write(formatDevelopmentPlan(plan) + '\n')
   check(yes, 'Review the source and permissions with --dry-run, then use --yes to trust this build')
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-preview-'))
   const cleanup = () => fs.rmSync(temp, { recursive: true, force: true })
@@ -171,8 +176,9 @@ export async function localPlugin(action, target, { opts, env, dry, yes }) {
         { cwd: current.path, file, prefix: 'package', gzip: true },
         fs.readdirSync(current.path),
       )
-      const result = await env.manage('plugin', 'install', file, { yes: true, localBuild: true })
-      console.log('Deployed', result.id, result.version)
+      const result = await env.manage('plugin', 'install', file, { yes: true, localBuild: true, locale: 'en' })
+      if (json) report('Extension deployed', result, true)
+      else console.log('Studio · Deployed', result.id, result.version)
       cleanup()
       return result
     }
@@ -224,7 +230,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes }) {
         current = built
         fs.rmSync(old.path, { recursive: true, force: true })
         lastError = undefined
-        console.log('Reloaded', policy.id)
+        ;(json ? console.error : console.log)('Reloaded', policy.id)
       } catch (error) {
         if (lastError !== error.message) console.error('Preview unchanged:', error.message)
         lastError = error.message

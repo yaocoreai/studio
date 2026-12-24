@@ -548,7 +548,7 @@ export async function serve(opts, env, port, fixed) {
       projectChoices = next
       return projectAt(a.path)
     }
-    if (op === 'list') return files.list(a.path).map(identify)
+    if (op === 'list') return files.list(a.path, undefined, a.metadata === true).map(identify)
     if (op === 'read')
       return a.previewStep === undefined
         ? files.read(a.path)

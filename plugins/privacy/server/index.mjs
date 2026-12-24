@@ -27,19 +27,29 @@ export { rotate } from './rotate.mjs'
 
 // The terminal verifier owns a short-lived connection, never a workbench session.
 export async function verifyInstall({digest,challenge,prompt,root,recovery}) {
-  const service = vault({root,readonly:false})
+  let needsCode = false
+  const service = vault({root,readonly:false,onCodeRequired() {
+    needsCode = true
+    throw Error('Authentication code required')
+  }})
   try {
     const status = service.run({action:'status'})
     check(!recovery || status.exists,'Vault unavailable')
     check(status.ready,'SQLCipher driver unavailable')
-    check(await prompt('Type APPROVE to authorize this plan') === 'APPROVE','Canceled')
     const password=await prompt(status.exists?'Current master password':'New master password')
     if(!status.exists){
       check(password.length>=12 && password===await prompt('Repeat new master password'),'Passwords differ or contain fewer than 12 characters')
       service.run({action:'create',local:true,password})
     }else{
       check(status.local,'Register a local daily key in the vault first')
-      service.run({action:'unlock',password,code:await prompt('Authentication code (press Enter if disabled)')})
+      // The second factor is stored inside the encrypted vault. Close the
+      // first attempt before waiting for terminal input, then verify both.
+      try {
+        service.run({action:'unlock',password})
+      } catch (error) {
+        if (!needsCode) throw error
+        service.run({action:'unlock',password,code:await prompt('Authentication or recovery code')})
+      }
     }
     return {digest,challenge}
   }finally{service.lock()}

@@ -246,7 +246,7 @@ test('Cold and warm development, installed CLI and signed product render a usabl
       fs.mkdirSync(race)
       const urls = await Promise.all([start(cli, race), start(cli, race), start(cli, race)])
       assert.equal(new Set(urls).size, 1)
-      const reports = () => JSON.parse(run(temp, cli[0], 'app', 'status')).instances
+      const reports = () => JSON.parse(run(temp, cli[0], 'app', 'status', '--json')).instances
       assert.equal(reports().filter((row) => row.root === race).length, 1)
       assert.notEqual(await start(cli, race, '--readonly'), urls[0])
       assert.equal(reports().filter((row) => row.root === race).length, 2)

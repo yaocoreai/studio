@@ -7,7 +7,7 @@ import { base, version } from '../services/environment.mjs'
 import { independentUpdates } from '../services/toolkit-members.mjs'
 import { exists, userStudioHome } from '../services/files.mjs'
 import { recoverRelease, release } from './release.mjs'
-import { cliText } from '../services/language.mjs'
+import { report } from './output.mjs'
 
 const name = '@yaocoreai/studio'
 const globalOnly = 'Run studio update from the npm global installation.'
@@ -31,34 +31,36 @@ export async function updateProgram(env, flags, dry) {
         () => check(false, 'Environment update in progress'),
         (mutex) => {
           recoverRelease(mutex)
-          console.log(JSON.stringify({ recovered: true }))
+          report('Update recovery', { recovered: true }, flags.json)
         },
       )
     }
     const app = process.platform === 'darwin' ? (await import('./mac-app.mjs')).appCommand : null
     const mode = app && (await app('inspect'))
+    let summary
     const resolveLatest = () => {
       const latest = JSON.parse(npm('view', name + '@latest', 'version', '--json'))
       check(
         typeof latest === 'string' && /^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(latest),
         'Version mismatch',
       )
-      console.log(JSON.stringify({ program: name, version, latest, app: mode, dryRun: dry }))
+      summary = { program: name, version, latest, app: mode, dryRun: dry }
+      if (!flags.json) report('Update plan', summary)
       return latest
     }
     if (!dry) {
-      release(env, flags, resolveLatest, mode, npm)
-      console.log(cliText(restart))
-      return
+      const result = release(env, flags, resolveLatest, mode, npm)
+      return report('Update result', {...summary, ...result, restart}, flags.json)
     }
     resolveLatest()
-    return await updateEnvironment(env, flags, true)
+    const result = await updateEnvironment(env, flags, true)
+    return report('Update preview', {...summary, ...result}, flags.json)
   } finally {
     fs.rmSync(cwd, { recursive: true, force: true })
   }
 }
 
-export async function updateExtensions(env, flags, dry) {
+export async function updateExtensions(env, flags, dry, results = []) {
   const state = env.load()
   const targets = [
     ...Object.values(state.toolkits || {}).map(({ id }) => ({ type: 'toolkit', id })),
@@ -67,16 +69,22 @@ export async function updateExtensions(env, flags, dry) {
   let failed = false
   for (const { type, id } of targets) {
     try {
-      const result = await env.manage(type, 'update', id, { 'dry-run': dry, yes: flags.yes })
-      console.log(JSON.stringify({ type, id, result }))
+      const result = await env.manage(type, 'update', id, { 'dry-run': dry, yes: flags.yes, locale: 'en' })
+      const row = { type, id, result }
+      results.push(row)
+      if (!flags.json) report('Extension update', row)
     } catch (error) {
       failed = true
-      console.error(JSON.stringify({ type, id, error: cliText(error.message) }))
+      const row = { type, id, error: error.message }
+      results.push(row)
+      if (!flags.json) report('Extension update failed', row, false, process.stderr)
     }
   }
   return failed
 }
 
 export async function updateEnvironment(env, flags, dry) {
-  if (flags.all && (await updateExtensions(env, flags, dry))) process.exitCode = 1
+  const extensions = []
+  if (flags.all && (await updateExtensions(env, flags, dry, extensions))) process.exitCode = 1
+  return {extensions}
 }

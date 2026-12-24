@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "id": "9c5c1b29-3d97-420e-b294-d83e14c5400d",
+  "title": "Studio Plugin Development",
+  "description": "Build, preview and deploy a Studio project plugin",
+  "type": "document",
+  "entry": "./index.mdx",
+  "status": "todo",
+  "cover": "",
+  "views": ["canvas", "board"]
+}

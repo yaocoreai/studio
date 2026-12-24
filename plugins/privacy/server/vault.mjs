@@ -214,11 +214,12 @@ function stepFor(seed, code, last) {
       return tick
   }
 }
-function verifyCode(db, code) {
+function verifyCode(db, code, onCodeRequired) {
   if (
     !db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='studio_factor'").get()
   )
     return
+  if (code === undefined) onCodeRequired?.()
   db.transaction(() => {
     const { seed, last, recovery } = db.prepare('SELECT * FROM studio_factor WHERE id=1').get()
     const tick = stepFor(seed, code, last)
@@ -248,7 +249,7 @@ function safeName(name) {
     "Invalid filename",
   )
 }
-export function vault({ root, readonly, keyBase, now = Date.now }) {
+export function vault({ root, readonly, keyBase, now = Date.now, onCodeRequired }) {
   function localKey(id, slot, method, kind = 'home') {
     decode(id, 16)
     decode(slot, 16)
@@ -572,7 +573,7 @@ export function vault({ root, readonly, keyBase, now = Date.now }) {
         db = connect(storage, file, state, create)
         if (create) storage.create(meta, JSON.stringify(state.data))
         else {
-          verifyCode(db, code)
+          verifyCode(db, code, onCodeRequired)
           if (registration) {
             check(load().tag === priorTag, "Vault changed")
             localKey(state.data.id, registration.id, registration)

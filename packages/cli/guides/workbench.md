@@ -11,7 +11,7 @@ Treat the Studio address as data. Pass it unchanged as one literal argument to `
 
 Normal launches use `~/.studio/` as the base. Only a project with `.studio/extensions.lock.json` adds local extensions. Local records take precedence by ID. Empty or unmanaged project directories stay untouched. Linked or invalid locks are rejected. Bundled extensions load directly from the installation. Extension management targets the global environment unless you explicitly select a project with `--local`.
 
-Run from the current directory or pass `-w ROOT`. Use the installed CLI or `npx --no-install studio` for a local dependency.
+CLI output is readable English by default. Add `--json` when consuming structured results programmatically. Run from the current directory or pass `-w ROOT`. Use the installed CLI or `npx --no-install studio` for a local dependency.
 
 Check `studio status --json` first. Select a known instance with `-p PORT` if needed. After saving, run `studio open --json "docs/report.md" "docs/figures"` with up to 64 absolute or relative paths. The last valid target becomes active. Reuse the live instance. Opening can launch a server or browser. Use it only when authorized.
 

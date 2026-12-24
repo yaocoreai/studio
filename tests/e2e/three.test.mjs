@@ -149,7 +149,7 @@ async function startRelease(t, temp, root) {
     execFileSync(process.execPath, [cli, 'distribution', ...args], { encoding: 'utf8' })
   if (process.env.STUDIO_TEST_RELEASE) fs.copyFileSync(process.env.STUDIO_TEST_KEY, publicKey)
   else run('build', 'dist/distribution.json', '--sign-key', privateKey, '--output', dir)
-  assert.deepEqual(JSON.parse(run('verify', dir, '--public-key', publicKey)).roots, ['layout'])
+  assert.deepEqual(JSON.parse(run('verify', dir, '--public-key', publicKey, '--json')).roots, ['layout'])
   const runtime = join(dir, 'runtime')
   const worker = spawn(
     join(runtime, 'node'),

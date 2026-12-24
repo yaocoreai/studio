@@ -24,6 +24,7 @@ test('Public overlays support keyboard dismissal, focus return and shared notifi
   fs.mkdirSync(root)
   const opts = { base, root, home: join(temp, '.studio') }
   const env = environment(opts)
+  fs.mkdirSync(opts.home, { recursive: true })
   fs.writeFileSync(join(opts.home, 'config.json'), JSON.stringify({ showComponents: true }))
   app = await serve(opts, env, 0, true)
   browser = await chromium.launch(

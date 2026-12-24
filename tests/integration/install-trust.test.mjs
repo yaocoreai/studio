@@ -69,11 +69,11 @@ test(
         .find((r) => r.id === 'runner').active,
       false,
     )
-    const { id } = JSON.parse(run(false, '--safe-mode'))
+    const { id } = JSON.parse(run(false, '--safe-mode', '--json'))
     env.toggle('plugin', id, false)
     assert.throws(() => run(false, '--safe-mode', 'restore'), /local terminal/)
     run(true, '--safe-mode', 'restore')
-    assert(JSON.parse(run(false, '--safe-mode')).active)
+    assert(JSON.parse(run(false, '--safe-mode', '--json')).active)
     fs.renameSync(join(home, '.studio-trust'), join(home, 'lost'))
     assert(!row().active)
     assert.throws(() => env.toggle('plugin', 'runner', true), /local terminal/)
@@ -100,3 +100,95 @@ test(
     assert.equal(hosts.children.size, 0)
   },
 )
+
+test('Explicit confirmation echoes text while credentials remain hidden', async () => {
+  const { PassThrough } = await import('node:stream')
+  const { approvalTerminal } = await import('../../packages/services/install-trust.mjs')
+  const input = new PassThrough()
+  const output = new PassThrough()
+  let visible = ''
+  output.on('data', (chunk) => {
+    visible += chunk.toString()
+  })
+  const { terminal, prompt } = approvalTerminal(input, output)
+  try {
+    const confirmation = prompt('Type ROTATE', { echo: true })
+    for (const letter of 'ROTATE') input.write(letter)
+    input.write('\r')
+    assert.equal(await confirmation, 'ROTATE')
+    assert.match(visible, /ROTATE.*ROTATE/s)
+    const before = visible.length
+    const password = prompt('Master password')
+    for (const letter of 'Fictional Secret 2026') input.write(letter)
+    input.write('\r')
+    assert.equal(await password, 'Fictional Secret 2026')
+    assert.equal(visible.slice(before), 'Master password: \n')
+  } finally {
+    terminal.close()
+  }
+})
+
+test('Terminal plans display reviewable fields and escape foreign control characters', async () => {
+  const { formatDevelopmentPlan, formatInstallPlan } =
+    await import('../../packages/services/terminal-plan.mjs')
+  const plan = {
+    action: 'deploy',
+    id: 'photos',
+    version: '0.1.0',
+    packageName: 'studio-plugin-photos',
+    source: '/tmp/photos\n\x1b[31m',
+    environment: '/tmp/work/.studio',
+    permissions: ['read'],
+    services: ['list', 'watch'],
+    security: {
+      origin: 'local',
+      level: 'review',
+      findings: [
+        {
+          level: 'review',
+          code: 'FILE_OR_MANAGEMENT_ACCESS',
+          message: 'File access',
+          evidence: ['read'],
+        },
+      ],
+      services: ['list'],
+      action: 'Review source',
+    },
+  }
+  const development = formatDevelopmentPlan(plan)
+  assert.match(development, /^Studio · Extension deployment/)
+  assert.match(development, /Extension: photos 0\.1\.0/)
+  assert.match(development, /Source directory: \/tmp\/photos\\u000a\\u001b\[31m/)
+  assert.match(development, /Granted services: list/)
+  assert.match(development, /FILE_OR_MANAGEMENT_ACCESS/)
+  assert(!development.includes('\x1b'))
+  const install = formatInstallPlan(
+    {
+      action: 'install',
+      home: plan.environment,
+      root: '/tmp/work',
+      members: [
+        {
+          type: 'plugin',
+          id: 'photos',
+          version: '0.1.0',
+          hash: 'fictional-digest',
+          packageName: plan.packageName,
+          permissions: ['read'],
+          consumes: ['files.query'],
+          registry: 'https://registry.npmjs.org',
+        },
+      ],
+    },
+  )
+  assert.match(install, /^Studio · Installation authorization/)
+  assert.match(install, /Permissions: read/)
+  assert.match(install, /Hash: fictional-digest/)
+  assert.match(install, /Consumes: files.query/)
+  assert.match(install, /Registry: https:\/\/registry\.npmjs\.org/)
+  assert(!install.includes('"members"'))
+  assert.match(
+    formatInstallPlan({ action: 'restore', id: 'privacy', home: '/tmp/home' }),
+    /^Studio · Installation authorization/,
+  )
+})

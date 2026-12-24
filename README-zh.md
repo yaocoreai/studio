@@ -138,6 +138,7 @@ DOCX、PPTX、XLSX 默认在本地预览。可在「设置 → 扩展 → 文件
 在 Studio 中打开 `docs/` 下的 `.ai` 工程即可阅读。下方链接直接打开中文正文。
 
 - [使用与开发指南](docs/guide.ai/index-zh.mdx) · 目录、技能、插件开发、安装与更新
+- [插件开发手册](docs/plugin-development.ai/index-zh.mdx) · 创建工程、编写视图、调试与交付
 - [功能与验收说明](docs/features.ai/index-zh.mdx) · 文件格式、交互文档、隐私
 - [运行时与验证](docs/runtime.ai/index-zh.mdx) · 公开 SDK、插槽、服务与权限
 - [隐私专项验收记录](docs/privacy-acceptance.ai/index-zh.mdx) · 测试范围与结果
@@ -178,7 +179,7 @@ macOS 的 `studio app install` 在应用清单中声明 `studio://`。系统将�
 
 默认发行的六个扩展可以停用、卸载和重新启用。停用前会检查依赖，设置页保留当前布局。移除最后一个布局须在 CLI 明确确认无界面运行。停用保护视图不移除强制文件检查。
 
-安装、更新或回退第三方包时，先在本机终端核对来源、权限、摘要与目标环境。输入 APPROVE 后由验证器核验主密码及已配置的验证码。首次使用会提示创建个人隐私库。`--yes` 不能代替验证。运行 `studio --safe-mode` 查询全局验证器状态。在已有本机隐私库且发行组件完好时，可用 `studio --safe-mode restore` 重新验证并恢复已停用或已卸载的全局验证器。
+安装、更新或回退第三方包时，先在本机终端核对来源、权限、摘要与目标环境。输入主密码即可授权所示计划，仅在已配置验证码时提示输入验证码。CLI 命令默认输出可读英文，预演同样适用。加 `--json` 从标准输出取得单个 JSON 结果；交互授权和后台进度由标准错误输出。指南正文和文件内容保留原有语言，MCP 始终使用 JSON-RPC。密码和验证码输入隐藏。首次使用会提示创建个人隐私库。`--yes` 不能代替验证。运行 `studio --safe-mode` 查询全局验证器状态。在已有本机隐私库且发行组件完好时，可用 `studio --safe-mode restore` 重新验证并恢复已停用或已卸载的全局验证器。
 
 清单默认使用隔离执行。声明 `runtime` 为 `native`、入口为 host.mjs 并请求 `system.native.run` 后，本机代码可取得当前系统账号的文件、进程和网络访问能力。只有信任源码时才授权。只读及 Windows 环境不提供该模式。运行中的发行组合和开发预览要求每次在本地终端确认本机执行。代码变化后须重新授权。
 
@@ -242,3 +243,6 @@ studio mcp
 ```
 
 用 `studio --help` 查看入口，按需执行 `studio extension --help`、`studio docs --help` 或 `studio distribution --help`。通过 `studio extension install collection.json` 安装扩展集合，其他操作按集合 ID 自动识别。单个扩展、集合和发行版分别保留各自的回退记录。用 `studio extension run ID COMMAND` 执行发行方绑定的离线命令，用 `studio extension call ID SERVICE` 请求在线服务。指南注入只在界面预览确认后开启。
+
+
+调用 `projectFiles(studio, item.path).list('', signal, { metadata: true })` 可在一次列表请求中获取普通文件的可选字段 `size`（字节）、`modified` 和 `created`（Unix 毫秒）。需要 `read` 权限和 `list` 服务，无需工作台根路径。默认省略这些字段。目录、受保护条目和链接不返回这些信息，文件系统不提供创建时间时省略该字段。时间戳不能代替写入版本。

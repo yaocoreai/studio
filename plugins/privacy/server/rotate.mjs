@@ -23,7 +23,7 @@ export async function rotate(
   for (const p of [destination, a, b]) checkOutput(p)
   const factor = readInput(old, 8192)
   check(
-    (await prompt("Stop the service and back up first. Only the vault will be migrated. Copy documents separately. Type ROTATE to confirm")) ===
+    (await prompt("Stop the service and back up first. Only the vault will be migrated. Copy documents separately. Type ROTATE to confirm", {echo:true})) ===
       'ROTATE',
     "Canceled",
   )
@@ -52,5 +52,5 @@ export async function rotate(
     daily: generate('file', a),
     recovery: generate('recovery', b),
   })
-  console.log(translate("Vault rotated and verified. Encrypted files") + ' ' + result.files)
+  return { status: translate("Vault rotated and verified. Encrypted files"), files: result.files }
 }

@@ -557,7 +557,7 @@ The framework exposes a single root slot, `shell.root`. The layout supplies page
 | Features, format limits, and acceptance scenarios | [Feature guide](docs/features.ai/index.mdx) |
 | Plugin isolation, file filters, services, and extension protocols | [Runtime guide](docs/runtime.ai/index.mdx) |
 | CLI, environment selection, and AI discovery | [CLI entry point](packages/cli/main.mjs), [environment management](packages/services/environment.mjs), [project instructions](packages/services/skill-guide.mjs) |
-| Plugin development | [Official plugins](plugins/), [SDK](packages/sdk/), [shared UI](packages/ui/), [CLI guides](packages/cli/guides/) |
+| Plugin development | [Plugin development handbook](docs/plugin-development.ai/index.mdx), [Official plugins](plugins/), [SDK](packages/sdk/), [shared UI](packages/ui/), [CLI guides](packages/cli/guides/) |
 
 Test with a temporary HOME, folder, browser profile, and fictional data. Run the checks in order.
 
@@ -594,7 +594,7 @@ Extensions can list their exposed ordinary slots in `viewDefaults.page` and `vie
 
 The six default extensions support disable, uninstall and re-enable. Dependency checks apply. Settings keeps the active layout. Removing the last layout requires explicit headless confirmation in the CLI. Mandatory file checks remain active when the protection view is disabled.
 
-Review the source, permissions, digest and environment in a local terminal before installing, updating or restoring third-party packages. Type APPROVE, then authenticate with the verifier using the master password and any configured code. First use prompts for personal vault creation. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and an existing local vault, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
+Review the source, permissions, digest and environment in a local terminal before installing, updating or restoring third-party packages. Enter the master password to authorize the displayed plan. The verifier requests a code only if configured. CLI commands display readable English output by default, including dry runs. Add `--json` for one JSON result on stdout. Interactive approval and background progress use stderr. Guide bodies and file content retain their original language. MCP always uses JSON-RPC. Credential input is hidden. First use prompts for personal vault creation. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and an existing local vault, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
 
 Hosts run isolated by default. A host.mjs entry with `runtime` set to `native` and the `system.native.run` permission can access files, processes and network with the OS account’s privileges. Approve only trusted code. Native mode is unavailable in read-only sessions or on Windows. Development and distribution runs require interactive native consent each session. Changed code requires fresh consent.
 
@@ -661,3 +661,6 @@ studio mcp
 ```
 
 Use `studio --help` for groups and `studio extension --help`, `studio docs --help` or `studio distribution --help` for details. Install a collection with `studio extension install collection.json`. Other operations recognize its ID. Individual extensions, collections and distributions have separate rollback records. Use `studio extension run ID COMMAND` for publisher-bound offline commands and `studio extension call ID SERVICE` for live services. Enable AI discovery after previewing the change in the UI.
+
+
+Call `projectFiles(studio, item.path).list('', signal, { metadata: true })` for optional regular file fields `size` (bytes), `modified` and `created` (Unix milliseconds) in one listing. This requires the `read` permission and `list` service without exposing the workbench root. The default listing omits these fields, as do directories, protected entries and links. Creation time may be unavailable. Use file revisions for writes.

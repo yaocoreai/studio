@@ -25,8 +25,9 @@ export function projectFiles({ api }: Pick<API, 'api'>, root: string) {
   return {
     create: (template: ProjectTemplate) =>
       api('save', { path: root, directory: true, text: '', template }),
-    list: (folder = '', signal?: AbortSignal): Promise<Item[]> =>
-      api('list', { path: folder ? path(folder) : root }, signal),
+    /** Request optional file size and timestamps without resolving absolute paths. */
+    list: (folder = '', signal?: AbortSignal, options?: { metadata?: boolean }): Promise<Item[]> =>
+      api('list', { path: folder ? path(folder) : root, ...(options?.metadata ? {metadata:true} : {}) }, signal),
     read: (name: string, signal?: AbortSignal): Promise<ProjectText> =>
       api('read', { path: path(name) }, signal),
     save: (name: string, text: string, revision?: string): Promise<ProjectSave> =>

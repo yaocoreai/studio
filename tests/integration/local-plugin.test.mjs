@@ -47,7 +47,7 @@ test('Local plugin dry runs enforce source and build restrictions', (t) => {
   assert.throws(() => cli('create', 'journal', '--global'))
   assert(!fs.existsSync(join(global,'extensions.lock.json')))
   for (const action of ['dev', 'deploy']) {
-    const plan = JSON.parse(cli(action, 'journal', '--global', '--dry-run'))
+    const plan = JSON.parse(cli(action, 'journal', '--global', '--dry-run', '--json'))
     assert.deepEqual(plan.permissions, ['read', 'write'])
     assert.equal(plan.source, dir)
     assert.throws(() => cli(action, 'journal', '--global'), /--yes/)
@@ -88,7 +88,7 @@ test('Personal and project deployment respect disabled overrides', (t) => {
     )
     fs.writeFileSync(join(dir, 'host.js'), 'function execute(){return {message:"' + scope + '"}}')
     fs.writeFileSync(join(dir, 'private.txt'), 'fixture')
-    cli('deploy', 'journal', scope, '--yes')
+    assert.equal(JSON.parse(cli('deploy', 'journal', scope, '--yes', '--json')).id, 'journal')
     assert.deepEqual(fs.readdirSync(installation(base)).sort(), [
       'host.js',
       'package.json',
@@ -165,7 +165,7 @@ for (const script of ['host.js', 'client.js']) {
 test('Dry runs enforce dependencies, collisions and source boundaries', (t) => {
   const { cli, manifest, dir } = commandSource(t)
   for (const action of ['dev', 'deploy']) {
-    const preview = () => cli(action, 'journal', '--local', '--dry-run')
+    const preview = () => cli(action, 'journal', '--local', '--dry-run', '--json')
     for (const dep of ['missing', 'studio-document', 'journal']) {
       manifest({ requires: [dep] })
       assert.throws(preview)

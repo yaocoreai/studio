@@ -1,216 +1,66 @@
-# Studio 仓库维护规则
-
-本文件适用于 Studio 源码仓库的功能开发、修复、重构和代码审查。用户安装 Studio 后，环境中的 `AGENTS.md` 另行维护。不要把本文件作为用户项目的操作指引分发。
-
-## 开工前
-
-- [ ] 先读 [README.md](README.md)。涉及运行时或跨插件通信时，再读 [运行时说明](docs/runtime.ai/index-zh.mdx)。核对功能范围时查阅[功能与验收说明](docs/features.ai/index-zh.mdx)。
-- [ ] 明确功能归属，查阅对应插件的清单、入口、现有插槽和测试。先找可复用的 SDK、服务和公共组件。
-- [ ] 写清调用链，确定谁提供插槽、谁贡献内容、谁执行权限检查，以及插件停用或缺失时的行为。
-- [ ] 判断是否涉及文件读写、隐私、用户配置、权限或跨工作台访问。提前确定允许、拒绝和异常路径的验证方式。
-
-发现实现违反以下规则时，先调整方案。不得以临时兼容、赶进度或已有先例绕过检查。
-
-旧版仅用于核对功能。禁止从 `archive/` 导入、复制或加载代码和配置，禁止让构建或测试依赖它。未经用户明确要求，不引入旧版兼容分支或迁移逻辑。
-
-## 目录与 AI 自动发现
-
-### 目录和环境
-
-- Studio 直接使用操作系统文件系统。运行 `studio` 打开空窗口，`studio .` 打开当前目录，`studio ./report.md` 打开文件。绝对路径与对应的 `studio://file` 地址指向同一对象。当前目录只用于解析相对路径，允许访问目录外的绝对路径。单文件以父目录为解析基准，不加载父目录的项目环境。空窗口没有相对路径基准。权限、隐私过滤、只读和版本检查对所有路径生效。 禁止引入空间 ID、默认空间或按路径分库。最近目录只用于导航和 App 启动恢复，启动路径摘要仅用于缓存界面状态或路由运行实例。禁止按访问路径切换扩展来源或隐私库。
-- 默认使用 `~/.studio/`，仅当启动目录有 `.studio/extensions.lock.json` 时叠加项目扩展。未托管目录原样保留，禁止自动初始化。局部同类型、同 ID 记录优先，禁用或待授权时也不得回退到全局副本。局部环境必须为真实目录。
-- `--local`、`--global`、`--home` 互斥，显式选择时只使用指定环境。默认扩展从安装包加载，禁止复制到用户和项目目录。扩展管理默认全局，`--local` 仅限扩展管理及开发。普通启动不得擅自创建项目环境、新建项目指引、追加接入标记或修改项目脚本。已接入项目在可写启动成功或扩展状态改变时仅维护合法标记内已选择的内容，移除失效扩展的摘要。只读、预演和插件预览跳过刷新，内容相同不落盘。
-
-### 接入和权限
-
-- 仅通过文件服务检查启动目录的 `AGENTS.md`。只接受唯一且顺序正确的 Studio 起止标记。标记格式见 [AI 自动发现](README-zh.md#ai-自动发现)。不要在本维护文件中写入完整示例，代码块中的标记也会被识别。
-- 项目接入只负责 AI 自动发现。AGENTS.md 缺失、不可读、为链接或标记异常均不影响主动查询扩展指南。禁止独立技能包和选择表。工作台指南与各扩展主动技能独立开关，状态以当前文件托管区为准。
-- 首次交互打开可写目录时由布局询问是否添加工作台指南，拒绝按绝对目录记录在本机。空窗口、单文件、只读、预览和预演不询问。仅在首次提示及「设置 → 通用 → 工作台」中预览并确认后才允许写入。由布局调用[项目指引服务](packages/services/skill-guide.mjs)。保留原文，重复接入不得重复追加。遇到残缺、倒序或重复标记时提示手动修复。
-- 设置由布局插件展示目标文件并请求确认，服务端校验只读状态、文件边界、版本和过滤结果。取消、预演、冲突或过滤器要求改变原文时不得写入。
-- Skill 是扩展的可选资源。官方与第三方均通过清单 skill 声明入口，resources 声明翻译和子指南。CLI、MCP、设置统一校验启用、完整性、来源和授权。用 `studio extension skill ID` 和 `studio extension skill ID/path.md` 按需查询。保留 studio 作为 CLI 通用指南入口，开发与指南编写说明为 studio/development.md 和 studio/skill.md。不得将业务扩展指南编入 Core。
-- 项目托管区仅放工作台定位说明及用户逐项确认的单行技能摘要和查询命令，保留区块外原文和换行。扩展主动技能默认关闭，禁止自动注入更新后的摘要或指南正文。工作台展示实际内容和全部可读子指南。指引不授予扩展信任、文件访问或解密权限。
-
-## 框架与插件边界
-
-1. 框架无业务页面，仅提供一个根插槽 `shell.root`，同一时间最多挂载一个布局。没有布局时保留后台服务和 CLI，禁止框架生成兜底页面。
-2. 框架负责通用契约、注册与调度、生命周期、隔离、权限执行及基础服务。页面、菜单、按钮、设置、弹窗、业务流程和具体文件查看器必须由插件实现。禁止在框架、SDK 或公共组件中按插件 ID、文件后缀或业务名称硬编码页面分支。
-3. 新能力优先复用公开契约。确需扩展框架时，说明已有契约为何不足，定义可复用接口、权限边界和失败行为，同步更新文档与测试。禁止为了单个插件把业务逻辑搬进框架。
-
-### 六个官方插件
-
-默认清单以 [presets/default.json](presets/default.json) 为准。未经用户明确要求，不新增、拆分、合并或改名官方插件，不改变六个默认插件的组成。此限制不影响用户安装第三方扩展。
-
-| 插件 | 负责范围 |
-| --- | --- |
-| 布局 `layout` | 根布局、导航、主题、设置容器、操作区和浮层插槽 |
-| 欢迎 `dashboard` | 只渲染 `dashboard.widgets` 卡片，12 列布局，插件声明占列数，默认显示，按卡片 ID 隐藏 |
-| 资源管理器 `explorer` | 目录树界面、通过公开文件服务执行操作、标签页、资源打开入口和最近访问、收藏、工程卡片 |
-| 隐私 `privacy` | 字段脱敏与还原、整文件加解密、隐私库、临时解锁、AI 复核 |
-| 文件 `files` | 普通文件的格式识别、预览、编辑和保存 |
-| 文档 `document` | `.ai` 工程、工程目录、画布、看板和工程交换 |
-
-官方与第三方共用公开契约、权限校验、启停、卸载和依赖检查。来源仅作展示与完整性追踪。禁止以同名包冒充已安装身份。必要提供者缺失时关闭对应能力。默认组合可替换，纯 Core、SDK、UI、CLI、构建工具必须可在没有六个默认包时独立运行。
-
-### 接口与文档
-
-- 布局负责「通用 → 帮助文档」和各扩展设置底部的「开发者」分组。先展示「开发者接口」，再为启用且带指南的扩展展示「AI 操作指南」。指南写入开关归「设置 → 通用 → 工作台」。教程维护中英文，公共 SDK 和 UI 签名由构建时类型索引生成。内部能力不得作为公开接口宣传。新增文案同步检查所有内置语言。
-- 新的公开插槽同步声明 `exposes.slots` 和实际渲染位置，贡献写入 `contributes.slots`。区分宿主服务 `services`、提供服务 `provides` 与调用依赖 `consumes`。服务声明输入和输出并验证拒绝路径。
-- 公开参数只允许明确声明的非敏感字段。跨插件读写检查 `consumesSettings`、启用状态、只读和版本。禁止把值写入共享快照。插件停用时撤销服务与订阅，文档查询不得执行插件。
-- 修改清单、脚手架、SDK 或 CLI 时同步两份 README、运行时文档、开发技能和接口测试。用隔离安装包核对生成的类型索引和运行时目录，并在窄屏验证设置页滚动。
-
-### 插槽、服务与生命周期
-
-- 扩展通过公开清单声明能力。业务留在提供方。禁止手改 dist。默认隔离执行，显式授权的本机模式必须使用独立进程，声明执行风险，停用时清理任务。禁止向宿主进程注入任意服务端代码。
-- 每项跨插件调用验证真实来源、consumes、授权、激活状态、版本和输入输出。写入校验只读、版本和文件过滤结果。用户确认交给受信确认视图。事件只传变化标记，订阅者按自身权限重新查询。
-- 新增契约用独立工程验证发布类型和运行时。至少覆盖缺少授权、停用、只读、版本冲突及订阅清理。技能仅按需查询具体接口，禁止把整份接口表注入项目指引。
-
-
-- 通过插槽、命令、事件和已声明的服务组合功能。提供方定义位置和上下文，贡献方决定具体内容。按注册优先级执行，禁止宿主手写业务插件调用顺序。
-- 插件停用、卸载或热替换时必须撤销贡献，释放监听、定时器、视图和后台任务。重新启用不得重复注册。可选依赖缺失时其他功能应正常工作，必需的权限检查缺失时必须拒绝访问。
-
-Core 保留 studio://file，零扩展也能按授权范围列举、读写和检查版本。扩展负责导航、项目托管、文件显示和自有协议。externalOpen 只授予接收界面请求的角色，不能改变文件访问范围。
-
-### 快捷键与命令
-
-- Core 管理快捷键冲突、注册、设置校验和派发。扩展用 SDK 的 editMapping 和 shortcutConflicts 实现界面。修改共享映射需要 keybindings.settings.write。跨扩展启动全局命令只认 publicLauncher。
-
-- 每个命令只注册一次。主键使用 `keys` 或 `primary`，备用键使用 `secondary`。两列独立继承、开关和清除。覆盖测试包括四种列间冲突、前缀与单键冲突、焦点切换和超时取消。
-
-- 插件清单的 `contributes.keybindings` 是快捷键目录来源。用插件 ID 限定命令，在挂载视图中通过 `useKeybinding` 注册。全局处理器应常驻，视图命令仅由当前视图执行。布局插件管理设置与命令面板，资源管理器扩展通过文件服务搜索。
-- 跨帧只传匹配后的命令标识。宿主验证来源、声明、活跃状态和目标注册，不允许任意跨插件命令、透传键盘输入或通过快捷键提升权限。文件修改和隐私操作继续走原确认流程。
-- 用 `studio docs keybindings --json` 核对生成结果。测试深层视图、冲突、输入法、取消、卸载、热更新、重复触发和未授权调用。
-
-### 设置与公共组件
-
-`@studio/sdk` → `resourceAddress`, `fileSelection`, `aiInstructions`. `@studio/ui` → `ResourceStatus`, `ResourceProperties`, `resourceCopyActions`, `menuGroups`. Explorer → `file.menu`, `folder.menu`, `project.menu`, `resource.menu`, `resource.properties`. Files → `file.status`.
-
-在资源树中右键选择「复制地址」或「属性」。按住 ⌘ 或 Ctrl 点选多个资源，再选择「复制 AI 操作指令」。剪贴板每行一个 Studio 地址，末尾只附一次 `studio extension skill studio`。已保存的文本可复制选区地址，例如 `studio://file/dev/game/main.ts#L25-L48`。文档工程的扩展 ID 为 `document`，使用 `studio extension skill document` 查询指南。 不向剪贴板或共享状态传递草稿、解密内容或凭据。检验本地文件、第三方 URI、多选、窄屏与受保护资源。
-
-本地文件优先按范围读取。`#L25` 表示单行，`#L25-L48` 包含首尾两行，`#L25C5-L48C12` 使用从 1 开始的 UTF-16 列号，结束位置不包含在内。执行 `studio file read URI --json`，先核对选区。仅在用户要求修改时，将替换内容通过标准输入传给 `studio file write URI --revision TOKEN`，保留完全相同的带引号 URI 和读取返回的版本。空输入删除选区，精确替换用 printf 避免多余换行。冲突后重新读取，拒绝时不得去掉片段改写全文件。其他扩展自行解释片段。
-
-CLI、MCP 的 `studio.call` 与视图的 `useResources().call` 共用文件服务。使用 `read` 获取 `text` 和 `revision`，`write` 传入 `payload.text` 和 `payload.revision`。版本绑定完整文件内容及原始 URI。返回新范围、地址和版本。整行读取不含末行行尾，整行替换保留与下一行之间的分隔，空输入删除整行。精确范围可以跨行，不能截断代理对。只读、未保存草稿、版本冲突或隐私校验失败时停止写入。
-
-超过 4 MiB 的文件按块扫描 UTF-8，完整校验版本。选区和替换输入各限 4 MiB。匹配的读取过滤器以及写入时的写入过滤器必须提供 `createRangeGuard(path)`，为每次扫描返回独立的同步验证器。每块和最终刷新均须返回 true。需要转换、跨记录规则或无法安全流式校验时拒绝。默认隐私扩展对大型结构化文件、自定义规则及无法安全处理的超长记录采取保守拒绝。 回归覆盖 CLI、MCP、公开 SDK、BOM、混合换行、跨块多字节、范围越界、过期版本、过滤器拒绝和临时文件清理。
-
-设置统一管理扩展及其指南。布局只提供容器，扩展通过公开插槽提供自己的详情和配置。安装由 CLI 发起，局部和全局环境分开。
-
-用宿主安装记录展示类型、来源、范围和被覆盖版本，禁止以清单自述判断身份或授权。授权变更必须绑定用户确认过的安装摘要和执行模式。敏感确认交给当前受信验证器。验证器不得自批。恢复入口只允许恢复可信绑定，不解密数据。
-
-六个默认扩展与新扩展共用以下规则。基础交互控件只通过 `@studio/ui` 导入。按钮和图标操作用 Button、IconButton，输入用 Input（含隐藏字段）、Shadcn.Textarea 和对应的专用字段组件。复选、单选和开关使用公共控件。右键与操作菜单优先用 MoreMenu，右键触发传 context。可折叠内容用 Disclosure，深层内容可按需挂载。不得用原生控件、手写 ARIA 角色或直接导入第三方基础库复制这些交互。
-
-悬停提示用 ActionTooltip 或按钮的 tooltip，保留 iframe、SVG 的语义标题。密集单元格可用 ActionTooltip 的 dense 模式。行内状态与校验用 InlineMessage。文件选择用 FilePicker、Input 或菜单中的 pickFiles，已准备好的下载用 downloadFile，仍由业务方完成权限、隐私和数据校验。自定义绘图、文档正文、表格数据及媒体内容保留各自语义。变更后执行 `node --test tests/integration/overlay-boundaries.test.mjs` 和受影响的浏览器用例。
-
-设置页用 `@studio/ui` 的 PreferenceGroup、PreferenceRow 和 PreferenceSwitch 统一分组、标签、说明及控件间距。所有弹出层与消息必须由 `@studio/ui` 提供。对话框用 Modal、DialogForm 或 ConfirmDialog，侧栏用 Sheet，抽屉用 Shadcn.Drawer，锚定面板用 PopoverPanel，快捷键等上下文提示用 StatusOverlay，短消息通过 SDK notice 交给 NoticeHost。禁止扩展自行创建遮罩、原生弹窗、固定位置提示或独立消息容器。公共组件统一使用 `@studio/ui`，沿用 Webunit Admin 的 shadcn/ui New York 组件与 Zinc 语义色板。默认使用中等尺寸。下拉框统一使用 `SelectField`、`Shadcn.Select` 或可搜索 `Combobox`，禁止使用原生 `select` 或 `datalist`。禁止插件直接引用外部仓库或自建平行的基础控件。已有控件优先复用，缺失的通用控件在公共库实现并补入组件中心。
-
-插件通过 `@studio/sdk` 使用宿主能力，禁止跨插件导入内部源码、访问其他插件 DOM 或绕过宿主服务直接读写文件。
-
-## 文件过滤与隐私（强制）
-
-### 文件入口与数据边界
-
-隐私插件负责数据转换。框架只提供按顺序执行的通用过滤器和隔离能力。读后、写前、导入前、导出前分别用 `file.afterRead`、`file.beforeWrite`、`file.beforeImport`、`file.beforeExport`。未匹配的普通文件原样通过。禁止按隐私插件 ID 在查看器内分支，禁止用页面遮挡替代数据保护。
-
-全部入口共用文件服务。整文件保护由隐私插件解密后才将只读内容交给 `resource.views`。字段保护只在用户明确查看时临时还原。锁定时只展示脱敏源文、用户明确发布的预览或已加密状态。插件缺失、验证失败或凭据失效时禁止回退到明文。
-
-**用户解锁绝不授予 AI 解密权限。** 文件系统落盘的受保护文本只能有脱敏引用，真实值只保存在加密库。普通读取、AI、技能、索引、搜索、文件流、项目导出和普通扩展在锁定和解锁时都只能取得相同的脱敏数据或密文。不得接受调用者自行声明的“用户模式”。禁止通过共享状态、偏好、日志、缓存、临时明文、最近记录、模型上下文或通用 API 暴露原文、映射、密钥或令牌。
-
-### 隐私库、密钥与会话
-
-- 每个系统用户只使用 `~/.studio/privacy/vault/` 下的一个隐私库。
-- 数据库、配置、加密副本均不得保存在项目目录，不探测或回退到项目内的库。
-- 不同窗口的解锁会话相互独立。
-- 新库由服务端自动在用户 `~/.studio/keys/` 中管理密钥，禁止放入项目或要求用户日常手动选择密钥。
-- 主密码和配置的附加凭据验证成功后，仅隐私插件的人机界面获得临时授权，默认空闲 30 分钟自动锁定。
-- 用户可设置空闲分钟数，设为 0 只关闭空闲超时，设置对当前及后续会话生效。
-- 仅当前标签页内受信确认视图的可信用户操作可触发续期，由隐私插件携有效会话向服务端申请。
-- 普通读取、后台轮询、AI 和第三方消息不得续期，已过期的会话必须重新验证。
-- 到期、手动锁定、插件失效或服务重启时撤销授权并卸载原文。
-- 编辑和保存必须基于脱敏源文，禁止将还原视图回写。
-
-### 模型复核
-
-- 文本先走本地脚本规则、自定义词库和正则，再由用户按次确认是否将预过滤片段交给指定的本机或私有网络脱敏模型（禁止公网和重定向）。
-- 地址、提示词、范围必须可核对。
-- 视觉模型要另行明确确认发送画面。
-- 普通 AI 不得取得上述权限。
-- 模型只建议候选项，必须核验原文匹配并人工选择。
-- 规则失败不得静默写入未处理内容。
-
-### 加密、恢复与保存
-
-- 整文件加密与字段脱敏分别处理。
-- 移除明文前必须明确告知用户、获得确认、回读校验密文并复查源文件版本。
-- 恢复明文或发布预览须明确确认，不得覆盖已有文件。
-- 禁止自动改写已有项目。
-- 保存期间继续编辑、关闭嵌套标签、跨工作台操作必须保护用户数据。
-
-### 隔离范围
-
-工作台权限不等于操作系统隔离，不得承诺能防止具备同账户进程或屏幕访问权的代理读到用户已展示的内容。
-
-## CLI 维护
-
-命令入口维护在 [命令表](packages/cli/commands.mjs)。扩展管理、开发、指南、在线服务和发行方离线命令统一走 `studio extension`。接口查询走 `studio docs`。集合使用 `studio extension install collection.json`，后续按集合 ID 管理。发行程序自带扩展从发行目录读取，启停和移除仅保存状态。程序升级不得把默认扩展复制到用户目录，不得改写用户项目指引。普通启动不接受 `--local`。仅需检查实例时用 `studio status`，`studio open` 可自动启动服务和浏览器。
-
-## 文档同步
-
-中英文 README 说明安装与入口，guide.ai 记录操作路径，runtime.ai 说明已实现契约，features.ai 记录验收条件，privacy-acceptance.ai 区分历史证据与当前复测要求。调整命令、默认组合、设置或指南后同步中英文，执行 `node tools/command-docs.mjs` 刷新命令索引，再运行 `node --test tests/integration/documentation.test.mjs`。以源码与实际运行结果为准，禁止把规划写成已发布能力。
-
-## 验证与交付
-
-仅用隔离的临时 HOME、临时目录、临时浏览器配置和虚构文件测试。禁止读写正式用户环境、真实项目数据、凭据和系统钥匙串。外部服务使用模拟响应。
-
-- [ ] 对照本次差异逐项复核框架边界、六插件职责、公共组件、插槽顺序、权限和生命周期。发现违规先修正，再交付。
-- [ ] 功能变更补充对应回归测试。涉及插件时验证启停和缺失场景，涉及隐私时验证锁定、脱敏、解锁、到期及绕过拒绝，涉及界面时检查窄屏、滚动和内容截断。
-- [ ] 指南验收覆盖未接入项目、停用、来源覆盖、篡改、子路径越界和独立发行。验证首次询问、拒绝记忆、预览冲突、独立开关、深层指南、复制本地与托管地址和零注入 AI 指令。自动发现验收覆盖父子目录、异常标记、取消与确认、重复接入、只读、链接拒绝和环境配置保持不变。
-- [ ] 隐私回归必须使用虚构敏感值，在用户已解锁时验证磁盘、普通读取、流式下载和实际模型请求体不含已保护的值，并验证人工还原、过期、锁定和失败路径。
-- [ ] 提交前依次执行 `npm run typecheck`、`npm test`。如实报告失败、跳过或未执行的检查，不得将未验证的工作标为通过。
-
-### 实际启动与白屏回归
-
-- 按影响范围验证。局部文案和样式只检查受影响页面，设置排版改动覆盖相关扩展及工作台的宽屏、窄屏和滚动。单个扩展功能改动运行对应测试。涉及启动、环境发现、清单、构建、运行时、根布局挂载或默认组合时，执行 `npm run verify`。它依次执行类型检查、完整构建与集成测试、浏览器测试。只复测启动时执行 `npm run test:startup`。禁止用直接调用 serve()、HTTP 200、控制台输出 URL 或仅检查技能状态代替启动验收。
-- 在隔离的源码副本中实际运行 `npm run dev`，覆盖首次构建和缓存命中。验证安装后的 npm 命令能复用开发目录。用发行包自带 Node 和 CLI 启动签名组合。核对目录、单文件和空窗口的预期差异。禁止读取仓库中用户的 .studio 或将真实项目作为测试对象。
-- 变更安装记录类型时，在缓存命中前向临时项目和全局环境写入退役记录，验证重启、恢复标签页和指南查询。退役记录不得参与注册或授权。损坏的插件记录仍须拒绝，只读与预演不得改写锁文件。
-- 默认组合必须通过浏览器看到布局、欢迎卡片、资源管理器目录项和实际文件正文。检查页面异常、脚本及样式加载失败。单文件应直接呈现正文。空窗口不得隐式打开进程目录。没有布局的自定义组合保留后台和 CLI，不生成兜底页面。
-- 两轮验收分别使用全新的临时 HOME、目录和浏览器配置。任何修复后重新计数。独立发行仍需执行下节验收，记录每轮失败与跳过项。
-
-### App 与 CLI 实例
-
-- macOS App 和 `studio app start` 无参数启动时恢复最近一次成功接入的可写目录。记录缺失或目录已失效时打开空窗口。显式文件、目录和 URI 优先。单文件、只读访问、普通浏览器和仅在终端启动服务不会覆盖记录。无参数 `studio` 仍打开空窗口，`studio .` 打开当前目录。
-- npm CLI 和签名 App 共享本机实例发现和最近目录。相同路径与读写模式可复用兼容服务。显式端口、指定扩展环境和开发预览不参与自动匹配。不同签名产品保留独立的发行环境。切换通过一次性凭证连接目标服务，不传递隐私授权。App 服务切离且无人连接约 15 秒后回收，普通空闲超时约 30 分钟。终端服务由启动它的终端管理。使用 `studio app status` 查看路径、端口和实例来源。
-- 禁止引入常驻守护进程。只在发现和登记期间按真实目录短暂互斥。目录恢复使用同一份最近目录列表，目标窗口领取有效票据后再记录。禁止按启动请求、切换意图或失败导航写入。目录链接、不可访问路径或不合法的本地环境不能自动恢复。
-- 修改实例管理时须用独立安装的 npm CLI 和已验证签名运行时测试双向切换、端口复用、重新打开、并发启动、失效路径、只读隔离和无人连接后的回收。关闭窗口不得结束终端拥有的服务。
-
-### macOS 桌面验收
-
-- 改动桌面安装、启动器、窗口、外部打开、协议或签名应用时，在已登录的 macOS 图形会话中执行 `npm run verify` 和 `npm run test:mac`。每轮都要使用新的临时 HOME、TMPDIR、npm 安装包、签名密钥和浏览器配置。需要 Xcode 命令行工具、Chrome 和测试进程的辅助功能授权。环境不满足时明确报告未验证项。
-- 通过 LaunchServices 打开实际安装的应用包及自带运行时的签名应用包。检查签名、无参数图标启动、目录、包含空格和特殊字符的单文件、`studio://file` 取消与确认、只读和项目环境隔离。检查 WebKit 活跃窗口和浏览器实际内容。直接运行 Studio.sh、仅检查 plist、直接调用 CLI 或仅看到端口均不算通过。
-- 明确指定临时应用路径，不改变用户默认协议关联。仅允许对匹配本轮应用路径和测试链接的原生确认框操作。禁止全局按键、真实用户浏览器和真实安装目录。验收后关闭本轮进程并卸载临时应用。区分 LaunchServices 定向唤起和系统默认关联验证。
-
-### Finder 与系统关联验收
-
-- 仅在用户允许短暂占用前台时运行 `npm run test:finder`。需要辅助功能和 Finder 自动化权限。普通桌面测试不自动执行 Finder 点击。每轮创建独立的窗口、虚构文件、目录和应用副本。副本使用随机包标识，去掉 URL 声明，在启动脚本中固定临时 HOME、TMPDIR 和浏览器交接目录，再重新签名并验证。
-- Finder 真双击仅用于专用窗口中唯一的测试图标。每次点击前检查 Finder 前台状态、窗口归属、目标名称和系统命中对象。失焦或不匹配立即失败。只关闭本轮创建且路径一致的窗口。不得用固定坐标、全局按键或默认程序重试。文件和目录通过 NSWorkspace 指定副本打开，关闭系统提示和最近使用记录，核对实际接收者、根目录和文件内容。此项不等于操作 Finder 右键菜单。
-- 临时 HOME 不能隔离登录用户的 LaunchServices 默认关联。已有绑定时只读比较测试前后处理器，不发送未指定接收者的真实协议链接，不更改、重置或临时接管默认关联。其他应用通过默认关联唤起只能在独立测试登录会话或虚拟机中验证。分别报告真实双击、指定应用打开、默认协议唤起的结果。测试失败应停止并清理，禁止重试会触发系统权限弹窗的方式。
-
-## 独立发行验收
-
-服务端能力只能由发行构建绑定。发行方在 servers 中列出所有者，verifier 指定安装验证器。核对签名、运行时摘要及所有者，普通扩展、预览和工作目录均不得提供宿主代码。官方和第三方公开服务通过同一注册表检查声明、调用者、版本、权限、输入输出和只读状态。转换器按公开顺序选择。
-
-以空目录安装的公开工具包、独立依赖和临时浏览器运行 tests/e2e/distribution.test.mjs。设置 STUDIO_PUBLIC_KIT 和 STUDIO_PUBLIC_DEPS，确认没有默认包、预设和业务索引。核对实际欢迎视图、文件读写、内容过滤、任务保存及只读拒绝。示例不替代完整隐私库、画布及平台授权验收。
-
-视图授权以发行组合的 defaults.viewGrants 为准，默认分配见 presets/view-grants.json。受保护视图、跨帧命令和活动信号均按活跃实例授权。扩展负责选择嵌入页面，文档和子页面不得继承宿主会话。
-
-### 独立构建发行版
-
-所有厂商共用 `studio distribution build distribution.json --sign-key /path/to/private.pem`。默认组合构建后使用 `dist/distribution.json`，其中包含预编译视图（studio.compiled、studio.chunks）和已整理的服务目录（serverRoot）。自定义组合直接指定各扩展源目录。服务端代码具有进程权限，只签署已审查的内容。
-
-在目标平台按每个扩展的锁文件执行 npm ci。构建器将已安装的生产依赖、可用的可选依赖及嵌套版本复制到各自服务私有的 node_modules。构建工具放 devDependencies，运行时编译器放 dependencies，额外服务文件用 studio.serverFiles 列出相对路径。缺失必需包或使用链接依赖时构建失败。文档引用的 three 从文档工程解析。Core 不携带 MDX 编译器和 Three.js。
-
-### 从扩展源码构建产品
-
-每个扩展独立维护 package.json 和 package-lock.json。将 studio.type 设为 plugin，studio.manifest 设为 plugin.json。所有发行方共用源码编译器。可选的 studio.registration 从视图入口默认导出生成插槽，支持分块、已知界面文案翻译和构建时展开 capabilities.mjs。仅构建受信任的源码。开发依赖安装 TypeScript 和 esbuild。若需独立生成工具类样式，设置 studio.styles 为 src 等相对目录，并安装 tailwindcss 和 @tailwindcss/cli 4。
-
-发行方的服务模块使用 @studio/sdk/server。签名产品通过已验证的运行时 CLI 启动。-w 接受文件或目录，--uri 接受 studio:// 地址。单文件以父目录为基准。用 -p PORT 指定运行实例，查询 extension list、info、resolve 和 skill，或对发行成员执行 enable、disable、uninstall。签名成员卸载记录在发行方配置中，保留原签名文件，可再次启用。发行运行时使用 --safe-mode 和 --public-key 检查验证器，追加 restore 在本地终端恢复。
-
-独立验收执行 `npm run test:distribution -- /absolute/path/core.tgz --browser`。验收删除临时扩展源码后，使用签名发行版验证 Three.js。
+# Studio repository maintenance
+
+These instructions apply to contributors. Never distribute this file as a user's workspace guide.
+
+## Before editing
+
+- Read [README](README.md). For host or plugin interactions read [runtime contracts](docs/runtime.ai/index.mdx). Check [acceptance criteria](docs/features.ai/index.mdx) and the owning plugin's manifest, entry, slots and tests.
+- Trace the provider, contributor, caller, permission checks and behavior when disabled or missing. Plan success, denial, error and cleanup tests before changing file, privacy, settings or cross-window behavior.
+- Keep code, comments, default documents and fixtures in English. Put Chinese documents in matching `-zh` files and translated UI strings in language resources. Check all supported languages.
+- Keep `archive/` reference-only. Never import or copy it into code, builds or tests. Avoid unsolicited compatibility branches or migrations.
+
+## Workspaces and discovery
+
+- Use OS paths and equivalent `studio://file` addresses. Resolve relative paths from the launch directory or a single file's parent. Empty windows have no base. Allow absolute paths outside the folder subject to the same permissions, privacy filters, read-only and version checks. Never partition extensions or vaults by path or workspace ID.
+- `studio` opens an empty window, `studio .` a folder, and `studio ./report.md` a file without its parent environment. Start with `~/.studio/`. Overlay a real local directory only for a launch folder with `.studio/extensions.lock.json`. Local type and ID shadow global copies even when disabled or pending. Explicit `--local`, `--global` and `--home` are exclusive. Reserve local scope for extension management and development.
+- Load bundled extensions from the distribution. Never copy them into a project or user home. Ordinary startup must leave unmanaged folders and scripts untouched.
+- Read project instructions only through the file service. Follow the [discovery format](README.md#ai-discovery) without embedding its markers here. Accept one complete ordered block. Preserve outside text and line endings. Reject links, conflicts, missing boundaries, duplicate markers, filtered rewrites and read-only writes.
+- Layout prompts once per writable folder on interactive startup. Remember rejection by absolute path. Skip empty windows, single files, previews, dry runs and read-only sessions. Use [skill-guide](packages/services/skill-guide.mjs) to preview and confirm user choices at first connection or in Workbench settings. Refresh only opted-in entries after successful writable startup or extension changes. Remove invalid summaries and skip unchanged writes.
+- Keep workbench and extension switches independent. Extension discovery defaults off. Store only the locator, selected one-line summaries and queries in the managed block. No separate selection table. A manifest declares optional `skill` and `resources`. CLI, MCP and settings validate activation, integrity, source and authorization without executing plugins. Direct queries work without discovery. Guides never grant trust, file access or decryption.
+
+## Architecture and UI
+
+- The default [preset](presets/default.json) contains `layout`, `dashboard`, `explorer`, `privacy`, `files` and `document`. Core exposes only `shell.root` and mounts at most one layout. Keep services and CLI available without a layout. Preserve the preset unless explicitly asked.
+- Layout owns navigation, settings, theme and overlays. Dashboard renders the 12-column widget grid. Explorer owns trees, tabs, resource opening, recents and favorites. Privacy owns filtering and vault operations. Files owns ordinary viewers and editors. Document owns AI projects, canvas, boards and exchange.
+- Keep business behavior out of Core, SDK and shared UI. Avoid ID or suffix dispatch there. Use public contracts equally for all extensions. Validate installation identity from host records. Enforce isolation, activation, permission, version, input/output and read-only checks. Missing required providers fail closed. Optional providers may disappear independently.
+- Declare and render `exposes.slots`. Register `contributes.slots` in priority order. Separate host `services`, extension `provides` and `consumes`. Validate callers and dependencies on every invocation. Exchange change markers and re-query under caller permissions. Share only declared non-sensitive settings through `consumesSettings`. Keep values out of snapshots. On unload or replacement release services, handlers, subscriptions, timers, tasks and views.
+- Require explicit trust for native execution in a separate process. Bind authorization to the reviewed digest and execution mode. Use trusted confirmation views. A verifier cannot approve itself. Recovery restores trusted bindings only. Never inject extension server code into the host.
+- Use public SDKs only. No cross-plugin DOM access, internal imports, direct disk access or hand-edited build output. Explain why any new contract is reusable, specify permissions and failures, and test it independently without default packages.
+- Use `@studio/ui` controls, menus, fields, overlays, tooltips, notifications and preference rows. Follow the shared Zinc theme. Keep native semantics for media, documents and drawings. No duplicate primitive libraries, native dialogs, handmade controls, fake ARIA roles or separate overlays. Add reusable missing primitives to the component catalog. Test keyboard use, focus, scrolling and narrow layouts.
+- Layout shows Developer interfaces before AI guide for active extensions with guides. Generate public SDK and UI indexes from declarations. Keep internal APIs private.
+- Core validates shortcuts and dispatch. Declare primary and secondary bindings in the manifest. Register qualified commands once using `useKeybinding`. Restrict view commands to mounted views. Global launch requires `publicLauncher`. Validate frame origin, active registration and permissions. Never forward raw keys. Test conflicts, prefixes, timeout, IME, focus, unmount, hot replacement and denial.
+
+## Files and privacy
+
+- Route all access through the common file service. Preserve ordered read, write, import and export filters. Unmatched ordinary files pass through. Use SDK resource addresses, selections and AI instructions. Never expose drafts or secrets through clipboard metadata.
+- For selections preserve the quoted URI including its fragment and revision. Read with `studio file read URI --json`. Write only requested changes over stdin with `studio file write URI --revision TOKEN`. Lines are inclusive. UTF-16 columns are one-based and end-exclusive. Reject split surrogate pairs. Bind revisions to full content and original URI. Never bypass refusal by rewriting the whole file.
+- Above 4 MiB stream and validate all UTF-8. Limit selected and replacement text to 4 MiB each. Require independent synchronous range guards from every matching filter, including final flush. Reject unsafe transforms. Test CLI, MCP, SDK, BOM, line endings, multibyte boundaries, conflicts, refusals and temporary cleanup.
+- User unlock never grants AI access. Only authorized human views may temporarily reveal protected data. Keep whole-file views read-only. Ordinary reads, streams, indexes, exports and extensions receive masked or encrypted content regardless of unlock. Never trust caller-supplied mode flags or fall back to plaintext. Keep secrets, mappings, keys and tokens out of files, drafts, snapshots, logs, caches, model context and generic APIs.
+- Use one vault per OS user at `~/.studio/privacy/vault/` with server-managed keys in `~/.studio/keys/`. Never probe project vaults. Sessions are per window. Verify all configured factors. Default idle timeout is 30 minutes. Zero disables idle expiry only. Only trusted user activity in the current tab can renew a session. Revoke on lock, expiry, failure or restart.
+- Run local filtering first. Each model request requires explicit confirmation of endpoint, scope and filtered text. Require separate visual confirmation. Allow local or private endpoints only, without redirects. Validate suggestions against source and require human selection. Fail closed.
+- Confirm encryption, removal, plaintext restoration and preview publication. Verify encrypted readback and source version before removing plaintext. Never overwrite existing recovery targets. Preserve edits during saves and across windows. Workbench permissions do not provide OS isolation.
+
+## Documentation and validation
+
+- Maintain [CLI commands](packages/cli/commands.mjs). Use `studio extension` for extension operations and `studio docs` for contracts. Keep both READMEs, guides, runtime contracts, acceptance criteria, development skills and interface tests synchronized. Run `node tools/command-docs.mjs` and `node --test tests/integration/documentation.test.mjs`. Document implemented behavior only.
+- Use disposable HOME, TMPDIR, browser profiles, fictional data and mocked external services. Never test against the user's project environment, credentials, vault or keychain. Only explicit releases authorize official GitHub and npm access and global installation. Keep runtime tests isolated.
+- Add regression tests. Check disabled, missing, denied, read-only and conflict paths. Cover discovery opt-in, tampering, traversal and cleanup. Privacy tests include lock, unlock, expiry, bypass attempts and protected data across disk, APIs, streams and model requests.
+- Before committing run `npm run typecheck` then `npm test`. For UI changes run overlay boundaries and relevant browser tests. For startup, environment, manifest, build, runtime, layout or preset changes run `npm run verify`. Report failures, skipped and unrun checks explicitly.
+- Verify cold and cached development, installed CLI and signed launches in two fresh isolated rounds after the final fix. Check folder, file and empty windows in a real browser, including layout, widgets, explorer, content and failed assets. HTTP success alone is insufficient. Check retired and corrupt records without mutating read-only state.
+- macOS App and `studio app start` restore the last writable folder when appropriate. Explicit targets win. Preserve terminal ownership, signed-product isolation, port and read-only boundaries. Use one-time handoff credentials without privacy grants. No daemon. Check concurrent launches, bidirectional switching, recent folders, idle exit and stale paths.
+- Desktop changes require `npm run verify` and `npm run test:mac` with Xcode tools, Chrome, Accessibility and fresh signing fixtures. Use LaunchServices and real windows. Never change default associations. Only run `npm run test:finder` with explicit foreground permission. Target only matching temporary windows. Stop and clean up on failure. Test default associations in a disposable account or VM.
+
+## Official releases
+
+1. Check diffs, remote branches, tags and public npm versions. Choose an unused version, synchronize manifests, lockfile and public kit. Preserve prior release notes.
+2. Run required tests, build, pack and inspect contents and hashes. Commit and push the reviewed source and tag. Create a GitHub release with the verified archive. Mark development versions as prereleases.
+3. Publish the identical archive with `npm publish ARCHIVE --access public --tag latest`. Use official browser authorization. Never expose credentials. Poll public version metadata, dist-tags and latest integrity. HTTP acceptance alone is insufficient.
+4. For delayed visibility inspect npm staging and version lifecycle status. Resolve validation problems, verify pending artifacts before approval, and monitor until downloadable. Never upload duplicates or hide staging failures with a new version. Diagnose prolonged outages and report concrete external blockers.
+5. Download from the official registry with a fresh cache and compare with the GitHub asset. Verify the active CLI path and prefix, install `npm install -g @yaocoreai/studio@latest --prefer-online`, then check `studio --version` and the global npm listing.
+6. Use the registry-installed CLI to launch an isolated workspace. Test precise tail reads and writes on a file of at least 64 MiB, unchanged surrounding bytes, rereads and stale revision denial. Clean up temporary services and fixtures. Report release URLs, registry version, latest tag, installed version and actual results.
+
+## Independent distributions
+
+Only trusted distribution builds may bind host services. Verify signatures, server ownership, runtime digests and verifier identity. Use the shared registry, published view grants and `@studio/sdk/server`. Keep business code and compilers out of Core. Build trusted source only. Each extension owns its package and lockfile. Install dependencies per platform with `npm ci`. Reject missing required dependencies and links.
+
+Run `npm run test:distribution -- /absolute/path/core.tgz --browser` with the isolated public kit and dependencies. Verify no bundled defaults or business index, then check the signed product after removing extension source, including Three.js, actual file operations, filtering, tasks and read-only refusals.

@@ -29,16 +29,17 @@ export const commands = {
 }
 export function usage(group) {
   if (!group) return [
-    'studio [PATH | URI] [-w DIR] [--readonly] [--no-open] [-p PORT] [--global | --home DIR]',
+    'studio [PATH | URI] [-w DIR] [--readonly] [--no-open] [-p PORT] [--global | --home DIR] [--json]',
     'studio .    Open the current folder',
     'studio ' + Object.keys(commands).join(' | '),
-    'studio COMMAND --help',
-    'studio --version',
-    'studio --safe-mode [restore]',
+    'studio COMMAND --help [--json]',
+    'studio --version [--json]',
+    'studio --safe-mode [restore] [--json]',
   ].join('\n')
   const lines=commands[group].map(line => {
     const filter = group === 'docs' && !line.includes(' ') ? ' [NAME] [--json]' : ''
-    return ('studio ' + group + ' ' + line + filter).trim()
+    const json = group !== 'mcp' && !(line + filter).includes('--json') ? ' [--json]' : ''
+    return ('studio ' + group + ' ' + line + filter + json).trim()
   })
   if(group==='file') lines.push('Local ranges: #L25, #L25-L48, #L25C5-L48C12 (UTF-16, 1-based, end column exclusive). Read and write the same quoted URI. Supply only replacement text via stdin.')
   return lines.join('\n')

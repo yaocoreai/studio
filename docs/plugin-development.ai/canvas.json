@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "entry",
+      "title": "Plugin development",
+      "component": "Program",
+      "props": {},
+      "x": 32,
+      "y": 32,
+      "width": 1160,
+      "height": 960
+    }
+  ]
+}

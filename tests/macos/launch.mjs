@@ -117,7 +117,7 @@ try {
     dialog,
   )
   if (process.argv.includes('--finder')) finder = finderHarness(home, run)
-  const app = cli('app', 'install', '--window')
+  const app = JSON.parse(cli('app', 'install', '--window', '--json')).path
   assert.equal(app, join(home, 'Applications/Studio.app'))
   run('/usr/bin/codesign', '--verify', '--strict', app)
   const external = join(home, 'external')

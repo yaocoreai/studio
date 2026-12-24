@@ -1,6 +1,6 @@
 # Studio user and developer guide
 
-[Simplified Chinese](index-zh.mdx) · [Back to Studio](../../README.md)
+[Simplified Chinese](index-zh.mdx) · [Back to Studio](../../README.md) · [Plugin development handbook](../plugin-development.ai/index.mdx)
 
 
 Right-click a resource for Copy address or Properties. Use Cmd/Ctrl-click to select several items, then Copy AI instructions. The clipboard contains one Studio URI per line followed by a single `studio extension skill studio`. Saved text can reference a selection such as `studio://file/dev/game/main.ts#L25-L48`. Run `studio extension skill document` for the document extension.
@@ -55,6 +55,8 @@ The default distribution includes `layout`, `dashboard`, `explorer`, `privacy`, 
 Normal launches use `~/.studio/` as the base. Only a project with `.studio/extensions.lock.json` adds local extensions. Local records take precedence by ID. Empty or unmanaged project directories stay untouched. Linked or invalid locks are rejected. Bundled extensions load directly from the installation. Extension management targets the global environment unless you explicitly select a project with `--local`.
 
 Choose the start page in Settings → Extensions → Layout → Navigation. At the bottom of extension settings, Developer lists Developer interfaces followed by AI guide. Only active extensions with a guide show the second item. Reading a guide leaves project files unchanged. Use Settings → General → Workbench to preview and select what goes into `AGENTS.md`.
+
+CLI commands display readable English by default. Add `--json` when consuming command results programmatically, including dry runs. Guide bodies and file content keep their original language. MCP uses JSON-RPC.
 
 Discover extensions with `studio extension list --json`, resolve resources with `studio extension resolve TARGET --json` and read guides with `studio extension skill ID`. Create a standalone extension with `studio extension create vendor --ui`, install its dependencies and run `studio extension build vendor`. Use `studio extension dev` and `studio extension deploy` for source previews and deployment in a selected environment. Build a distribution with `studio distribution build`.
 

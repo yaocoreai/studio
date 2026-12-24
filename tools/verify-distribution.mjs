@@ -112,7 +112,7 @@ try {
   )
   fs.rmSync(product, { recursive: true })
   const report = JSON.parse(
-    run(tmp, cli, 'distribution', 'verify', release, '--public-key', publicKey),
+    run(tmp, cli, 'distribution', 'verify', release, '--public-key', publicKey, '--json'),
   )
   assert.deepEqual(
     report.extensions.map((e) => e.id),
@@ -129,7 +129,7 @@ try {
   if (verifier) {
     const bin = join(release, 'runtime/node')
     const cmd = join(release, 'runtime/packages/cli/index.mjs')
-    const status = JSON.parse(run(tmp, bin, cmd, '--safe-mode', '--public-key', publicKey))
+    const status = JSON.parse(run(tmp, bin, cmd, '--safe-mode', '--public-key', publicKey, '--json'))
     assert.equal(status.id, verifier)
     assert(status.active)
   }

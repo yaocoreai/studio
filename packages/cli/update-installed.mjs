@@ -3,7 +3,6 @@ import { registerWorker } from '../services/update-lock.mjs'
 import { join, resolve } from 'node:path'
 import { check } from '../contracts/index.mjs'
 import { base, environment, version } from '../services/environment.mjs'
-import { cliText } from '../services/language.mjs'
 import { json, mkdir, userStudioHome } from '../services/files.mjs'
 import { updateEnvironment } from './update.mjs'
 
@@ -53,6 +52,6 @@ try {
     }
   }
 } catch (error) {
-  console.error(cliText(error.message))
+  console.error(error.message)
   process.exitCode = 1
 }

@@ -38,6 +38,12 @@ test('Project SDK enforces relative paths and versioned filtered saves', async (
   const project = projectFiles({ api: async (op, args) => calls.push([op, args]) }, 'demo.outline')
   for (const path of ['', 'a/../b', '/b', 'a//b', 'a\\b'])
     assert.throws(() => project.read(path), /path/i)
+  await project.list()
+  await project.list('sub', undefined, {metadata:true})
+  assert.deepEqual(calls.splice(0), [
+    ['list',{path:'demo.outline'}],
+    ['list',{path:'demo.outline/sub',metadata:true}],
+  ])
   await project.create({ 'index.md': 'hello' })
   await project.read('a/b.md')
   await project.save('a/b.md', 'updated', 'revision')
@@ -122,4 +128,23 @@ test('Cross-view forms preserve the original draft revision', async () => {
   await overlay.set('profile', 'edit', draft.revision)
   await overlay.set('profile', 'edit')
   assert.deepEqual(writes, ['first', 'new'])
+})
+
+test('Optional list metadata stays scoped to ordinary files, including read-only views', async t => {
+  const fs = await import('node:fs')
+  const { join } = await import('node:path')
+  const { filesystem } = await import('../../packages/services/files.mjs')
+  const root = fs.mkdtempSync(join(fs.realpathSync((await import('node:os')).tmpdir()), 'metadata-'))
+  t.after(() => fs.rmSync(root,{recursive:true,force:true}))
+  fs.mkdirSync(join(root,'folder'))
+  for (const name of ['ok','guarded']) fs.writeFileSync(join(root,name),'abc')
+  if (process.platform !== 'win32') fs.symlinkSync('ok',join(root,'link'))
+  const files = filesystem({root,home:join(root,'.studio'),readonly:true,
+    filters:[{slot:'file.guard',match:p=>p.endsWith('guarded'),run:()=>({exportable:false})}]})
+  assert(files.list().every(row => !('modified' in row)))
+  const rows = files.list('',undefined,true)
+  const item = rows.find(row=>row.name==='ok')
+  assert.equal(item.size,3)
+  assert.equal(item.modified,fs.statSync(join(root,'ok')).mtimeMs)
+  assert(rows.filter(row=>row!==item).every(row=>!('modified' in row || 'created' in row || 'size' in row)))
 })

@@ -1,13 +1,12 @@
-import { cliText } from '../services/language.mjs'
-import { createInterface } from 'node:readline/promises'
-import { Writable } from 'node:stream'
+import { report } from './output.mjs'
+import { approvalTerminal } from '../services/install-trust.mjs'
 import fs from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { loadProvider } from '../services/providers.mjs'
 import { inside, exists, json } from '../services/files.mjs'
 import { check } from '../contracts/index.mjs'
 
-export async function runProviderCommand(owner, command, root, args) {
+export async function runProviderCommand(owner, command, root, args, jsonOutput = false) {
   check(
     process.stdin.isTTY && process.stderr.isTTY && owner.server.commands.includes(command),
     "Use a local terminal",
@@ -22,27 +21,18 @@ export async function runProviderCommand(owner, command, root, args) {
       "Select an unused output path outside the project",
     )
   }
-  const rl = createInterface({
-    input: process.stdin,
-    output: new Writable({
-      write(c, e, done) {
-        done()
-      },
-    }),
-    terminal: true,
-    historySize: 0,
-  })
-  const prompt = async (label) => {
-    process.stderr.write(cliText(label) + ' ')
-    const answer = await rl.question('')
-    process.stderr.write('\n')
-    return answer
-  }
-  rl.on('SIGINT', () => rl.close())
+  const {terminal, prompt: ask} = approvalTerminal(process.stdin, process.stderr)
+  const prompt = (label, options) =>
+    ask(label + (options?.echo === true ? '' : ' (input hidden)'), options)
+  // Older provider commands may print their own progress. Reserve stdout for
+  // the result in JSON mode, then restore it before rendering that result.
+  const write = process.stdout.write
+  let result
   try {
-    return await provider[command](root, args, {
+    if (jsonOutput) process.stdout.write = process.stderr.write.bind(process.stderr)
+    result = await provider[command](root, args, {
       prompt,
-      translate: cliText,
+      translate: (text) => text,
       checkOutput,
       readInput(p, limit) {
         check(
@@ -58,6 +48,8 @@ export async function runProviderCommand(owner, command, root, args) {
       },
     })
   } finally {
-    rl.close()
+    process.stdout.write = write
+    terminal.close()
   }
+  return report('Extension command', result, jsonOutput)
 }

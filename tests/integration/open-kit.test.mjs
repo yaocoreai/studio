@@ -72,7 +72,7 @@ test('Public CLI builds static extensions without a UI or node_modules, validate
   )
   fs.writeFileSync(join(root, 'public.pem'), keys.publicKey.export({ type: 'spki', format: 'pem' }))
   run('distribution', 'build', 'distribution.json', '--sign-key', 'private.pem')
-  const verify = () => run('distribution', 'verify', 'release', '--public-key', 'public.pem')
+  const verify = () => run('distribution', 'verify', 'release', '--public-key', 'public.pem', '--json')
   assert.equal(JSON.parse(verify()).signed, true)
   if (process.platform === 'darwin') {
     run('distribution', 'app', 'release', '--public-key', 'public.pem', '--output', 'Atlas.app')
@@ -84,12 +84,12 @@ test('Public CLI builds static extensions without a UI or node_modules, validate
   }
   const install = (source) =>
     JSON.parse(
-      run('distribution', 'install', source, '--output', 'app', '--public-key', 'public.pem'),
+      run('distribution', 'install', source, '--output', 'app', '--public-key', 'public.pem', '--json'),
     )
   const rollback = () =>
-    JSON.parse(run('distribution', 'rollback', 'app', '--public-key', 'public.pem'))
+    JSON.parse(run('distribution', 'rollback', 'app', '--public-key', 'public.pem', '--json'))
   const current = () =>
-    JSON.parse(run('distribution', 'verify', 'app', '--public-key', 'public.pem')).product.version
+    JSON.parse(run('distribution', 'verify', 'app', '--public-key', 'public.pem', '--json')).product.version
   const first = install('release')
   assert.equal(install('release').id, first.id)
   assert.throws(rollback, /No installed revision/)
@@ -273,9 +273,9 @@ test('No implicit directory, file sessions and authenticated CLI/MCP access', as
   assert.equal((await start('.')).root, cwd)
   assert.notEqual(await identity(), noteSession)
   const uri = 'studio://file' + cwd + '/note.txt'
-  assert.equal(JSON.parse(await run(['file', 'read', uri, '-p', detachedPort])).text, 'draft')
+  assert.equal(JSON.parse(await run(['file', 'read', uri, '-p', detachedPort, '--json'])).text, 'draft')
   assert.ok(await run(['file', 'list', 'studio://file' + cwd, '-p', detachedPort]))
-  const read = JSON.parse(await run(['file', 'read', uri]))
+  const read = JSON.parse(await run(['file', 'read', uri, '--json']))
   assert.equal(read.text, 'draft')
   await run(['file', 'write', uri, '--revision', read.revision], 'changed')
   assert.equal(fs.readFileSync(join(cwd, 'note.txt'), 'utf8'), 'changed')
@@ -509,7 +509,7 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
       if (line.startsWith('http://')) port = new URL(line).port
     })
     await until(() => port)
-    const read = () => JSON.parse(run('extension', 'call', 'sample', 'status', '-p', port))
+    const read = () => JSON.parse(run('extension', 'call', 'sample', 'status', '-p', port, '--json'))
     assert.equal(read(), 'one')
     change('two')
     await until(() => read() === 'two')
@@ -560,11 +560,11 @@ test('Release checks compare structured grants by contract identity and require 
     join(root, 'config.json'),
     JSON.stringify({ extensions: ['provider', 'consumer'] }),
   )
-  assert.throws(() => run('distribution', 'verify', 'config.json'), /Missing caller permission/)
+  assert.throws(() => run('distribution', 'verify', 'config.json', '--json'), /Missing caller permission/)
   change('consumer', { consumes: ['provider.query'] })
-  assert.throws(() => run('distribution', 'verify', 'config.json'), /Missing caller permission/)
+  assert.throws(() => run('distribution', 'verify', 'config.json', '--json'), /Missing caller permission/)
   change('consumer', { permissions: ['read'] })
-  assert.equal(JSON.parse(run('distribution', 'verify', 'config.json')).extensions.length, 2)
+  assert.equal(JSON.parse(run('distribution', 'verify', 'config.json', '--json')).extensions.length, 2)
 })
 
 test('Installation validates declared resources before accepting third-party archives', async (t) => {
@@ -672,7 +672,7 @@ test('Product verifier runs only from the signed product CLI and the server bund
     `
     export function execute(){return 'ready'}
     export async function verifyInstall({prompt,digest,challenge}){
-      if(await prompt('Approve')!=='APPROVE' || await prompt('Test password')!=='Fictional Vault 2026')throw Error('Denied')
+      if(await prompt('Test password')!=='Fictional Vault 2026')throw Error('Denied')
       return {digest,challenge}
     }`,
   )
@@ -681,7 +681,7 @@ test('Product verifier runs only from the signed product CLI and the server bund
     JSON.stringify({ extensions: ['gate'], servers: ['gate'], verifier: 'gate' }),
   )
   run('distribution', 'build', 'distribution.json', '--sign-key', 'private.pem')
-  const verify = () => run('distribution', 'verify', 'release', '--public-key', 'public.pem')
+  const verify = () => run('distribution', 'verify', 'release', '--public-key', 'public.pem', '--json')
   verify()
   assert.throws(
     () => run('distribution', 'run', 'release', '--public-key', 'public.pem', '--no-open'),

@@ -3,7 +3,7 @@ import { commands, usage, development, management, queries } from './commands.mj
 import { discover, withLaunchLock } from '../services/control.mjs'
 import { resolveInstance } from '../services/recent-folders.mjs'
 import { setTimeout as delay } from 'node:timers/promises'
-import { cliText, userLanguage } from '../services/language.mjs'
+import { report, reportText } from './output.mjs'
 import { serverProviders } from '../services/providers.mjs'
 import { toolsFor } from '../services/tools.mjs'
 import { parseArgs } from 'node:util'
@@ -15,7 +15,8 @@ import { environment, directoryExtensions, base, version } from '../services/env
 import { managedProjectEnvironment, json, exists, filesystem, userStudioHome } from '../services/files.mjs'
 import { serve } from '../server/index.mjs'
 export async function main(argv, dev = false, desktop = '') {
-  const appOptions = argv[0] === 'app' && ['start', 'install'].includes(argv[1])
+  const commandArgs = argv.filter(arg => arg !== '--json')
+  const appOptions = commandArgs[0] === 'app' && ['start', 'install'].includes(commandArgs[1])
   const { values: v, positionals: args } = parseArgs({
     args: argv,
     allowPositionals: true,
@@ -37,7 +38,7 @@ export async function main(argv, dev = false, desktop = '') {
           'allow-headless',
         ].map((k) => [k, { type: 'boolean' }]),
       ),
-      ...(argv[0] === 'distribution' && argv[1] === 'run' ? { desktop: {type:'boolean'} } : {}),
+      ...(commandArgs[0] === 'distribution' && commandArgs[1] === 'run' ? { desktop: {type:'boolean'} } : {}),
       ...(appOptions ? { window: { type: 'boolean' }, browser: { type: 'boolean' } } : {}),
       uri:{type:'string'},revision:{type:'string'},stdin:{type:'boolean'},ui:{type:'boolean'},
       layout: { type: 'string' },
@@ -52,26 +53,27 @@ export async function main(argv, dev = false, desktop = '') {
       help: { type: 'boolean', short: 'h' },
     },
   })
-  if (v.help) return console.log(usage(Object.hasOwn(commands, args[0]) ? args[0] : undefined))
-  if (v.version) return console.log(version)
+  if (v.help) return reportText(usage(Object.hasOwn(commands, args[0]) ? args[0] : undefined), v.json, true)
+  if (v.version) return v.json ? report('Version', {version}, true) : reportText(version, false, true)
   const group = Object.hasOwn(commands, args[0]) ? args[0] : null
   const extension = group === 'extension'
   if (['app','file','distribution','extension'].includes(group) && !args[1])
-    return console.log(usage(group))
+    return reportText(usage(group), v.json, true)
   check([v.local, v.global, v.home].filter(Boolean).length <= 1, '--local, --global and --home are mutually exclusive')
   if (v.project) {
-    check(extension && args[1] === 'create' && args.length === 3 && Object.keys(v).length === 1, 'Use --project with extension create')
-    return (await import('./plugin.mjs')).createPlugin(args[2])
+    check(extension && args[1] === 'create' && args.length === 3 && Object.keys(v).every(k => ['project','json'].includes(k)), 'Use --project with extension create')
+    ;(await import('./plugin.mjs')).createPlugin(args[2])
+    return report('Extension created', {id:args[2], source:resolve(args[2])}, v.json)
   }
   const scoped = extension && (v.local || v.global) && ['create','dev','deploy'].includes(args[1])
   check(!v.local || (extension && !v.port && (scoped || management.includes(args[1]) || ['list','info'].includes(args[1]))), 'Use --local for extension management')
   if(v['safe-mode'] && v['public-key']){
-    check(!dev&&Object.keys(v).length===2 && (!args.length || (args.length===1&&args[0]==='restore')),'Unexpected recovery options')
+    check(!dev&&Object.keys(v).every(k=>['safe-mode','public-key','json'].includes(k)) && (!args.length || (args.length===1&&args[0]==='restore')),'Unexpected recovery options')
     const {recoverProduct}=await import('./kit.mjs')
-    return recoverProduct(v['public-key'],args.length===1)
+    return recoverProduct(v['public-key'],args.length===1,v.json)
   }
   if(v['safe-mode']){
-    check(!dev && Object.keys(v).length===1 && (!args.length || (args.length===1 && args[0]==='restore')),'studio --safe-mode [restore]')
+    check(!dev && Object.keys(v).every(k=>['safe-mode','json'].includes(k)) && (!args.length || (args.length===1 && args[0]==='restore')),'studio --safe-mode [restore]')
     const home=userStudioHome()
     const globalEnv=environment({home})
     const catalog=globalEnv.productCatalog()
@@ -79,12 +81,13 @@ export async function main(argv, dev = false, desktop = '') {
     check(verifiers.length===1,'Recovery verifier unavailable')
     const {id}=verifiers[0]
     const row=globalEnv.inspect(r=>r.type==='plugin'&&r.id===id)[0]
-    if(!args.length)return console.log(JSON.stringify({id,active:!!row?.active,changed:!!row?.changed}))
+    if(!args.length)return report('Verifier status',{id,active:!!row?.active,changed:!!row?.changed},v.json)
     check(row && row.source==='builtin' && (row.removed || !row.changed),'Repair the trusted distribution first')
     const {authorizeInstall}=await import('../services/install-trust.mjs')
     const permit=await authorizeInstall(catalog,{action:'restore',id,home,root:base})
     permit()
-    return globalEnv.toggle('plugin',id,true)
+    globalEnv.toggle('plugin',id,true)
+    return report('Verifier restored',{id,active:true},v.json)
   }
   if (v['sign-key'] || v['public-key']) check(args[0]==='distribution' && !v.help,'Keys require distribution')
   if (group === 'distribution' || (extension && !scoped && development.includes(args[1]))) {
@@ -100,16 +103,15 @@ export async function main(argv, dev = false, desktop = '') {
       (args.length === 2 || (args.length === 3 && args[1] === 'start' && !v.cwd && args[2].startsWith('studio://'))) &&
         ['install', 'start', 'uninstall', 'status'].includes(args[1]) &&
         !(v.window && v.browser) &&
-        Object.keys(v).every((k) => ['cwd', 'window', 'browser'].includes(k)),
+        Object.keys(v).every((k) => ['cwd', 'window', 'browser', 'json'].includes(k)),
       usage('app'),
     )
     const { appCommand } = await import('./mac-app.mjs')
-    return appCommand(args[1], v.cwd || args[2], main, v.window ? 'window' : 'browser')
+    return appCommand(args[1], v.cwd || args[2], main, v.window ? 'window' : 'browser', v.json)
   }
-  const locale = userLanguage()
-  const t = (text) => cliText(text, locale)
+  const t = (text) => text
   if (group === 'update') {
-    check(!dev && args.length === 1 && Object.keys(v).every(k => ['dry-run','all','yes'].includes(k)), usage(group))
+    check(!dev && args.length === 1 && Object.keys(v).every(k => ['dry-run','all','yes','json'].includes(k)), usage(group))
     v.global = true
   }
   const cmd = group ? args.shift() : 'launch'
@@ -137,10 +139,10 @@ export async function main(argv, dev = false, desktop = '') {
   if (extension && args[0] === 'run') {
     const [, id, command, ...params] = args
     const owner = Object.values(json(join(base, 'dist/catalog.json'), {})).find(m => m.id === id)
-    check(owner?.server?.commands?.includes(command) && !Object.keys(v).some(k => k !== 'cwd'), usage('extension'))
+    check(owner?.server?.commands?.includes(command) && !Object.keys(v).some(k => !['cwd','json'].includes(k)), usage('extension'))
     const installed = environment({home:userStudioHome()})
     check(installed.inspect(row => row.id === id)[0]?.active, 'Extension unavailable')
-    return (await import('./provider.mjs')).runProviderCommand(owner, command, root, params)
+    return (await import('./provider.mjs')).runProviderCommand(owner, command, root, params, v.json)
   }
   const local = join(root, '.studio')
   check(!dev || !v.global, 'Development mode cannot select the global environment')
@@ -160,10 +162,11 @@ export async function main(argv, dev = false, desktop = '') {
     cmd === 'launch' &&
     desktop &&
     !worker &&
-    (positionalUri || Object.keys(v).every((key) => key === 'cwd'))
+    (positionalUri || Object.keys(v).every((key) => ['cwd','json'].includes(key)))
   ) {
     const { routeDesktop } = await import('./mac-app.mjs')
-    if (await routeDesktop(root, home, desktop, positionalUri || (singleFile ? target : undefined))) return
+    const routed = await routeDesktop(root, home, desktop, positionalUri || (singleFile ? target : undefined))
+    if (routed) return report('App started', routed, v.json)
   }
   if (cmd === 'open' || cmd === 'status') {
     check(!v.port || (/^\d+$/.test(v.port) && +v.port > 0 && +v.port <= 65535), 'Invalid port')
@@ -210,7 +213,7 @@ export async function main(argv, dev = false, desktop = '') {
         status,
       }))
     if (cmd === 'open' && result.status !== 'ok') process.exitCode = 1
-    return console.log(JSON.stringify(result, null, v.json ? 0 : 2))
+    return report(cmd === 'status' ? 'Workbench status' : 'Open resources', result, v.json)
   }
   const opts = {
     desktop: worker,
@@ -255,7 +258,7 @@ export async function main(argv, dev = false, desktop = '') {
     if (args[0] === 'types') {
       const { declarations } = await import('./types.mjs')
       const text = declarations(interfaces(runtime, base, 'interfaces'))
-      if (!v.output) return process.stdout.write(text)
+      if (!v.output) return reportText(text, v.json)
       const file = resolve(root, v.output)
       check(
         !opts.readonly &&
@@ -271,18 +274,12 @@ export async function main(argv, dev = false, desktop = '') {
           { path: file.slice(root.length + 1), text },
           { requireUnchangedText: true },
         )
-        return console.log(file)
+        return report('Type declarations', {output:file}, v.json)
       } finally {
         providers.refresh([])
       }
     }
-    return console.log(
-      JSON.stringify(
-        interfaces(runtime, base, args[0] || 'interfaces', args[1]),
-        null,
-        v.json ? 0 : 2,
-      ),
-    )
+    return report('Developer interfaces', interfaces(runtime, base, args[0] || 'interfaces', args[1]), v.json)
   }
   if (scoped || (extension && args[0] === 'deploy')) {
     check(
@@ -296,6 +293,7 @@ export async function main(argv, dev = false, desktop = '') {
       env,
       dry,
       yes: v.yes,
+      json: v.json,
     })
     if (!preview?.runtime) return preview
     try {
@@ -321,7 +319,7 @@ export async function main(argv, dev = false, desktop = '') {
     check(args.length===2 && Object.keys(v).every(k=>['cwd','port','json','dry-run'].includes(k)),'Unexpected management option')
     const client=await discover(v.cwd?root:undefined,undefined,v.port)
     check(client,'NO_SESSION')
-    return console.log(JSON.stringify(await client.dispatch({channel:'cli',management:args,dry:!!v['dry-run']})))
+    return report('Extension management', await client.dispatch({channel:'cli',management:args,dry:!!v['dry-run']}), v.json)
   }
   if (extension && !editing){
     check(queries.includes(args[0]), usage('extension'))
@@ -335,7 +333,7 @@ export async function main(argv, dev = false, desktop = '') {
     return updateProgram(env, v, dry)
   }
   if (!dry && !v.readonly && cmd !== 'doctor') env.recover()
-  const log = (value) => console.log(JSON.stringify(value, null, 2))
+  const log = (value) => report(cmd === 'doctor' ? 'Workbench diagnostics' : 'Extension management', value, v.json)
   if (!v.json)
     console.log(t('Folder') + ' ' + root + '\n' + t('Studio environment') + ' ' + home)
   if (cmd === 'doctor') {
@@ -346,7 +344,7 @@ export async function main(argv, dev = false, desktop = '') {
       .map(row => {
         const owner = row.global ? runtime.globalEnv : env
         const scope = row.global || home === globalHome ? 'global' : home === local ? 'local' : 'custom'
-        return { scope, ...owner.diagnose(row, catalog) }
+        return { scope, ...owner.diagnose(row, catalog, 'en') }
       }))
     if (v.security) return log(security)
     return log({
@@ -365,7 +363,7 @@ export async function main(argv, dev = false, desktop = '') {
       Object.hasOwn(state.toolkits ?? {}, id) ||
       (action === 'rollback' && !state.entries['plugin:' + id] && !Object.hasOwn(env.productCatalog(), id))
     if (collection) check(!v.to, 'Collection versions are declared in their manifest')
-    const result = await env.manage(collection ? 'toolkit' : 'plugin', action, id, v)
+    const result = await env.manage(collection ? 'toolkit' : 'plugin', action, id, {...v, locale:'en'})
     if (action === 'update' && Array.isArray(result) && result.some(row => row.error)) process.exitCode = 1
     return log(result)
   }
@@ -385,9 +383,8 @@ async function launch(opts, runtime, v, t) {
     const live = await resolveInstance(opts.root, undefined, opts.composition ? opts.home : undefined, !!opts.readonly)
     return live ? { url: live.url, live } : start()
   }) : await start()
-  console.log(
-    'Studio ' + version + ' ' + t(v.readonly ? '· Read-only' : '· Writable') + '\n' + app.url,
-  )
+  if (v.json) report('Workbench', {version, root:opts.root, environment:opts.home, readonly:!!v.readonly, url:app.url, port:Number(new URL(app.url).port)}, true)
+  else console.log('Studio ' + version + ' ' + t(v.readonly ? '· Read-only' : '· Writable') + '\n' + app.url)
   if (opts.preview || (opts.composition && !app.live) || opts.initialUri) check(app.server, 'Preview port already in use')
   if (opts.composition && opts.desktop && process.send)process.send({port:Number(new URL(app.url).port)})
   if (app.hasLayout === false) console.warn('Studio · ' + t('No active shell.root view. CLI and services are available.'))

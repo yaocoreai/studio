@@ -150,7 +150,7 @@ test('Default extension list, layout and guide visibility match the documented a
     const source = readText(file)
     for (const phrase of obsolete) assert(!source.includes(phrase), file + ' ' + phrase)
     if (file.includes('privacy-acceptance')) continue
-    const labels = file.includes('-zh.') || file === 'AGENTS.md' ? zh : {}
+    const labels = file.includes('-zh.') ? zh : {}
     const interfaces = labels['Developer interfaces'] ?? 'Developer interfaces'
     const guide = labels['AI guide'] ?? 'AI guide'
     assert(source.split('\n').some(line => line.includes(interfaces) && line.includes(guide, line.indexOf(interfaces))), file)

@@ -91,6 +91,9 @@ Direct clipboard writes require clipboard.write. In `resource.views`, call `copy
 
 Declare `portable` with an extension and entry. Pack returns a Blob. Unpack targets a new directory. The server binds the format to the active plugin ID, rejects hidden file exceptions and applies import/export filters. For a separate preview script declare `"assets":{"preview.js":{"entry":"src/preview.ts"}}`, include preview.js in package files and call `previewAsset('preview.js')` on the plugin origin. Disabling removes contributions and revokes sessions.
 
+
+Call `projectFiles(studio, item.path).list('', signal, { metadata: true })` for optional regular file fields `size` (bytes), `modified` and `created` (Unix milliseconds) in one listing. This requires the `read` permission and `list` service without exposing the workbench root. The default listing omits these fields, as do directories, protected entries and links. Creation time may be unavailable. Use file revisions for writes.
+
 ## Views and services
 
 Declare the services a plugin needs in its manifest. Examples include `list`, `watch`, `download` and `upload`. Use `settings.content` for plugin details and `layout.overlay` for workbench dialogs. Use `ConfirmDialog` for local decisions and `GlobalPrompt` for decisions across views. Describe irreversible effects and focus cancellation by default. Use `useStudio().notice(message, tone)` for short feedback.
@@ -589,7 +592,7 @@ Extensions can list their exposed ordinary slots in `viewDefaults.page` and `vie
 
 The six default extensions support disable, uninstall and re-enable. Dependency checks apply. Settings keeps the active layout. Removing the last layout requires explicit headless confirmation in the CLI. Mandatory file checks remain active when the protection view is disabled.
 
-Review the source, permissions, digest and environment in a local terminal before installing, updating or restoring third-party packages. Type APPROVE, then authenticate with the verifier using the master password and any configured code. First use prompts for personal vault creation. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and an existing local vault, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
+Review the source, permissions, digest and environment in a local terminal before installing, updating or restoring third-party packages. Enter the master password to authorize the displayed plan. The verifier requests a code only if configured. CLI commands display readable English output by default, including dry runs. Add `--json` for one JSON result on stdout. Interactive approval and background progress use stderr. Guide bodies and file content retain their original language. MCP always uses JSON-RPC. Credential input is hidden. First use prompts for personal vault creation. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and an existing local vault, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
 
 Hosts run isolated by default. A host.mjs entry with `runtime` set to `native` and the `system.native.run` permission can access files, processes and network with the OS account’s privileges. Approve only trusted code. Native mode is unavailable in read-only sessions or on Windows. Development and distribution runs require interactive native consent each session. Changed code requires fresh consent.
 

@@ -1,3 +1,4 @@
+import { report } from './output.mjs'
 import fs from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
@@ -142,14 +143,14 @@ fi
   compileLauncher(stage,script,info,prepare,icon)
 }
 
-export async function appCommand(action, folder, main, mode) {
+export async function appCommand(action, folder, main, mode, jsonOutput = false) {
   check(process.platform === 'darwin', 'macOS only')
   check(!folder || action === 'start', usage)
   if (action === 'start') {
-    if (folder?.startsWith('studio://')) return main(['--global', '--readonly', folder], false, mode)
+    if (folder?.startsWith('studio://')) return main(['--global', '--readonly', folder, ...(jsonOutput ? ['--json'] : [])], false, mode)
     const target = folder ? fs.realpathSync(folder) : lastFolder()
     if (target && !fs.statSync(target).isFile()) validateFolder(target)
-    return main(target ? ['-w', target] : [], false, mode)
+    return main([...(target ? ['-w', target] : []), ...(jsonOutput ? ['--json'] : [])], false, mode)
   }
   const dir = join(homedir(), 'Applications')
   const app = join(dir, 'Studio.app')
@@ -181,18 +182,16 @@ export async function appCommand(action, folder, main, mode) {
     return match[1]
   }
   if (action === 'status')
-    return console.log(
-      JSON.stringify({
-        installed,
-        path: app,
-        instances: (await desktopInstances()).map(({ status, url, terminal, root, product }) => ({
-          root, product,
-          ...status,
-          url,
-          terminal,
-        })),
-      }),
-    )
+    return report('App status', {
+      installed,
+      path: app,
+      instances: (await desktopInstances()).map(({ status, url, terminal, root, product }) => ({
+        root, product,
+        ...status,
+        url,
+        terminal,
+      })),
+    }, jsonOutput)
   check(action === 'install' || action === 'uninstall', usage)
   check(
     !exists(join(homedir(), '.studio/.updating/release.json')),
@@ -204,7 +203,7 @@ export async function appCommand(action, folder, main, mode) {
       for (const name of dirs.toReversed()) fs.rmdirSync(path(name))
       fs.rmdirSync(app)
     }
-    return
+    return report('App uninstalled', {path:app, installed:false}, jsonOutput)
   }
   if (!exists(dir)) fs.mkdirSync(dir)
   const stage = fs.mkdtempSync(join(dir, '.studio-'))
@@ -216,7 +215,7 @@ export async function appCommand(action, folder, main, mode) {
   } finally {
     if (fs.existsSync(stage)) fs.rmSync(stage, { recursive: true, force: true })
   }
-  console.log(app)
+  report('App installed', {path:app, installed:true, mode}, jsonOutput)
 }
 
 async function startInstance(root,product,resource) {
@@ -354,5 +353,5 @@ export async function routeDesktop(root, home, start, resource) {
         .then((result) => check(result.status === 'ok', 'Studio app unavailable')),
     ])
   } else await run('/usr/bin/open', [url])
-  return true
+  return { root:next.root ?? root, url:next.url, port:next.status.port, mode:start }
 }

@@ -12,6 +12,16 @@ function fixture(t) {
   t.after(() => fs.rmSync(root, { force: true, recursive: true }))
   return { root, home: join(root, '.studio'), base }
 }
+test('Directory listings keep folders first and sort numeric names naturally', t => {
+  const opts = fixture(t)
+  const files = filesystem({ ...opts, readonly: true })
+  for (const name of ['z10', 'z2']) fs.mkdirSync(join(opts.root, name))
+  for (const name of ['a10.txt', 'a2.txt']) fs.writeFileSync(join(opts.root, name), '')
+  const entries = files.list()
+  assert.deepEqual(entries.map(item => item.name), ['z2', 'z10', 'a2.txt', 'a10.txt'])
+  assert.ok(entries.every(item => item.readOnly))
+})
+
 test('Retired guide records cannot block startup or mask invalid plugin records', t => {
   const opts = fixture(t)
   const env = environment(opts)

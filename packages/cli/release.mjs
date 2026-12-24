@@ -4,7 +4,6 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { check } from '../contracts/index.mjs'
 import { atomic, exists, hash, json, mkdir, userStudioHome } from '../services/files.mjs'
-import { cliText } from '../services/language.mjs'
 import { base, digest, environment, version } from '../services/environment.mjs'
 
 const conflict = 'Package changed after preview. Review again.'
@@ -250,7 +249,7 @@ function execute(programDir, phase, latest, flags) {
       ...(flags.all ? ['--all'] : []),
       ...(flags.yes ? ['--yes'] : []),
     ],
-    { stdio: 'inherit' },
+    { stdio: flags.json ? ['inherit', process.stderr, process.stderr] : 'inherit' },
   )
 }
 
@@ -260,6 +259,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
       check(json(join(program, 'package.json')).version === version, conflict)
       const beforeApp = mode && digest(appPath())
       const latest = resolveLatest()
+      const updated = []
       const install = latest !== version
       const journal = { id: randomUUID(), program, install, mode, moves: [], committed: false }
       const file = join(mutex, 'release.json')
@@ -337,6 +337,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
             check(fs.realpathSync(source) === source && digest(source) === row.hash, conflict)
           else check(!exists(source), conflict)
           changes.push(name)
+          updated.push({ id:(row || old).id, version:row?.version, removed:!row || !!row.removed })
         }
         if (changes.length) for (const dir of dirs) move(dir, true)
         const backups = join(next, 'backups')
@@ -368,7 +369,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
           } catch (failure) {
             throw new AggregateError([error, failure], recoveryError)
           }
-          console.error(cliText('Update canceled. The previous installation is intact.'))
+          console.error('Update canceled. The previous installation is intact.')
           throw error
         }
       }
@@ -376,13 +377,13 @@ export function release(env, flags, resolveLatest, mode, npm) {
         cleanup(mutex, journal)
       } catch {
         // A completed release must not be reported as failed if only cleanup was interrupted.
-        console.error(cliText('Update committed. Run studio update again to finish cleanup.'))
+        console.error('Update committed. Run studio update again to finish cleanup.')
       }
-      console.log(JSON.stringify({ committed: latest }))
+      return { committed: latest, extensions: updated }
     },
     (mutex) => {
       recoverRelease(mutex)
-      console.log(JSON.stringify({ recovered: true }))
+      return { recovered: true }
     },
   )
 }

@@ -1,6 +1,6 @@
 # Studio 使用与开发指南
 
-[返回 Studio](../../README-zh.md) · [English](index.mdx)
+[返回 Studio](../../README-zh.md) · [English](index.mdx) · [插件开发手册](../plugin-development.ai/index-zh.mdx)
 
 
 在资源树中右键选择「复制地址」或「属性」。按住 ⌘ 或 Ctrl 点选多个资源，再选择「复制 AI 操作指令」。剪贴板每行一个 Studio 地址，末尾只附一次 `studio extension skill studio`。已保存的文本可复制选区地址，例如 `studio://file/dev/game/main.ts#L25-L48`。文档工程的扩展 ID 为 `document`，使用 `studio extension skill document` 查询指南。
@@ -51,6 +51,8 @@ Studio 内置英语（默认）、简体中文、日语、韩语和德语。打�
 普通启动以 `~/.studio/` 为基础。仅当存在 `.studio/extensions.lock.json` 时叠加项目扩展，同 ID 的项目记录优先。空目录或没有锁文件的项目 `.studio` 保持原样。链接或损坏的锁文件会报错。默认扩展直接从程序安装目录加载，不复制到用户或项目目录。扩展管理默认写入全局环境，只有显式指定 `--local` 才写入项目。
 
 在「设置 → 扩展 → 布局 → 导航」选择启动页面。各扩展设置底部的「开发者」分组先列「开发者接口」，再列「AI 操作指南」。只有已启用且附带指南的扩展显示第二项。查看指南不会修改项目。到「设置 → 通用 → 工作台」预览和选择写入 `AGENTS.md` 的内容。
+
+CLI 命令默认输出可读英文。程序化解析命令结果时（含预演）添加 `--json`。指南正文和文件内容保留原有语言，MCP 使用 JSON-RPC。
 
 用 `studio extension list --json` 发现扩展，用 `studio extension resolve TARGET --json` 查询资源归属，用 `studio extension skill ID` 阅读指南。独立扩展用 `studio extension create vendor --ui` 创建，安装依赖后用 `studio extension build vendor` 构建。环境内的源码预览和部署使用 `studio extension dev` 和 `studio extension deploy`，发行组合使用 `studio distribution build`。
 

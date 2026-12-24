@@ -1,3 +1,4 @@
+import { report as writeReport } from './output.mjs'
 import { lastFolder } from '../services/recent-folders.mjs'
 import {stageProvider} from './product-build.mjs'
 import {validateViewGrants} from '../contracts/view-grants.mjs'
@@ -268,7 +269,7 @@ function stateDirectory(signer, lock) {
   return path
 }
 
-export async function recoverProduct(key,restore){
+export async function recoverProduct(key,restore,jsonOutput){
   const release=dirname(fs.realpathSync(base))
   check(!inside(release,fs.realpathSync(key)), 'Use an independent public key')
   const {lock,signer}=inspectRelease(release,key)
@@ -282,7 +283,7 @@ export async function recoverProduct(key,restore){
     permit()
     profile.setProductState(id,null)
   }
-  console.log(JSON.stringify({id,active:!profile.load().productState?.[id]}))
+  writeReport('Verifier status',{id,active:!profile.load().productState?.[id]},jsonOutput)
 }
 
 async function startComposition(stage, build, v, launch, source = stage) {
@@ -363,7 +364,7 @@ async function startComposition(stage, build, v, launch, source = stage) {
     }
   }
   const runtime=productRegistry(env,installed,()=>({rows:current,generation}))
-  if (root) console.log((preview ? 'Sandbox ' : 'Folder ') + root)
+  if (root && !v.json) console.log((preview ? 'Sandbox ' : 'Folder ') + root)
   const app = await launch(opts, runtime, v, (text) => text)
   if (!app.server) return
   if (!preview) return new Promise((resolve) => app.server.once('close', resolve))
@@ -418,7 +419,7 @@ async function startComposition(stage, build, v, launch, source = stage) {
       }
       previous = target
       if (old) fs.rmSync(old, { recursive: true, force: true })
-      console.log('Reloaded', current.map((p) => p.id).join(', '))
+      ;(v.json ? console.error : console.log)('Reloaded', current.map((p) => p.id).join(', '))
     } finally {
       if (previous !== target) fs.rmSync(target, { recursive: true, force: true })
     }
@@ -521,7 +522,7 @@ export async function kit(args, v, launch) {
   const [group, action, input] = args
   const offline = group === 'distribution' && action === 'command'
   if (offline) {
-    check(input && args.length >= 5 && Object.keys(v).every(k => k === 'public-key'),
+    check(input && args.length >= 5 && Object.keys(v).every(k => ['public-key','json'].includes(k)),
       'distribution command RELEASE OWNER COMMAND [ARGS...] --public-key KEY')
   } else check(args.length <= 3, 'Unexpected arguments')
   check(
@@ -542,10 +543,11 @@ export async function kit(args, v, launch) {
   )
   if (single && action === 'create') {
     check(typeof input === 'string' && idPattern.test(input), 'Invalid extension ID')
-    return createExtension(input, v.ui)
+    createExtension(input, v.ui)
+    return writeReport('Extension created', {id:input, source:resolve(input)}, v.json)
   }
   let target = fs.realpathSync(input ?? (single ? '.' : 'distribution.json'))
-  const report = (data) => console.log(JSON.stringify(data, null, v.json ? 0 : 2))
+  const report = (data) => writeReport((single ? 'Extension ' : 'Distribution ') + action, data, v.json)
   if (!single && action === 'app') {
     check(
       input && v.output?.endsWith('.app') && v['public-key'],
@@ -640,7 +642,7 @@ export async function kit(args, v, launch) {
         check(verified.lock.servers.includes(id) && Array.isArray(owner?.server?.commands) &&
           owner.server.commands.includes(command), 'Unknown server command')
         const {runProviderCommand} = await import('./provider.mjs')
-        return await runProviderCommand(owner, command, fs.realpathSync('.'), params)
+        return await runProviderCommand(owner, command, fs.realpathSync('.'), params, v.json)
       }
       return await startComposition(stage, verified, {...v,release:target}, launch, source)
     } finally {

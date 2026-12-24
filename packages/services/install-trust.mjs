@@ -5,6 +5,38 @@ import { randomUUID } from 'node:crypto'
 import { check, idPattern } from '../contracts/index.mjs'
 import { hash } from './files.mjs'
 import { loadProvider } from './providers.mjs'
+import { formatInstallPlan } from './terminal-plan.mjs'
+
+// Credentials are hidden by default. The verifier may opt in to ordinary
+// terminal echo for a non-sensitive confirmation.
+export function approvalTerminal(input, output) {
+  let echo = false
+  const terminal = createInterface({
+    input,
+    output: new Writable({
+      write(c, e, done) {
+        if (echo) output.write(c, e)
+        done()
+      },
+    }),
+    terminal: true,
+    historySize: 0,
+  })
+  terminal.on('SIGINT', () => terminal.close())
+  async function prompt(label, options = {}) {
+    echo = options.echo === true
+    const visible = echo
+    const question = label + ': '
+    if (!visible) output.write(question)
+    try {
+      return await terminal.question(visible ? question : '')
+    } finally {
+      echo = false
+      if (!visible) output.write('\n')
+    }
+  }
+  return { terminal, prompt }
+}
 
 // Only a verifier from the installed distribution may handle credentials.
 // An extension being staged never participates in this decision.
@@ -22,23 +54,7 @@ export async function authorizeInstall(catalog, plan) {
   check(typeof verifyInstall === 'function', 'Verifier unavailable')
   const digest = hash(JSON.stringify(plan))
   const challenge = randomUUID()
-  const terminal = createInterface({
-    input: process.stdin,
-    output: new Writable({
-      write(c, e, done) {
-        done()
-      },
-    }),
-    terminal: true,
-    historySize: 0,
-  })
-  terminal.on('SIGINT', () => terminal.close())
-  async function prompt(label) {
-    process.stderr.write(label + ' ')
-    const answer = await terminal.question('')
-    process.stderr.write('\n')
-    return answer
-  }
+  const { terminal, prompt } = approvalTerminal(process.stdin, process.stderr)
   try {
     if (plan.members?.some((m) => m.runtime === 'native'))
       process.stderr.write(
@@ -69,11 +85,15 @@ export async function authorizeInstall(catalog, plan) {
         registry: registry && URL.canParse(registry) ? new URL(registry).origin : undefined,
       }),
     )
-    process.stderr.write(JSON.stringify({ ...plan, members }, null, 2) + '\n')
+    process.stderr.write(formatInstallPlan({ ...plan, members }) + '\n')
     const permit = await verifyInstall({
       digest,
       challenge,
-      prompt,
+      prompt: (label, options) =>
+        prompt(
+          label + (options?.echo === true ? '' : ' (input hidden)'),
+          options,
+        ),
       root: plan.root,
       recovery: plan.action === 'restore',
     })

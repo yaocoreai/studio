@@ -50,11 +50,11 @@ export function matchesGrants(row, meta) {
   })
 }
 
-export function diagnosePlugin(row, catalog, previous, candidate = false) {
+export function diagnosePlugin(row, catalog, previous, candidate = false, locale) {
   const { meta, id, version, active, pending, source } = row
   const findings = []
   const add = (level, code, evidence) =>
-    findings.push({ level, code, message: cliText(descriptions[code]), evidence })
+    findings.push({ level, code, message: cliText(descriptions[code], locale), evidence })
   const origin = source === 'builtin' && Object.hasOwn(catalog,id) ? 'official' : row.localBuild ? 'local' : source
   let services = []
   if (row.changed) add('blocked', 'INTEGRITY_FAILED')
@@ -103,7 +103,7 @@ export function diagnosePlugin(row, catalog, previous, candidate = false) {
     level,
     findings,
     services,
-    action: actions[level] && cliText(actions[level]),
+    action: actions[level] && cliText(actions[level], locale),
   }
 }
 

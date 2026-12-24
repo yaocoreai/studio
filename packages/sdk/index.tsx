@@ -54,6 +54,10 @@ export type Item = {
   path: string
   dir: boolean
   ext: string
+  /** Optional list metadata. Times are Unix milliseconds and size is in bytes. */
+  modified?: number
+  created?: number
+  size?: number
   blocked?: boolean
   readOnly?: boolean
   projectUri?: boolean

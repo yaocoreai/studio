@@ -1,0 +1,141 @@
+# Studio plugin development handbook
+
+[Simplified Chinese](index-zh.mdx) · [User guide](../guide.ai/index.mdx) · [Runtime contracts](../runtime.ai/index.mdx) · [Studio](../../README.md)
+
+Build a local `hello-card` plugin. Open a folder named `Demo.hello-card`, edit its `index.md`, and see a live character count. Saving checks the file revision. The example uses public interfaces throughout.
+
+[Create a project](#create-a-project) · [Add a character count](#add-a-character-count) · [Preview and deploy](#preview-and-deploy) · [Test and troubleshoot](#test-and-troubleshoot)
+
+## Create a project
+
+Use Node.js 24 or newer and the installed Studio CLI. Run these commands in a macOS or Linux shell with fictional files. Stay in the new `card-lab` folder until the packaging step.
+
+```sh
+studio --version
+mkdir card-lab
+cd card-lab
+studio extension create hello-card --local
+mkdir Demo.hello-card
+printf '# Demo\n' > Demo.hello-card/index.md
+```
+
+Open `.studio/development/plugins/hello-card/`. This is the development source. The separate `Demo.hello-card/` folder holds user content. Review dependencies and scripts before installing them.
+
+```sh
+npm --prefix ./.studio/development/plugins/hello-card install
+```
+
+- **package.json** defines the package name, version, scripts and development dependencies. Its `studio.manifest` points to the plugin manifest.
+- **plugin.json** declares identity, entry points, permissions, services and contributions. Keep the versions in both files identical.
+- **index.tsx** contains the `Project` view and the `Editor` component. Edit this source. The build generates `view.js`.
+- **types/** contains public declarations. Follow a symbol to its definition to inspect arguments and return values.
+
+### What happens when a folder opens
+
+The default plugins are `layout`, `dashboard`, `explorer`, `privacy`, `files` and `document`. Core exposes one root slot, `shell.root`. The layout mounts the workbench. The CLI and background services remain available without a layout.
+
+Explorer supplies project and resource slots. Trace the generated `contributes.slots` array to see how recognition, creation and rendering work independently.
+
+1. `project.types` uses `match.dir` and `match.extensions` to recognize directories ending in `.hello-card`. An ordinary directory remains browsable without a matching plugin.
+2. `project.templates` contributes a creation option. Existing folders do not acquire template files automatically, so the example creates `index.md` explicitly.
+3. `resource.views` registers the viewer. The entry uses `definePlugin` to map contributions in manifest order, attaching components to renderable rows. The host checks identity, activation, services and permissions. The file service enforces filters and revisions.
+
+For a welcome card, inspect `dashboard.widgets`. For a settings page, inspect `settings.content`. A single-file viewer can contribute to `resource.views` with `match.dir` set to `false`. All three can use the existing layout.
+
+## Add a character count
+
+Find `Editor` in the generated `index.tsx`. Insert this JSX immediately after the closing `Textarea` tag, before the error message.
+
+```tsx
+<small>
+  {'Characters'}
+  {' · '}
+  {Array.from(text).length}
+</small>
+```
+
+The count uses the current draft and requires no additional file read or permission. It counts Unicode code points including line breaks. Combined emoji can count as several code points. Replace the contents with `ABC` without a newline. The count should immediately read 3 and remain 3 after saving and reopening.
+
+### Protect concurrent edits
+
+The `Project` component calls `projectFiles(studio, item.path).read(entry, signal)`. Keep the returned text, editability and revision inside the view. These lines illustrate the generated save routine. Keep its error handling and busy state.
+
+```tsx
+const result = await projectFiles(studio, item.path).save(entry, text, saved.revision)
+const filtered = result.text ?? text
+commit({ ...saved, text: filtered, revision: result.revision })
+edit(current => current === text ? filtered : current)
+```
+
+The last line preserves edits made while the save was pending. On conflict, retain the draft and let the user inspect the newer file. Stop on read-only, protected or denied writes. Never drop the revision to force a retry. Keep decrypted content, keys and credentials out of caches and logs.
+
+### Request only the capabilities you use
+
+- Listing needs the `read` permission and `list` service. Reading text needs the `read` service. Saving needs the `write` permission and `save` service.
+- Declare `watch` to subscribe to changes. Read again under current permissions. In effect cleanup, unsubscribe, abort requests, clear timers and revoke object URLs.
+- `pluginStorage` offers private `config`, `cache` and `data` areas. Declare the service and `plugin.storage.read`. Add `plugin.storage.write` for writes. Optional caches can use memory when private storage is unavailable during preview.
+- Service providers declare `provides` and their input and output contracts. Callers declare `consumes`. Disable dependent actions when a provider is inactive. Never import another plugin's internal source or inspect its DOM.
+
+### Interaction and guides
+
+Import `Button`, `IconButton`, `SelectField`, `DialogForm` and `InlineMessage` from `@studio/ui`. Declare shortcuts in `contributes.keybindings`, qualify commands with the plugin ID and bind them with `useKeybinding` in the mounted view. Group settings with `PreferenceGroup` and `PreferenceRow`.
+
+In extension settings, look for Developer interfaces followed by AI guide. The latter requires an enabled extension with a guide. Declare the entry in `skill` and translations or subguides in `resources`. Let the user choose what to include in project instructions.
+
+```sh
+studio docs interfaces explorer --json
+studio docs sdk projectFiles --json
+studio docs ui Button --json
+studio docs keybindings --json
+studio extension skill studio/development.md
+studio extension skill studio/skill.md
+```
+
+
+Call `projectFiles(studio, item.path).list('', signal, { metadata: true })` for optional regular file fields `size` (bytes), `modified` and `created` (Unix milliseconds) in one listing. This requires the `read` permission and `list` service without exposing the workbench root. The default listing omits these fields, as do directories, protected entries and links. Creation time may be unavailable. Use file revisions for writes.
+
+## Preview and deploy
+
+Review the manifest, dependencies and target paths. A dry run does not build code. Use `--yes` only after reviewing the source. Preview has real access to the practice folder.
+
+```sh
+npm --prefix ./.studio/development/plugins/hello-card run typecheck
+studio extension dev hello-card --local --dry-run
+studio extension dev hello-card --local --yes
+```
+
+Open `Demo.hello-card` in the preview. Test the counter and save, then press `Ctrl+C` to stop. You can stop here if you only need a preview.
+
+```sh
+studio extension deploy hello-card --local --dry-run
+studio extension deploy hello-card --local --yes
+studio extension info hello-card --local
+studio .
+```
+
+Review the installation source, permissions, digest and environment. Enter the master password in the local terminal and the authentication code if configured. First use prompts for vault creation. The `--yes` flag cannot substitute for authentication. Commands print readable English by default. Use `--json` for structured stdout.
+
+Normal startup overlays project extensions only when the launch directory contains `.studio/extensions.lock.json`. A local record takes precedence over a global copy with the same ID even when disabled. For personal development, use `--global` and change the source path to `~/.studio/development/plugins/hello-card/`.
+
+### Package for another user
+
+Use a clean source copy without an existing `build/` directory. Start at the practice root and enter the plugin folder. Review the package contents for credentials, test files and unnecessary assets.
+
+```sh
+cd .studio/development/plugins/hello-card
+studio extension build .
+studio extension verify .
+studio extension pack .
+```
+
+Copy the archive into another temporary project and run `studio extension install ./hello-card-1.0.0.tgz --local` there. Use the actual filename printed by the CLI. Confirm the installed plugin opens a sample without access to the development source.
+
+## Test and troubleshoot
+
+- **The project appears as an ordinary folder.** Run `studio extension list --local` from the practice root. Check activation, the suffix, `project.types` and the launch directory.
+- **The project has an icon but no editor.** Check the `resource.views` match, export order, file type mappings and the presence of `index.md`.
+- **Saving fails.** Change the practice file in another editor and try saving a stale draft. Expect a conflict with the draft intact. Launch with `studio . --readonly` and check that the file remains unchanged.
+- **The old view persists.** Check the development source, deploy again and inspect `studio extension info hello-card --local --json`. Before rolling back, inspect available versions with `studio extension rollback hello-card --local --dry-run`.
+- **An action still fires after disabling the plugin.** Review subscription and shortcut cleanup. After reactivation, each action should fire once. Check toolbars, scrolling and error messages in a narrow window.
+
+Continue with the [feature guide](../features.ai/index.mdx) and [runtime contracts](../runtime.ai/index.mdx).

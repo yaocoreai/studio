@@ -42,8 +42,8 @@ test(
       })
     const target = join(home, "Alpha's $project")
     fs.mkdirSync(target)
-    assert.equal(JSON.parse(cli('status')).installed, false)
-    const app = cli('install').trim()
+    assert.equal(JSON.parse(cli('status', '--json')).installed, false)
+    const app = JSON.parse(cli('install', '--json')).path
     assert.throws(() => cli('install', '--window', '--browser'))
     cli('install', '--window')
     assert.match(fs.readFileSync(join(app, 'Contents/Resources/Studio.sh'), 'utf8'), /--window/)
@@ -60,7 +60,7 @@ test(
     }).inspect()
     assert.deepEqual(readFolders().recent, [])
     assert(!fs.readFileSync(script, 'utf8').includes(target))
-    assert.equal(JSON.parse(cli('status')).installed, true)
+    assert.equal(JSON.parse(cli('status', '--json')).installed, true)
 
     cli('uninstall')
     assert(!fs.existsSync(app))
@@ -155,6 +155,7 @@ test('only the app tab follows authenticated one-use explorer navigation', async
       join(base, 'packages/cli/index.mjs'),
       'app',
       'status',
+      '--json',
     ])
     const urls = JSON.parse(stdout)
       .instances.map((entry) => entry.url)

@@ -1,3 +1,4 @@
+import { report } from "./output.mjs"
 import { createInterface } from 'node:readline'
 import { check } from '../contracts/index.mjs'
 import { discover } from '../services/control.mjs'
@@ -48,7 +49,7 @@ export async function bridgeCommand(cmd, args, v, opts, runtime) {
     const result = await call(
       file ? { operation, uri, payload } : { id: args[1] + '.' + args[2], payload },
     )
-    return console.log(JSON.stringify(result, null, v.json ? 0 : 2))
+    return report(file ? "File " + operation : "Service result", result, v.json)
   }
   check(!args.length, 'Unexpected arguments')
   let initialized = false

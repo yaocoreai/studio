@@ -45,6 +45,8 @@ const privateName =
   /^(?:\.studio|\.studio-distributions|\.studio-plugin-storage|\.studio-trust|\.protected|\.privacy|\.git|\.ssh|\.aws|\.env(?:\..*)?|id_rsa|id_ed25519|\.npmrc|\.gnupg)$|\.(?:secret|pem|key|studio-key|studio-ref)(?:[.-]|$)/i
 const gitName = (name) => name.toLowerCase() === '.git'
 export const reservedName = (name) => privateName.test(name)
+const compareNames = new Intl.Collator('en', { numeric: true }).compare
+
 export function filesystem({ root, singleFile, detached = false, home, readonly, filters = [], fileRules }) {
   // CLI operations use the same environment defaults as the running server.
   if (!fileRules) {
@@ -212,7 +214,7 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
   function writeTarget(path, directory = false) {
     return locate(path, true, false, directory).p
   }
-  function list(path = '', skip = undefined) {
+  function list(path = '', skip = undefined, metadata = false) {
     if (detached && !path) {
       if (!singleFile) return []
       const {guard, managed, protectedPath}=locate(singleFile,false,true)
@@ -262,10 +264,16 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
       const blocked =
         protectedItem || e.isSymbolicLink() || (!dir && !e.isFile())
       const relativePath = join(path, name)
-      let guard
+      let guard, details
       if (!blocked && !managed && e.isFile()) {
         try {
-          guard = filter('file.guard', relativePath, null, header(child))
+          const info = header(child)
+          guard = filter('file.guard', relativePath, null, info)
+          const st = info.stat
+          if (metadata && !guard && !protectedPath && st?.isFile() && st.nlink === 1) {
+            details = { size: st.size, modified: st.mtimeMs }
+            if (st.birthtimeMs > 0) details.created = st.birthtimeMs
+          }
         } catch {
           out.push({
             name,
@@ -279,6 +287,7 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
         }
       }
       out.push({
+        ...details,
         ...(guard ? { guarded: true, exportable: guard.exportable === true } : {}),
         name,
         path: join(path, name),
@@ -290,7 +299,7 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
     }
     return out.sort(
       (a, b) =>
-        Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, 'en', { numeric: true }),
+        Number(b.dir) - Number(a.dir) || compareNames(a.name, b.name),
     )
   }
   // A prefix is only a read-only preview. Every matching filter must support partial input.

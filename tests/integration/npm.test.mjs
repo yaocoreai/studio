@@ -111,8 +111,8 @@ test('npm installation and removal preserve explorer data', (t) => {
   run(temp, 'npm', 'install', '--prefix', prefix, '-g', pkg, '--ignore-scripts', '--prefer-offline')
   if (process.platform === 'darwin') {
     const cli = join(prefix, 'bin/studio')
-    assert.equal(JSON.parse(run(root, cli, 'app', 'status')).installed, false)
-    const bundle = run(root, cli, 'app', 'install', '--window').trim()
+    assert.equal(JSON.parse(run(root, cli, 'app', 'status', '--json')).installed, false)
+    const bundle = JSON.parse(run(root, cli, 'app', 'install', '--window', '--json')).path
     assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/packages/cli/mac-window.js')))
     assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/packages/cli/mac-choose.js')))
     assert(fs.statSync(join(bundle, 'Contents/Resources/Studio.icns')).size > 0)
@@ -490,16 +490,16 @@ test('Unified CLI loads defaults directly and limits project changes to explicit
     cwd, env: { ...process.env, HOME: home, LANG: 'en_US.UTF-8' }, encoding: 'utf8', stdio: 'pipe',
   })
   const run = (...args) => cli('extension', ...args)
-  assert.equal(JSON.parse(run('list')).length, 6)
-  assert.deepEqual(JSON.parse(run('list','--local')), [])
+  assert.equal(JSON.parse(run('list','--json')).length, 6)
+  assert.deepEqual(JSON.parse(run('list','--local','--json')), [])
   assert(!fs.existsSync(join(home,'.studio')))
   assert(!fs.existsSync(join(cwd,'.studio')))
   run('disable','dashboard','--local')
   run('disable','files')
-  assert(!JSON.parse(run('info','dashboard')).active)
-  assert(JSON.parse(run('info','dashboard','--global')).active)
-  assert(!JSON.parse(run('info','files')).active)
-  assert.deepEqual(JSON.parse(run('list','--local')).map(r => r.id), ['dashboard'])
+  assert(!JSON.parse(run('info','dashboard','--json')).active)
+  assert(JSON.parse(run('info','dashboard','--global','--json')).active)
+  assert(!JSON.parse(run('info','files','--json')).active)
+  assert.deepEqual(JSON.parse(run('list','--local','--json')).map(r => r.id), ['dashboard'])
   for (const parent of [cwd,home]) {
     const dir = join(parent,'.studio')
     assert(!fs.existsSync(join(dir,'plugins')))

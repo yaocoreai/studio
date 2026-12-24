@@ -9,9 +9,8 @@ const temp = fs.realpathSync(tmpdir())
 const home = fs.realpathSync(process.env.HOME)
 assert(home.startsWith(temp + '/') || home.startsWith('/private/tmp/'))
 const answers = [
-  'APPROVE',
   'Fictional Vault 2026',
-  fs.existsSync(join(home, '.studio/privacy/vault/vault.json')) ? '' : 'Fictional Vault 2026',
+  ...(!fs.existsSync(join(home, '.studio/privacy/vault/vault.json')) ? ['Fictional Vault 2026'] : []),
 ]
 Object.defineProperty(process.stdin, 'isTTY', { value: true })
 Object.defineProperty(process.stderr, 'isTTY', { value: true })

@@ -144,7 +144,8 @@ export interface ServerModule {
     challenge: string
     root: string
     recovery: boolean
-    prompt: (label: string) => Promise<string>
+    /** Input is hidden by default. Enable echo only for non-sensitive confirmations. */
+    prompt: (label: string, options?: { echo?: boolean }) => Promise<string>
   }): Result<{ digest: string; challenge: string }>
 }
 export function defineServer<T extends ServerModule>(module: ServerModule & T): T

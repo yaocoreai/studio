@@ -74,6 +74,7 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
       'installed',
       '--public-key',
       'public.pem',
+      '--json',
     ),
   )
   const runtime = join(installed.source, 'runtime')
@@ -168,14 +169,14 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
         assert.equal(state.plugins[0].contributions[0].slot, 'vendor.page')
         const port = new URL(url).port
         assert.deepEqual(
-          JSON.parse(cli('extension', 'list', '-p', port)).map((p) => p.id),
+          JSON.parse(cli('extension', 'list', '-p', port, '--json')).map((p) => p.id),
           ['welcome', 'shell', 'backend'],
         )
         assert.deepEqual(state.plugins[1].portable.includeHidden, ['.vendor.json'])
         if (one) {
           assert.equal(state.root, explorer)
           assert.equal(state.initialResource.path, join(explorer,'doc.txt'))
-          assert.equal(JSON.parse(cli('file', 'read', 'studio://file' + explorer + '/task.md', '-p', port)).text,'- [ ] Review')
+          assert.equal(JSON.parse(cli('file', 'read', 'studio://file' + explorer + '/task.md', '-p', port, '--json')).text,'- [ ] Review')
           continue
         }
         assert.match(cli('extension','skill','studio','-p',port), /studio open/)
@@ -188,7 +189,7 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
         if (firstHome) assert.equal(state.home, firstHome)
         firstHome = state.home
         assert.equal(
-          JSON.parse(cli('extension', 'call', 'shell', 'summary', '-p', new URL(url).port)),
+          JSON.parse(cli('extension', 'call', 'shell', 'summary', '-p', new URL(url).port, '--json')),
           'from backend',
         )
         assert.throws(
@@ -242,10 +243,10 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
         if (args.length) {
           const port = new URL(url).port
           const target = 'studio://file' + explorer + '/doc.txt'
-          const read = JSON.parse(cli('file', 'read', target, '-p', port))
+          const read = JSON.parse(cli('file', 'read', target, '-p', port, '--json'))
           assert.equal(read.text, 'test data')
           const redacted = JSON.parse(
-            cli('file', 'read', 'studio://file' + explorer + '/secret.private', '-p', port),
+            cli('file', 'read', 'studio://file' + explorer + '/secret.private', '-p', port, '--json'),
           )
           assert.equal(redacted.text, '[redacted]')
           assert.equal(redacted.editableText, false)
@@ -293,7 +294,7 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
             assert.equal(fs.readFileSync(join(explorer, 'task.md'), 'utf8'), '- [x] Review')
             await page.close()
             const change = (action) => cli('extension', action, 'welcome', '-p', port)
-            const active = () => JSON.parse(cli('extension', 'info', 'welcome', '-p', port)).active
+            const active = () => JSON.parse(cli('extension', 'info', 'welcome', '-p', port, '--json')).active
             change('disable')
             assert.equal(active(), false)
             change('enable')

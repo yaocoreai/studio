@@ -1,0 +1,141 @@
+# Studio 插件开发手册
+
+[English](index.mdx) · [使用指南](../guide.ai/index-zh.mdx) · [运行时契约](../runtime.ai/index-zh.mdx) · [返回 Studio](../../README-zh.md)
+
+本教程带你做一个 `hello-card` 插件。完成后，打开 `Demo.hello-card` 目录就能编辑里面的 `index.md`。编辑时实时显示字符数，保存时检查文件版本。整个示例只使用公开接口。
+
+[创建工程](#创建工程) · [添加字符计数](#添加字符计数) · [预览与部署](#预览与部署) · [验收与排错](#验收与排错)
+
+## 创建工程
+
+准备 Node.js 24 或更高版本和已安装的 Studio CLI。以下命令使用 macOS 或 Linux 终端。在一个新的练习目录中操作，只放虚构文件。除了明确标注的打包步骤，始终在 `card-lab` 根目录执行命令。
+
+```sh
+studio --version
+mkdir card-lab
+cd card-lab
+studio extension create hello-card --local
+mkdir Demo.hello-card
+printf '# Demo\n' > Demo.hello-card/index.md
+```
+
+打开 `.studio/development/plugins/hello-card/`。区分两类目录，插件源码决定怎样显示文件，`Demo.hello-card/` 存放用户内容。检查生成的依赖和脚本后再安装。
+
+```sh
+npm --prefix ./.studio/development/plugins/hello-card install
+```
+
+- **package.json** 定义包名、版本、开发依赖和脚本。`studio.manifest` 指向插件清单。
+- **plugin.json** 定义插件身份、入口、权限、服务和插槽贡献。两份文件的版本要一致。
+- **index.tsx** 包含工程视图 `Project` 和编辑器 `Editor`。修改这里的源码。构建会生成 `view.js`。
+- **types/** 包含当前脚手架提供的声明。用编辑器跳到函数定义，检查参数与返回类型。
+
+### 打开目录时发生了什么
+
+默认组合是 `layout`、`dashboard`、`explorer`、`privacy`、`files`、`document`。Core 提供唯一的根插槽 `shell.root`，布局负责挂载工作台。没有布局时仍可使用 CLI 和后台服务。
+
+资源管理器提供工程与资源插槽。按顺序对照生成的 `contributes.slots`，可以定位识别、新建和打开三个独立环节。
+
+1. `project.types` 用 `match.dir` 和 `match.extensions` 匹配以 `.hello-card` 结尾的目录。没有匹配的插件时，普通目录仍可浏览。
+2. `project.templates` 提供新建入口。已有目录不会自动补齐模板文件，因此练习中显式创建了 `index.md`。
+3. `resource.views` 注册视图。入口用 `definePlugin` 按清单顺序映射贡献，只给需要渲染的项附加组件。宿主校验插件身份、启用状态、服务和权限，文件服务执行过滤与版本检查。
+
+只做欢迎页卡片时先查 `dashboard.widgets`，做设置页查 `settings.content`。要为单个文件添加查看器，用 `resource.views` 并设置 `match.dir` 为 `false`。这些场景无需创建新的布局。
+
+## 添加字符计数
+
+在生成的 `index.tsx` 里找到 `Editor`。把以下 JSX 插到 `Textarea` 的结束标记后面，放在错误提示之前。
+
+```tsx
+<small>
+  {studio.config.language?.startsWith('zh') ? '字符数' : 'Characters'}
+  {' · '}
+  {Array.from(text).length}
+</small>
+```
+
+计数直接使用编辑器草稿，不需要再次读文件或增加权限。它按 Unicode 码点计数，包含换行，组合表情可能占多个码点。把内容替换为 `ABC` 且不带换行，应立即看到 3。保存并重开，计数仍应为 3。
+
+### 保存怎样避免覆盖其他修改
+
+`Project` 通过 `projectFiles(studio, item.path).read(entry, signal)` 读取文件。把返回的正文、可编辑状态和版本留在当前视图。下面摘出脚手架保存流程的关键步骤，保留原有的错误处理和忙碌状态。
+
+```tsx
+const result = await projectFiles(studio, item.path).save(entry, text, saved.revision)
+const filtered = result.text ?? text
+commit({ ...saved, text: filtered, revision: result.revision })
+edit(current => current === text ? filtered : current)
+```
+
+最后一行保护保存期间继续输入的内容。遇到冲突时保留草稿，让用户核对磁盘上的新版本。只读、受保护或未授权时停止写入。不要删除版本参数重试，也不要把解密内容、密钥或凭据写进缓存和日志。
+
+### 按需要申请能力
+
+- 列出工程内容需要 `read` 权限和 `list` 服务。读正文需要 `read` 服务，保存需要 `write` 权限和 `save` 服务。
+- 监听目录时声明 `watch`。事件到达后按当前权限重新读取。在 React 效果清理函数里取消订阅、中止请求，释放定时器与对象 URL。
+- `pluginStorage` 将插件私有数据分成 `config`、`cache`、`data`。声明同名服务和 `plugin.storage.read`，写入再申请 `plugin.storage.write`。预览环境不可用时，非必要缓存可以退回内存。
+- 跨插件调用由提供方声明 `provides` 和输入输出，调用方声明 `consumes`。提供方停用时关闭依赖该服务的操作。不要导入其他插件源码或访问它的 DOM。
+
+### 交互与指南
+
+从 `@studio/ui` 引入 `Button`、`IconButton`、`SelectField`、`DialogForm` 和 `InlineMessage`。新快捷键放在 `contributes.keybindings`，用带插件 ID 的命令名，在挂载视图内调用 `useKeybinding`。设置页面用 `PreferenceGroup` 与 `PreferenceRow`。
+
+在扩展设置底部先看「开发者接口」，再看「AI 操作指南」。后者只在启用且附带指南时出现。编写指南时通过清单 `skill` 指定入口，用 `resources` 声明翻译和子指南。用户选择写入项目指引前，不自动追加任何内容。
+
+```sh
+studio docs interfaces explorer --json
+studio docs sdk projectFiles --json
+studio docs ui Button --json
+studio docs keybindings --json
+studio extension skill studio/development.md
+studio extension skill studio/skill.md
+```
+
+
+调用 `projectFiles(studio, item.path).list('', signal, { metadata: true })` 可在一次列表请求中获取普通文件的可选字段 `size`（字节）、`modified` 和 `created`（Unix 毫秒）。需要 `read` 权限和 `list` 服务，无需工作台根路径。默认省略这些字段。目录、受保护条目和链接不返回这些信息，文件系统不提供创建时间时省略该字段。时间戳不能代替写入版本。
+
+## 预览与部署
+
+先检查清单、依赖和目标路径。预演不会运行构建。信任源码后再执行带 `--yes` 的命令，预览对练习目录有实际访问权限。
+
+```sh
+npm --prefix ./.studio/development/plugins/hello-card run typecheck
+studio extension dev hello-card --local --dry-run
+studio extension dev hello-card --local --yes
+```
+
+在预览窗口打开 `Demo.hello-card`。测试计数和保存，再按 `Ctrl+C` 停止预览。只想尝试插件时，到这里即可。
+
+```sh
+studio extension deploy hello-card --local --dry-run
+studio extension deploy hello-card --local --yes
+studio extension info hello-card --local
+studio .
+```
+
+终端会展示安装计划。核对来源、权限、摘要和环境，在本机终端输入主密码，配置了验证码时还需输入验证码。首次使用会提示创建隐私库。`--yes` 不能代替身份验证。普通命令默认输出英文，自动化时加 `--json` 读取标准输出。
+
+普通启动只在启动目录存在 `.studio/extensions.lock.json` 时叠加项目扩展。同 ID 的局部记录优先，即使停用也不会自动回退到全局版本。个人插件改用 `--global`，源码目录相应改为 `~/.studio/development/plugins/hello-card/`。
+
+### 分发给其他人
+
+需要交付安装包时，在独立的源码副本里执行以下命令。从练习根目录进入插件目录，使用未生成过 `build/` 的干净副本。检查打包清单，排除凭据、测试文件和非必要资源。
+
+```sh
+cd .studio/development/plugins/hello-card
+studio extension build .
+studio extension verify .
+studio extension pack .
+```
+
+把生成的压缩包复制到另一个临时项目，在那里运行 `studio extension install ./hello-card-1.0.0.tgz --local`。以实际输出文件名为准。安装后不依赖开发源码即可打开示例，才算通过独立安装检查。
+
+## 验收与排错
+
+- **目录只显示为普通文件夹**。从练习根目录运行 `studio extension list --local`，检查启用状态、目录后缀与 `project.types`。确认打开的是同一个启动目录。
+- **有工程图标但没有编辑器**。核对 `resource.views` 的匹配条件、入口导出顺序、文件类型映射及 `index.md` 是否存在。
+- **保存失败**。在第二个编辑器修改练习文件，再尝试保存旧草稿。应提示冲突且保留草稿。以 `studio . --readonly` 打开时，确认文件没有被修改。
+- **更新后仍是旧界面**。确认修改的是开发目录，重新部署，检查 `studio extension info hello-card --local --json`。需要回退时先运行 `studio extension rollback hello-card --local --dry-run`，核对可用版本。
+- **停用后仍有响应**。检查订阅和快捷键的清理。重新启用后单次操作只应触发一次。最后用窄窗口检查工具栏、滚动和错误提示。
+
+继续阅读 [功能与验收说明](../features.ai/index-zh.mdx) 和 [运行时与验证](../runtime.ai/index-zh.mdx)。
