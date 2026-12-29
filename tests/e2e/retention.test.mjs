@@ -71,12 +71,27 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
     await dashboard.locator('[data-widget]').evaluateAll((cards) =>
       cards.map((card) => [card.dataset.widget, card.style.getPropertyValue('--widget-span')]),
     ),
-    [['greeting', '12'], ['projects', '6'], ['ai.tasks', '6'], ['ux.tasks', '6'], ['recent', '4'], ['favorites', '4'], ['privacy.status', '4']],
+    [['greeting', '12'], ['projects', '6'], ['ai.tasks', '6'], ['ux.tasks', '6'], ['recent', '6'], ['favorites', '6'], ['privacy.status', '6']],
   )
+  const positions = () => dashboard.locator('[data-widget]').evaluateAll(cards =>
+    cards.map(card => [card.offsetLeft, card.offsetTop, card.offsetWidth]))
+  const narrow = await positions()
+  assert(narrow.every(([left, , width]) => left === narrow[0][0] && width === narrow[0][2]))
   assert.equal(await last.locator('iframe').count(), 0)
   await last.scrollIntoViewIfNeeded()
   await last.locator('iframe').waitFor()
   await page.setViewportSize({ width: 1180, height: 760 })
+  await dashboard.locator('body').evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))
+  const wide = await positions()
+  for (const i of [1, 3, 5]) {
+    const [left, top, width] = wide[i]
+    const [right, otherTop, otherWidth] = wide[i + 1]
+    assert.equal(top, otherTop)
+    assert(Math.abs(width - otherWidth) <= 1)
+    assert(right > left + width)
+    assert(Math.abs(right + otherWidth - left - wide[0][2]) <= 1)
+  }
   await layout.getByRole('tab', { name: 'Explorer' }).click()
   const ws = layout.frameLocator('iframe[data-plugin=explorer][data-surface=page]')
   const select = (name) => ws.locator('[data-tree-path="' + name + '"].tree-name').click()

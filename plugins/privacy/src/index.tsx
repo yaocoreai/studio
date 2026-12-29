@@ -175,7 +175,7 @@ export default definePlugin([
     slot: 'dashboard.widgets',
     id: 'privacy.status',
     title: "Privacy protection",
-    span: 4,
+    span: 6,
     order: 50,
     view: Status,
   },

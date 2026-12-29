@@ -1,6 +1,6 @@
 {
   "name": "@studio/sdk",
-  "version": "1.0.0-dev.7",
+  "version": "1.0.0-dev.8",
   "type": "module",
   "exports": { ".": "./index.tsx", "./server": { "types": "./server.d.ts", "default": "./server.mjs" } },
   "private": true

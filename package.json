@@ -1,6 +1,6 @@
 {
   "name": "@yaocoreai/studio",
-  "version": "1.0.0-dev.7",
+  "version": "1.0.0-dev.8",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
