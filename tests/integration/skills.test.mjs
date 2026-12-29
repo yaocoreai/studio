@@ -19,3 +19,22 @@ test('Bundled extension and CLI guides have valid examples', () => {
   assert.equal(canvas.nodes[0].component, 'Program')
   assert(board.columns.some((c) => c.id === board.cards[0].column))
 })
+
+test('Every default plugin resolves a distinct guide for each supported language', async () => {
+  const { readGuide } = await import('../../packages/cli/extension-query.mjs')
+  const { resolve } = await import('node:path')
+  for (const id of JSON.parse(readFileSync('presets/default.json', 'utf8'))) {
+    const path = resolve('plugins', id)
+    const meta = valid(JSON.parse(readFileSync(path + '/plugin.json', 'utf8')), 'plugin')
+    const row = { active: true, path, meta }
+    const guides = new Set()
+    for (const language of ['en', 'zh-CN', 'de', 'ja', 'ko']) {
+      const guide = readGuide(row, '', language)
+      assert.ok(guide.startsWith('---\nname: ' + id + '\ndescription: '), id)
+      assert.match(guide, /^description: [^<>\x60\p{C}]{1,200}$/mu, id)
+      assert.ok(!guides.has(guide), id + ' missing ' + language)
+      guides.add(guide)
+    }
+    assert.throws(() => readGuide({ ...row, active: false }), /unavailable/)
+  }
+})

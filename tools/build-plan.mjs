@@ -4,19 +4,20 @@ import { randomUUID } from 'node:crypto'
 
 const cache = 'node_modules/.cache/studio/build.json'
 const metadata = (stat) => [stat.size, stat.mtimeMs, stat.ctimeMs].join(':')
-function collect(dir, result) {
+function collect(dir, result, observe) {
+  observe?.(dir)
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules' || entry.name === '.git') continue
     const path = join(dir, entry.name)
-    if (entry.isDirectory()) collect(path, result)
+    if (entry.isDirectory()) collect(path, result, observe)
     else if (entry.isFile()) result[path] = metadata(fs.statSync(path))
   }
 }
-export function inputs(coreOnly = false) {
+export function inputs(coreOnly = false, observe) {
   const result = { node: process.version + process.platform + process.arch }
   for (const dir of ['packages', 'plugins', 'languages', 'presets', 'tools'])
     if (!(coreOnly && ['plugins', 'presets'].includes(dir)) && fs.existsSync(dir))
-      collect(dir, result)
+      collect(dir, result, observe)
   for (const path of [
     'package.json',
     'package-lock.json',
@@ -31,6 +32,8 @@ export function inputs(coreOnly = false) {
   ]) {
     const stat = fs.statSync(path, { throwIfNoEntry: false })
     if (stat) result[path] = metadata(stat)
+    if (observe && path.endsWith('/.package-lock.json') && fs.existsSync(dirname(path)))
+      observe(dirname(path))
   }
   return result
 }

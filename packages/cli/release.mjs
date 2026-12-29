@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { check } from '../contracts/index.mjs'
 import { atomic, exists, hash, json, mkdir, userStudioHome } from '../services/files.mjs'
-import { base, digest, environment, version } from '../services/environment.mjs'
+import { base, digest, environment, verifyStored, version } from '../services/environment.mjs'
 
 const conflict = 'Package changed after preview. Review again.'
 const recoveryError = 'Update failed. Recovery record kept.'
@@ -13,17 +13,8 @@ const homePath = () => userStudioHome()
 const appPath = () => join(dirname(homePath()), 'Applications', 'Studio.app')
 const modulePath = join('@yaocoreai', 'studio')
 const lockName = 'extensions.lock.json'
-const dirs = ['plugins', 'backups']
-const extension = /^plugins\/[a-z][a-z0-9-]{0,62}$/
+const dirs = ['backups']
 const backup = /^backups\/(plugin-[a-z0-9-]+|toolkit-[a-z0-9-]+)-\d+$/
-
-function relativeEntry(row) {
-  check(row.type === 'plugin', conflict)
-  const folder = 'plugins'
-  const name = folder + '/' + row.id
-  check(extension.test(name), conflict)
-  return name
-}
 
 function paths(mutex, journal, target = program) {
   check(
@@ -48,8 +39,7 @@ function paths(mutex, journal, target = program) {
       return [appPath(), join(mutex, 'launcher'), join(mutex, 'previous-app')]
     }
     check(
-      extension.test(name) ||
-        backup.test(name) ||
+      backup.test(name) ||
         dirs.includes(name) ||
         name === lockName,
       recoveryError,
@@ -218,25 +208,9 @@ export function recoverRelease(mutex) {
   cleanup(mutex, journal)
 }
 
-function copyEnvironment(env, state, next) {
+function copyEnvironment(env, next) {
   mkdir(next)
-  if (!exists(env.lock)) return
-  fs.copyFileSync(env.lock, join(next, lockName))
-  for (const row of Object.values(state.entries)) {
-    if (row.removed) continue
-    const name = relativeEntry(row)
-    const live = join(homePath(), name)
-    if (!exists(live)) continue
-    check(fs.realpathSync(live) === live && fs.lstatSync(live).isDirectory(), conflict)
-    fs.cpSync(live, join(next, name), {
-      recursive: true,
-      filter: (path) => {
-        const stat = fs.lstatSync(path)
-        check(stat.isDirectory() || (stat.isFile() && stat.nlink === 1), 'Extension contains links')
-        return true
-      },
-    })
-  }
+  if (exists(env.lock)) fs.copyFileSync(env.lock, join(next, lockName))
 }
 
 function execute(programDir, phase, latest, flags) {
@@ -279,7 +253,7 @@ export function release(env, flags, resolveLatest, mode, npm) {
         const incoming = directory ? join(mutex, 'dir-' + journal.moves.length) : source
         if (directory) fs.mkdirSync(incoming, { mode: 0o700 })
         const replacement = identity(incoming)
-        check(directory || replacement || (extension.test(name) && original), conflict)
+        check(directory || replacement, conflict)
         const oldHash = original && fingerprint(name, live)
         const newHash = !directory && replacement && fingerprint(name, incoming)
         journal.moves.push({ name, original, replacement, directory, oldHash, newHash })
@@ -312,14 +286,13 @@ export function release(env, flags, resolveLatest, mode, npm) {
           )
           fs.accessSync(join(staged, pkg.bin.studio), fs.constants.X_OK)
         }
-        copyEnvironment(env, state, next)
+        copyEnvironment(env, next)
         execute(install ? staged : program, 'prepare', latest, flags)
         const candidate = environment({ home: next }).load()
         check(
           JSON.stringify(env.load()) === JSON.stringify(state),
           conflict,
         )
-        const changes = []
         for (const key of new Set([
           ...Object.keys(state.entries),
           ...Object.keys(candidate.entries),
@@ -327,22 +300,13 @@ export function release(env, flags, resolveLatest, mode, npm) {
           const old = state.entries[key],
             row = candidate.entries[key]
           if (JSON.stringify(old) === JSON.stringify(row)) continue
-          const name = relativeEntry(row || old)
-          const live = join(homePath(), name)
-          const source = join(next, name)
-          if (old && !old.removed)
-            check(fs.realpathSync(live) === live && digest(live) === old.hash, conflict)
-          else check(!exists(live), conflict)
-          if (row && !row.removed)
-            check(fs.realpathSync(source) === source && digest(source) === row.hash, conflict)
-          else check(!exists(source), conflict)
-          changes.push(name)
+          if (old && !old.removed) verifyStored(old.hash)
+          if (row && !row.removed) verifyStored(row.hash)
           updated.push({ id:(row || old).id, version:row?.version, removed:!row || !!row.removed })
         }
-        if (changes.length) for (const dir of dirs) move(dir, true)
+        if (updated.length) for (const dir of dirs) move(dir, true)
         const backups = join(next, 'backups')
         if (exists(backups)) for (const group of fs.readdirSync(backups)) move('backups/' + group)
-        for (const name of changes) move(name)
         if (mode) {
           check(
             fs.realpathSync(appPath()) === appPath() && digest(appPath()) === beforeApp,

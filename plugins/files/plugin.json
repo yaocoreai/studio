@@ -123,5 +123,12 @@
     }
   ],
   "description": "Edit text, code, Markdown and mind maps. Preview images, media, PDFs, office documents and design assets.",
-  "viewBundle": "view.js"
+  "viewBundle": "view.js",
+  "skill": "skill/SKILL.md",
+  "resources": [
+    "skill/SKILL.de.md",
+    "skill/SKILL.ja.md",
+    "skill/SKILL.ko.md",
+    "skill/SKILL.zh.md"
+  ]
 }

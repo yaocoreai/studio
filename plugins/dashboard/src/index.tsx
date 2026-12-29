@@ -3,13 +3,14 @@ import { usePublicAction } from '@studio/sdk'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { Home } from 'lucide-react'
 import { definePlugin, Slot, useStudio, useTranslation } from '@studio/sdk'
-import { ordered, EmptyState } from '@studio/ui'
+import { Spinner, ordered, EmptyState } from '@studio/ui'
 import Greeting from './greeting'
 import Preferences from './preferences'
 
 // Scroll a fixed-height card into range before starting its isolated view.
 // Once mounted, keep its local state until the dashboard closes or refreshes it.
 function CardContent({ id }: { id: string }) {
+  const t = useTranslation()
   const marker = useRef<HTMLDivElement>(null)
   const [ready, mount] = useState(() => typeof IntersectionObserver === 'undefined')
   useEffect(() => {
@@ -22,7 +23,9 @@ function CardContent({ id }: { id: string }) {
   }, [ready])
   return ready
     ? <Slot name="dashboard.widgets" select={id} />
-    : <div ref={marker} className="grow" aria-busy="true" />
+    : <div ref={marker} className="grid grow place-items-center" aria-busy="true">
+        <Spinner label={t('Loading')} />
+      </div>
 }
 
 function Dashboard() {

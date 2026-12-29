@@ -1,6 +1,6 @@
 # 编写扩展指南
 
-用 `studio extension create vendor` 创建扩展。只提供指南时，无需视图、后台或编译依赖。
+用 `studio extension create vendor --standalone` 创建扩展。只提供指南时，无需视图、后台或编译依赖。
 
 在 plugin.json 中声明入口，把链接的 Markdown 文件列入 resources。指南跟随扩展启停。在「设置 → 通用 → 工作台」管理 AI 自动发现。
 

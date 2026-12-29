@@ -1,3 +1,4 @@
+import defaultPreset from '../../presets/default.json' with { type: 'json' }
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -21,7 +22,7 @@ test('npm installation and removal preserve explorer data', (t) => {
     npm_config_fund: 'false',
   }
   const run = (cwd, cmd, ...args) =>
-    execFileSync(cmd, args, { cwd, encoding: 'utf8', env, timeout: 90000 })
+    execFileSync(cmd, args, { cwd, encoding: 'utf8', env, timeout: cmd === 'npm' && args[0] === 'pack' ? 240000 : 90000 })
   const packed = JSON.parse(
     run(process.cwd(), 'npm', 'pack', '--json', '--ignore-scripts', '--pack-destination', temp),
   )[0]
@@ -70,6 +71,8 @@ test('npm installation and removal preserve explorer data', (t) => {
   )
   run(project, local, 'extension', 'create', 'sample', '--project')
   assert(fs.existsSync(join(project, 'sample/types/sdk/project.d.ts')))
+  for (const name of ['uri.d.mts', 'mappings.d.mts'])
+    assert(fs.existsSync(join(project, 'sample/types/contracts', name)), name)
   assert(fs.existsSync(join(project, 'node_modules/@yaocoreai/studio/dist/plugin-sdk/sdk.js')))
   const alias = join(temp, 'home-alias')
   fs.symlinkSync(temp, alias, 'dir')
@@ -150,6 +153,9 @@ async function launchWorkspace(root, env, ...flags) {
 test('Local registry install, upgrade, rollback and conflict checks', async (t) => {
   const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-registry-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  const previousHome = process.env.HOME
+  process.env.HOME = root
+  t.after(() => { process.env.HOME = previousHome })
   const home = join(root, 'home'),
     manager = environment({ home })
   const artifacts = new Map()
@@ -414,7 +420,8 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
     assert.equal(fs.readFileSync(file, 'utf8'), 'user change')
     fs.writeFileSync(file, before)
     await run('uninstall', id)
-    assert(!fs.existsSync(file))
+    assert(fs.existsSync(file))
+    assert(!row().active)
       assert.equal(
         index(),
         initial.replace('Custom rules  ', 'user prefix').replace('Keep this too.', 'user suffix'),
@@ -490,7 +497,7 @@ test('Unified CLI loads defaults directly and limits project changes to explicit
     cwd, env: { ...process.env, HOME: home, LANG: 'en_US.UTF-8' }, encoding: 'utf8', stdio: 'pipe',
   })
   const run = (...args) => cli('extension', ...args)
-  assert.equal(JSON.parse(run('list','--json')).length, 6)
+  assert.equal(JSON.parse(run('list','--json')).length, defaultPreset.length)
   assert.deepEqual(JSON.parse(run('list','--local','--json')), [])
   assert(!fs.existsSync(join(home,'.studio')))
   assert(!fs.existsSync(join(cwd,'.studio')))

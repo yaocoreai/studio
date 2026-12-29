@@ -10,7 +10,7 @@ import { Vault } from './vault'
 import { deadline, useActivity, lockAccess, useAccess } from './access'
 import Preferences from './preferences'
 import { useState } from 'react'
-import { Counts, useStatistics } from './statistics'
+import { Counts } from './statistics'
 import { LockKeyhole, LockKeyholeOpen } from 'lucide-react'
 import { definePlugin, useCommand, useStudio, useTranslation } from '@studio/sdk'
 import { Button, IconButton, Modal } from '@studio/ui'
@@ -38,7 +38,7 @@ function Status() {
   const access = useAccess()
   return (
     <div className="flex flex-col items-start gap-4">
-      <Counts key={access?.id} />
+      <Counts key={access?.id} token={access?.token} />
       <Button variant="outline" onClick={() => s.run('privacy.open')}>
         {access ? "Manage access" : "Open vault"}
       </Button>
@@ -48,8 +48,7 @@ function Status() {
 function PrivacyOverlay() {
   useActivity()
   const [open, setOpen] = useState(false)
-  const access = useAccess()
-  useStatistics(access?.token)
+  const access = useAccess(true)
   const [enrolling, enroll] = useState('')
   useKeybinding('privacy.lock', () => lockAccess())
   useKeybinding('privacy.vault', () => setOpen(true))

@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import { join, resolve, delimiter } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn, spawnSync } from 'node:child_process'
-import { digest } from '../../packages/services/environment.mjs'
+import { hash } from '../../packages/services/files.mjs'
 import { updateExtensions } from '../../packages/cli/update.mjs'
 import * as tar from 'tar'
 
@@ -130,11 +130,12 @@ esac
   fs.writeFileSync(join(global, 'storage/data'), 'fixture user data')
   const guide = join(cwd, 'AGENTS.md')
   fs.writeFileSync(guide, 'fixture\n<!-- studio:begin -->\nold index\n<!-- studio:end -->\n')
+  const stored = () => join(global, 'store', JSON.parse(fs.readFileSync(join(global, 'extensions.lock.json'))).entries['plugin:demo'].hash, 'plugin.json')
   const originals = [
     guide,
     manifest,
     join(pkg, skill),
-    join(global, 'plugins/demo/plugin.json'),
+    stored(),
     join(global, 'extensions.lock.json'),
     join(global, 'config.json'),
     join(global, 'storage/data'),
@@ -167,7 +168,7 @@ function pause(point){
   throw Error('fixture timed out at '+point)
 }
 fs.renameSync=(from,to)=>{
-  if(phase==='fault' && to===home+'/.studio/plugins/demo' && from.includes('/.updating/previous-'))
+  if(phase==='fault' && to===home+'/.studio/extensions.lock.json' && from.includes('/.updating/previous-'))
     throw Error('simulated restore failure')
   const result=rename(from,to)
   if(phase==='hold' && to===home+'/.studio/.updating')pause('locked')
@@ -254,15 +255,15 @@ fs.renameSync=(from,to)=>{
   // Simulate a stopped coordinator after one replacement and before commit.
   const mutex = join(global, '.updating')
   const saved = join(mutex, 'previous-0')
-  const live = join(global, 'plugins/demo')
+  const live = join(global, 'extensions.lock.json')
   const identity = (path) => {
     const { dev, ino } = fs.statSync(path, { bigint: true })
     return dev + '-' + ino
   }
-  fs.mkdirSync(join(mutex, 'next/plugins'), { recursive: true })
+  fs.mkdirSync(join(mutex, 'next'), { recursive: true })
   fs.renameSync(live, saved)
-  fs.mkdirSync(live)
-  fs.writeFileSync(join(live, 'partial'), 'not committed')
+  const partialLock = JSON.stringify({format:1,entries:{}})
+  fs.writeFileSync(live, partialLock)
   const interrupted = {
     id: '00000000-0000-4000-a000-000000000001',
     program: pkg,
@@ -270,12 +271,12 @@ fs.renameSync=(from,to)=>{
     committed: false,
     moves: [
       {
-        name: 'plugins/demo',
+        name: 'extensions.lock.json',
         directory: false,
         original: identity(saved),
         replacement: identity(live),
-        oldHash: digest(saved),
-        newHash: digest(live),
+        oldHash: hash(fs.readFileSync(saved)),
+        newHash: hash(fs.readFileSync(live)),
       },
     ],
   }
@@ -295,11 +296,11 @@ fs.renameSync=(from,to)=>{
   assert.notEqual(cli('update').status, 0)
   assert(fs.existsSync(saved))
   fs.writeFileSync(journalFile, JSON.stringify(interrupted))
-  fs.appendFileSync(join(live, 'partial'), ' user edit')
+  fs.appendFileSync(live, ' user edit')
   assert.notEqual(cli('update').status, 0)
-  assert.match(fs.readFileSync(join(live, 'partial'), 'utf8'), /user edit/)
+  assert.match(fs.readFileSync(live, 'utf8'), /user edit/)
   assert(fs.existsSync(saved))
-  fs.writeFileSync(join(live, 'partial'), 'not committed')
+  fs.writeFileSync(live, partialLock)
   assert.equal(JSON.parse(ok('update', '--json')).recovered, true)
   restored()
   const committed = launch('committed')
@@ -321,7 +322,7 @@ fs.renameSync=(from,to)=>{
     assert.doesNotMatch(fs.readFileSync(script, 'utf8'), /old launcher/)
     ok('app', 'uninstall')
   }
-  const plugin = () => JSON.parse(fs.readFileSync(join(home, '.studio/plugins/demo/plugin.json')))
+  const plugin = () => JSON.parse(fs.readFileSync(stored()))
   ok('update')
   assert.equal(plugin().version, '1.0.0')
   assert.match(ok('update', '--all', '--dry-run'), /write/)

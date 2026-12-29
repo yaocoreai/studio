@@ -1,7 +1,6 @@
-export type Change = {
-  path: string
-  type: 'create' | 'change' | 'delete' | 'reset'
-}
+import { whileVisible } from './visibility'
+import { fileListener, type Change, type FileWatchScope } from './file-events'
+export type { Change, FileWatchScope } from './file-events'
 async function request(url: string, options: RequestInit) {
   const headers = new Headers(options.headers)
   headers.set('X-Studio', document.querySelector<HTMLMetaElement>('meta[name=studio]')!.content)
@@ -71,21 +70,62 @@ export async function writeStream(
     })
   ).json()
 }
-const listeners = new Set<(events: Change[]) => void>()
-let current: AbortController | undefined
+const listeners = new Set<ReturnType<typeof fileListener>>()
+let stopWatching: (() => void) | undefined
 function deliver(batch: Change[]) {
   for (const fn of listeners) {
     try {
-      fn(batch)
+      fn(batch, foreground)
     } catch (e) {
       console.error(e)
     }
   }
 }
-async function listen(signal: AbortSignal, channel?: BroadcastChannel) {
+// Keep the shared notification stream across tab switches. Never invoke
+// hidden viewers. Coalesce paths until the view can consume changes again.
+let foreground = false
+function connectWatch() {
+  let controller: AbortController | undefined
+  const disconnect = () => {
+    controller?.abort()
+    controller = undefined
+    for (const listener of listeners) listener.clear()
+  }
+  const stop = whileVisible(signal => {
+    foreground = true
+    signal.addEventListener('abort', () => {
+      foreground = false
+      if (document.hidden) disconnect()
+    }, { once: true })
+    deliver([])
+    if (!controller) {
+      controller = new AbortController()
+      void shareWatch(controller.signal)
+    }
+  })
+  const hide = () => { if (document.hidden) disconnect() }
+  document.addEventListener('visibilitychange', hide)
+  window.addEventListener('pagehide', disconnect)
+  return () => {
+    document.removeEventListener('visibilitychange', hide)
+    window.removeEventListener('pagehide', disconnect)
+    stop()
+    disconnect()
+  }
+}
+async function listen(
+  signal: AbortSignal,
+  channel?: BroadcastChannel,
+  url = '/watch',
+  receive = deliver,
+  ready?: () => void,
+) {
+  const scoped = url !== '/watch'
   while (!signal.aborted) {
     try {
-      const reader = (await request('/watch', { signal }))
+      const response = await request(url, { signal })
+      ready?.()
+      const reader = response
         .body!.pipeThrough(new TextDecoderStream())
         .getReader()
       let partial = ''
@@ -98,10 +138,12 @@ async function listen(signal: AbortSignal, channel?: BroadcastChannel) {
           if (signal.aborted) return
           const batch: Change[] = JSON.parse(line)
           channel?.postMessage(batch)
-          deliver(batch)
+          receive(batch)
         }
       }
     } catch {}
+    // Explicit watches end when a path disappears or authorization is lost.
+    if (scoped) return
     if (!signal.aborted)
       await new Promise<void>((resolve) => {
         function finish() {
@@ -142,19 +184,45 @@ async function shareWatch(signal: AbortSignal) {
     await listen(signal)
   }
 }
-/** Requires watch and read permission. Dispose the returned subscription on unmount. */
-export function watchFiles(fn: (events: Change[]) => void) {
-  const listener = (events: Change[]) => fn(events)
+/**
+ * Observe one relative subtree without indexing it. Requires read and watch.
+ * Use only for cache invalidation. On unsupported hosts or stream loss,
+ * connected(false) means retained data must be revalidated. Dispose on unload.
+ */
+export function watchSubtree(path: string, invalidate: () => void, connected: (live: boolean) => void) {
+  const controller = new AbortController()
+  const { signal } = controller
+  const url = '/watch?' + new URLSearchParams({ directory: path || '.', recursive: '1' })
+  void listen(signal, undefined, url, invalidate, () => {
+    if (!signal.aborted) connected(true)
+  }).finally(() => {
+    if (!signal.aborted) connected(false)
+  })
+  return () => controller.abort()
+}
+
+/** Watch direct changes to up to 16 authorized directories, including project
+ * metadata outside the index. Requires watch and read. No child names are sent.
+ * Dispose the subscription when the view is hidden or unmounted. */
+export function watchDirectoryChanges(paths: string[], invalidate: () => void) {
+  const query = new URLSearchParams()
+  for (const path of paths) query.append('directory', path)
+  const controller = new AbortController()
+  if (paths.length) void listen(controller.signal, undefined, '/watch?' + query, invalidate)
+  return () => controller.abort()
+}
+
+/** Requires watch and read permission. Optional paths and subtrees filter before
+ * buffering. Resets reach every listener. Dispose the subscription on unmount. */
+export function watchFiles(fn: (events: Change[]) => void, scope?: FileWatchScope) {
+  const listener = fileListener(fn, scope)
   listeners.add(listener)
-  if (!current) {
-    current = new AbortController()
-    void shareWatch(current.signal)
-  }
+  stopWatching ??= connectWatch()
   return () => {
     listeners.delete(listener)
     if (!listeners.size) {
-      current?.abort()
-      current = undefined
+      stopWatching?.()
+      stopWatching = undefined
     }
   }
 }

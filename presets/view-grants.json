@@ -1,5 +1,7 @@
 {
   "layout": [
+    "native.approve",
+    "install.approve",
     "state.read",
     "state.write",
     "commands.send",
@@ -47,6 +49,16 @@
     "resource.links",
     "clipboard.write",
     "protection.viewer"
+  ],
+  "git": ["clipboard.write"],
+  "ux": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send",
+    "resource.links",
+    "clipboard.write"
   ],
   "document": [
     "state.read",

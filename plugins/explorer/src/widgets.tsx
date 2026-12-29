@@ -1,6 +1,7 @@
+import { useEffect } from 'react'
 import { ProjectCard } from './project-card'
 import { Star, History, Boxes } from 'lucide-react'
-import { useStudio, useTranslation, useData, type Item } from '@studio/sdk'
+import { useStudio, useTranslation, useQuery, useQueryClient, watchFiles, type Item } from '@studio/sdk'
 import { Button, EmptyState, FileIcon, IconButton, LoadingState, ErrorState } from '@studio/ui'
 
 function Resources({
@@ -92,12 +93,20 @@ export function Favorites() {
 export function Projects() {
   const s = useStudio(),
     t = useTranslation()
-  const { data, error } = useData(async () => {
-    const { folders } = await s.api('overview', { foldersOnly: true })
+  const cache = useQueryClient()
+  useEffect(() => watchFiles(events => {
+    if (events.some(e => e.type === 'reset' || !e.path.includes('/')))
+      cache.invalidate(['projects'])
+  }), [cache])
+  const { data, error } = useQuery({
+    key: ['projects'],
+    query: async signal => {
+    const { folders } = await s.api('overview', { foldersOnly: true }, signal)
     return (folders as Item[])
       .filter((item) => s.registry.get('project.types', { item }).length)
       .map((item) => ({ ...item, project: true }))
-  }, [s.registry, s.config.fileRules?.indexDirectories, s.config.fileRules?.indexFiles])
+    },
+  })
   if (!data)
     return error ? <ErrorState>{error}</ErrorState> : <LoadingState>Loading…</LoadingState>
   return <Resources icon={<Boxes />} cards items={data} empty={t("No projects yet")} />

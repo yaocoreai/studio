@@ -36,6 +36,7 @@ export async function serverProviders(catalog, opts) {
     filters = []
   const reserved = new Set([
     '/api',
+    '/install-review',
     '/control',
     '/instance',
     '/watch',

@@ -1,8 +1,8 @@
 import fs from 'node:fs'
-import { join, basename, isAbsolute } from 'node:path'
+import { join, dirname, basename, isAbsolute } from 'node:path'
 import { check } from '../contracts/index.mjs'
 import { managedProjectEnvironment, json, hash, atomic, userStudioHome, inside, exists } from './files.mjs'
-import { desktopInstances } from './control.mjs'
+import { desktopInstances, watchDesktopInstances } from './control.mjs'
 
 const invalid = 'Choose a folder.'
 const conflict = 'Folder list changed. Please try again.'
@@ -35,6 +35,52 @@ export function readFolders() {
     'Invalid recent folder',
   )
   return { recent, version: hash(JSON.stringify(recent)) }
+}
+
+// Watch the parent so atomic replacements of the recent list remain observable.
+export function waitForFolderChange(version, response) {
+  return new Promise((resolve, reject) => {
+    const watchers = []
+    let reconcile
+    function close() {
+      clearInterval(reconcile)
+      response.off('close', close)
+      for (const watcher of watchers) watcher.close()
+      resolve(false)
+    }
+    function changed() {
+      resolve(true)
+      close()
+    }
+    function failed(error) {
+      reject(error)
+      close()
+    }
+    if (response.destroyed) return close()
+    response.once('close', close)
+    try {
+      const file = settingsPath()
+      const dir = dirname(file)
+      const present = exists(dir)
+      watchers.push(fs.watch(present ? dir : dirname(dir), { persistent: false }, (_, name) => {
+        if (!name || name === (present ? basename(file) : basename(dir))) changed()
+      }).on('error', failed))
+      const instances = watchDesktopInstances(changed)
+      if (instances) watchers.push(instances.on('error', failed))
+      // A rapid replacement can be coalesced by the OS. Only reconcile the
+      // small local list while a menu is open, without rediscovering servers.
+      if (readFolders().version !== version) return changed()
+      reconcile = setInterval(() => {
+        try {
+          if (readFolders().version !== version) changed()
+        } catch (error) {
+          failed(error)
+        }
+      }, 2000).unref()
+    } catch (error) {
+      failed(error)
+    }
+  })
 }
 
 export function rememberFolder(root, version) {

@@ -13,7 +13,7 @@ try {
   registerWorker(mutex)
   const journal = json(join(mutex, 'release.json'))
   if (phase === 'prepare') {
-    const env = environment({ home: join(mutex, 'next') })
+    const env = environment({ home: join(mutex, 'next'), storeOwner: userStudioHome() })
     const previous = env.load()
     await updateEnvironment(
       env,

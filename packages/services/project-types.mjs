@@ -1,5 +1,17 @@
-import { allowsProjectEntry } from '../contracts/project.mjs'
+import { join } from 'node:path'
+import { allowsProjectEntry, projectMetadata } from '../contracts/project.mjs'
 import { matchContext } from '../contracts/contributions.mjs'
+
+// Resource discovery can probe a handful of declared children without listing all assets.
+function childrenAt(files, path) {
+  if (!files.entry) return new Map(files.list(path).map(f => [f.name, f]))
+  const cache = new Map()
+  function get(name) {
+    if (!cache.has(name)) cache.set(name, files.entry(join(path, name)))
+    return cache.get(name)
+  }
+  return { get, has: name => !!get(name) }
+}
 
 // Only follow explicit manifest paths. Structural matching stays in the root directory.
 export function identifyProject(plugins, files, item, saved) {
@@ -49,7 +61,7 @@ export function identifyProject(plugins, files, item, saved) {
         continue
       }
       try {
-        children ??= new Map(files.list(item.path).map((f) => [f.name, f]))
+        children ??= childrenAt(files, item.path)
         const has = (name, dir = false) => {
           const f = children.get(name)
           if (f?.blocked || f?.guarded) throw Error()
@@ -78,7 +90,9 @@ export function identifyProject(plugins, files, item, saved) {
           const meta = manifests.get(schema.file)
           if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return result('unsupported')
           // A different provider may support this same manifest version.
-          const entry = meta[schema.entryField]
+          const fields = projectMetadata(meta, schema)
+          if (!fields) return result('unsupported')
+          const entry = fields[schema.entryField]
           const name = typeof entry === 'string' && entry.replace(/^\.\//, '')
           if (
             Object.entries(schema.required || {}).some(([k, v]) => meta[k] !== v) ||
@@ -98,7 +112,7 @@ export function identifyProject(plugins, files, item, saved) {
                 entries = new Map()
                 break
               }
-              entries = new Map(files.list(folder.path).map((f) => [f.name, f]))
+              entries = childrenAt(files, folder.path)
             }
             const target = entries.get(parts.at(-1))
             if (target?.blocked || target?.guarded) return result('denied')

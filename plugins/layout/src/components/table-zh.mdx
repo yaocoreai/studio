@@ -1,0 +1,21 @@
+`AppTable` 也可以用 `DataTable` 导入。用 `getRowId` 指定稳定的行标识，这样调整顺序后选中状态仍跟随原记录。
+
+## 排序、选择与拖动
+
+在列定义中启用 `enableSorting`，表头设置 `allowSortReset`。点击数量列切换排序，清除排序后拖动行。点击行可展开详情。在列菜单里切换可见性和顺序。
+
+<Preview />
+
+## 树形数据
+
+<Additional />
+
+本地数据使用 `tree.getSubRows`。按需加载时组合使用 `shouldLoadChildren`、`onLoadChildren` 和 `isRowLoading`。展开区域展示详情时使用 `expandable.renderExpandedContent`。
+
+## 状态与远程数据
+
+受控的 `rowSelection` 要配合对应的回调，回调可能收到更新函数。远程排序时设置 `manualSorting` 并在排序改变后重新请求。拖动结束后在 `onDataReorder` 中保存新顺序。用 `isLoading`、`isError`、`errorMessage` 和 `emptyMessage` 表示请求状态。
+
+<Source />
+
+<Api />

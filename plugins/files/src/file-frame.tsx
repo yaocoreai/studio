@@ -42,7 +42,7 @@ export function useReadStart(
         clearTimeout(timer)
         start()
       } else latest.current(batch)
-    })
+    }, { paths: [item.path] })
     return () => {
       clearTimeout(timer)
       stop()
@@ -52,17 +52,15 @@ export function useReadStart(
   return enabled && (ready || !!item.sourceBlob)
 }
 
-export function useSmallView(item: Item, source: TextPreviewResult | undefined, allowed: boolean) {
+export function useFileRetention(item: Item, source: Pick<TextPreviewResult, 'protectedFields' | 'readOnlyReason'> | undefined, allowed: boolean) {
   useViewRetention(
     !!(
       allowed &&
       source &&
       !item.guarded &&
       !item.sourceBlob &&
-      !source.preview &&
       !source.protectedFields &&
-      !source.readOnlyReason &&
-      source.text.length <= 64 * 1024
+      !source.readOnlyReason
     ),
   )
 }

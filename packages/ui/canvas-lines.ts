@@ -5,7 +5,12 @@ const sides = ['left', 'right', 'top', 'bottom'] as const
 type Side = (typeof sides)[number]
 type Anchor = { id: string; side: Side; ratio: number }
 export type LineEnd = Point & { anchor?: Anchor }
-export type CanvasLine = { id: string; kind: LineKind; start: LineEnd; end: LineEnd }
+export type CanvasLine = {
+  id: string
+  kind: LineKind
+  start: LineEnd
+  end: LineEnd
+}
 type Windows = ReadonlyMap<string, Bounds>
 
 export function readCanvasLines(input: unknown): CanvasLine[] | null {
@@ -27,7 +32,11 @@ export function readCanvasLines(input: unknown): CanvasLine[] | null {
       anchor.ratio > 1
     )
       return null
-    return { x, y, anchor: { id: anchor.id, side: anchor.side, ratio: anchor.ratio } }
+    return {
+      x,
+      y,
+      anchor: { id: anchor.id, side: anchor.side, ratio: anchor.ratio },
+    }
   }
   const result: CanvasLine[] = []
   for (const line of input) {
@@ -67,13 +76,17 @@ export function resolveLines(lines: CanvasLine[], windows: Windows) {
   }))
 }
 
-export function lineBounds(lines: CanvasLine[]): Bounds[] {
-  return lines.map(({ start: a, end: b }) => ({
-    x: Math.min(a.x, b.x),
-    y: Math.min(a.y, b.y),
-    width: Math.abs(a.x - b.x),
-    height: Math.abs(a.y - b.y),
-  }))
+export function lineBounds(lines: CanvasLine[], windows?: Windows): Bounds[] {
+  const paths = windows
+    ? routeLines(lines, windows).map((route) => route.points)
+    : lines.map((l) => [l.start, l.end])
+  return paths.map((points) => {
+    const xs = points.map((p) => p.x),
+      ys = points.map((p) => p.y)
+    const x = Math.min(...xs),
+      y = Math.min(...ys)
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y }
+  })
 }
 
 // Shift constrains the ray first. Intersect it with the edge so snapping keeps the angle.
@@ -118,4 +131,183 @@ export function snapEnd(raw: Point, windows: Windows, zoom: number, origin?: Poi
     }
   }
   return closest
+}
+
+const distance = (a: Point, b: Point) => Math.hypot(b.x - a.x, b.y - a.y)
+
+// Clip a segment against the open interior. Travel along the clearance boundary is legal.
+function crosses(a: Point, b: Point, box: Bounds) {
+  let enter = 0,
+    exit = 1
+  for (const axis of ['x', 'y'] as const) {
+    const lo = box[axis],
+      hi = lo + (axis === 'x' ? box.width : box.height)
+    const delta = b[axis] - a[axis]
+    if (!delta) {
+      if (a[axis] <= lo + 1e-8 || a[axis] >= hi - 1e-8) return false
+    } else {
+      const t = (lo - a[axis]) / delta,
+        u = (hi - a[axis]) / delta
+      enter = Math.max(enter, Math.min(t, u))
+      exit = Math.min(exit, Math.max(t, u))
+    }
+  }
+  return enter < exit
+}
+
+function orthogonal(a: Point, b: Point, boxes: Bounds[]) {
+  const clear = (p: Point, q: Point) => !boxes.some((box) => crosses(p, q, box))
+  if ((a.x === b.x || a.y === b.y) && clear(a, b)) return [a, b]
+  for (const corner of [
+    { x: a.x, y: b.y },
+    { x: b.x, y: a.y },
+  ]) {
+    if (clear(a, corner) && clear(corner, b)) return [a, corner, b]
+  }
+  // Search only rows and columns touching obstacle edges. The incoming axis
+  // matters because a turn costs more than continuing straight.
+  const xs = [...new Set([a.x, b.x, ...boxes.flatMap((r) => [r.x, r.x + r.width])])].sort(
+    (x, y) => x - y,
+  )
+  const ys = [...new Set([a.y, b.y, ...boxes.flatMap((r) => [r.y, r.y + r.height])])].sort(
+    (x, y) => x - y,
+  )
+  type Step = {
+    i: number
+    j: number
+    horizontal: boolean
+    cost: number
+    score: number
+    prev?: Step
+  }
+  const queue: Step[] = []
+  const best = new Map<number, number>()
+  function push(i: number, j: number, horizontal: boolean, cost: number, prev?: Step) {
+    const key = 2 * (j * xs.length + i) + Number(horizontal)
+    if (cost >= (best.get(key) ?? Infinity)) return
+    best.set(key, cost)
+    const score = cost + Math.abs(xs[i] - b.x) + Math.abs(ys[j] - b.y)
+    let l = 0,
+      r = queue.length
+    while (l < r) {
+      const mid = (l + r) >>> 1
+      if (queue[mid].score > score) l = mid + 1
+      else r = mid
+    }
+    queue.splice(l, 0, { i, j, horizontal, cost, score, prev })
+  }
+  push(xs.indexOf(a.x), ys.indexOf(a.y), true, 0)
+  while (queue.length) {
+    const s = queue.pop()!
+    if (s.cost !== best.get(2 * (s.j * xs.length + s.i) + Number(s.horizontal))) continue
+    const p = { x: xs[s.i], y: ys[s.j] }
+    if (p.x === b.x && p.y === b.y) {
+      const path = [p]
+      for (let t: Step | undefined = s; t?.prev; t = t.prev) {
+        if (!t.prev.prev || t.horizontal !== t.prev.horizontal)
+          path.push({ x: xs[t.prev.i], y: ys[t.prev.j] })
+      }
+      return path.reverse()
+    }
+    for (const [i, j] of [
+      [s.i - 1, s.j],
+      [s.i + 1, s.j],
+      [s.i, s.j - 1],
+      [s.i, s.j + 1],
+    ]) {
+      if (xs[i] === undefined || ys[j] === undefined) continue
+      const q = { x: xs[i], y: ys[j] },
+        h = j === s.j
+      if (clear(p, q))
+        push(i, j, h, s.cost + distance(p, q) + (s.prev && h !== s.horizontal ? 24 : 0), s)
+    }
+  }
+}
+
+type Route = { points: Point[]; radius: number }
+export function routeLines(lines: CanvasLine[], windows: Windows): Route[] {
+  const lanes = new Map<string, number>()
+  const boxes = [...windows.values()]
+  return lines.map(({ start, end }) => {
+    if (!start.anchor && !end.anchor && !boxes.some((box) => crosses(start, end, box)))
+      return { points: [start, end], radius: 0 }
+    const source = start.anchor && windows.get(start.anchor.id)
+    const target = end.anchor && windows.get(end.anchor.id)
+    const key = JSON.stringify([start.anchor?.id, end.anchor?.id].sort())
+    const count = lanes.get(key) ?? 0
+    lanes.set(key, count + 1)
+    const offset = Math.ceil(count / 2) * (count % 2 ? 1 : -1) * 10
+    const pairs: [Side, Side][] = []
+    if (source && target && source !== target) {
+      const dx = Math.max(target.x - source.x - source.width, source.x - target.x - target.width)
+      const dy = Math.max(target.y - source.y - source.height, source.y - target.y - target.height)
+      if (dx > 0) pairs.push(source.x < target.x ? ['right', 'left'] : ['left', 'right'])
+      if (dy > 0) pairs.push(source.y < target.y ? ['bottom', 'top'] : ['top', 'bottom'])
+      if (dy > dx) pairs.reverse()
+    }
+    pairs.push([start.anchor?.side ?? 'left', end.anchor?.side ?? 'right'])
+    function port(p: LineEnd, side: Side, pad: number) {
+      const box = p.anchor && windows.get(p.anchor.id)
+      if (!box || !p.anchor) return [p, p]
+      const size = side === 'left' || side === 'right' ? box.height : box.width
+      const ratio = Math.min(1, Math.max(0, p.anchor.ratio + offset / Math.max(1, size)))
+      const edge = resolveEnd({ ...p, anchor: { ...p.anchor, side, ratio } }, windows)
+      return [
+        edge,
+        {
+          x: edge.x + (side === 'left' ? -pad : side === 'right' ? pad : 0),
+          y: edge.y + (side === 'top' ? -pad : side === 'bottom' ? pad : 0),
+        },
+      ]
+    }
+    for (const [from, to] of pairs) {
+      for (const pad of [16 + Math.min(count, 5) * 6, 6, 1]) {
+        const obstacles = boxes.map((r) => ({
+          x: r.x - pad,
+          y: r.y - pad,
+          width: r.width + 2 * pad,
+          height: r.height + 2 * pad,
+        }))
+        const [a, p] = port(start, from, pad),
+          [b, q] = port(end, to, pad)
+        if (boxes.some((r) => crosses(a, p, r) || crosses(b, q, r))) continue
+        if (obstacles.some((r) => crosses(p, p, r) || crosses(q, q, r))) continue
+        const middle = orthogonal(p, q, obstacles)
+        if (!middle) continue
+        const points: Point[] = []
+        for (const point of [a, ...middle, b]) {
+          const last = points.at(-1),
+            prev = points.at(-2)
+          if (last && !distance(last, point)) continue
+          if (
+            prev &&
+            last &&
+            ((prev.x === last.x && last.x === point.x) || (prev.y === last.y && last.y === point.y))
+          )
+            points.pop()
+          points.push(point)
+        }
+        if (points.length > 1) return { points, radius: Math.min(14, pad * 2) }
+      }
+    }
+    return { points: [start, end], radius: 0 }
+  })
+}
+
+export function roundedPath(points: Point[], radius: number) {
+  const xy = (p: Point) => p.x + ' ' + p.y
+  let d = 'M' + xy(points[0])
+  for (let i = 1; i < points.length - 1; i++) {
+    const a = points[i - 1],
+      b = points[i],
+      c = points[i + 1]
+    const r = Math.min(radius, distance(a, b) / 2, distance(b, c) / 2)
+    const toward = (p: Point) =>
+      xy({
+        x: b.x + ((p.x - b.x) * r) / distance(b, p),
+        y: b.y + ((p.y - b.y) * r) / distance(b, p),
+      })
+    d += ' L' + toward(a) + ' Q' + xy(b) + ' ' + toward(c)
+  }
+  return d + ' L' + xy(points[points.length - 1])
 }

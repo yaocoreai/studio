@@ -9,8 +9,8 @@ const tools = [
   ['studio.skill', 'Read an enabled extension guide', { target: string }, ['target']],
   [
     'studio.call',
-    'Call a service by id, or a URI by operation. Use read and write on the same studio://file URI with optional #L2-L5 or #L2C1-L5C3. Supply payload.text and payload.revision for write.',
-    { id: string, uri: string, operation: string, payload: { type: 'object' } },
+    'Call a service by id, or a URI by operation. Use read and write on the same studio://file URI with optional #L2-L5 or #L2C1-L5C3. Supply payload.text and payload.revision for write. On PROJECT_CONFIRMATION_REQUIRED ask the user, then repeat the identical call with confirmed=true only after approval.',
+    { confirmed:{type:'boolean'}, id: string, uri: string, operation: string, payload: { type: 'object' } },
   ],
 ].map(([name, description, properties, required = []]) => ({
   name,
@@ -47,7 +47,7 @@ export async function bridgeCommand(cmd, args, v, opts, runtime) {
       payload = write ? { text: body, revision: v.revision } : JSON.parse(body)
     }
     const result = await call(
-      file ? { operation, uri, payload } : { id: args[1] + '.' + args[2], payload },
+      file ? { operation, uri, payload } : { id: args[1] + '.' + args[2], payload, confirmed:v.yes },
     )
     return report(file ? "File " + operation : "Service result", result, v.json)
   }

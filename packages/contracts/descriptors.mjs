@@ -142,7 +142,9 @@ export function validateDescriptors(m) {
         ['service', 'action', 'context', 'event'].includes(r.kind ?? 'service'),
     )
     check(['read', 'write', 'pure', 'interactive'].includes(r.effect ?? 'pure'))
-    check((r.kind === 'action') === (r.runtime === 'view'))
+    if (r.kind === 'event' && r.runtime === 'view')
+      check(m.viewBundle && r.input?.type === 'object', 'View events require a view and object input')
+    else check((r.kind === 'action') === (r.runtime === 'view'))
     if (r.kind === 'event')
       check(r.output?.type === 'string' && r.effect !== 'write', 'Invalid event revision')
     if (r.kind === 'context') check(r.effect !== 'write' && r.output, 'Invalid context')
@@ -279,6 +281,6 @@ export function grantedHostServices(m, permissions) {
       (m.portable && service === 'unpack' && permissions?.includes('write')) ||
       (service === 'pluginStorage' && permissions?.includes('plugin.storage.read')) ||
       service === 'execute' ||
-      (['toggle', 'extension','manageFolders','skillText','connectDiscovery','reference'].includes(service) && permissions?.includes('manage')),
+      (['toggle', 'extension','nativeTrust','installReview','manageFolders','skillText','connectDiscovery','reference'].includes(service) && permissions?.includes('manage')),
   )
 }

@@ -32,7 +32,7 @@ test('Workspace renders a nested, paged extension tree without materializing vir
       cwd: temp,
       env: { ...process.env, NODE_PATH: resolve('node_modules') },
     })
-  cli('create', 'vendor')
+  cli('create', 'vendor', '--standalone')
   const file = join(temp, 'vendor/plugin.json')
   const string = { type: 'string' }
   const object = (properties) => ({ type: 'object', properties })
@@ -123,7 +123,7 @@ test('Workspace renders a nested, paged extension tree without materializing vir
         await explorer.getByText('Properties',{exact:true}).click()
         await explorer.getByRole('dialog').getByText('studio://file' + root + '/Test%20%231.txt',{exact:true}).waitFor()
         await page.keyboard.press('Escape')
-        await one.click({modifiers:['Meta']})
+        assert.equal(await tree.getByRole('treeitem',{selected:true}).count(),1)
         await tree.getByText('Store #1.site',{exact:true}).click({modifiers:['Meta']})
         await one.click({button:'right'})
         await explorer.getByText('Copy AI instructions',{exact:true}).click()

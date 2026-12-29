@@ -147,26 +147,26 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
     if (!response.ok) throw Error(result.error)
     return result.value
   }
-  fs.mkdirSync(join(root, 'empty.ai'))
-  fs.mkdirSync(join(root, 'valid.AI'))
-  fs.writeFileSync(join(root, 'valid.AI', 'index.mdx'), '# Demo')
-  fs.writeFileSync(join(root, 'file.ai'), 'vector')
+  fs.mkdirSync(join(root, 'empty.ax'))
+  fs.mkdirSync(join(root, 'valid.AX'))
+  fs.writeFileSync(join(root, 'valid.AX', 'index.mdx'), '# Demo')
+  fs.writeFileSync(join(root, 'file.ax'), 'vector')
   const projects = async () =>
-    (await api('search', { query: '.ai', kind: 'project' })).map((i) => i.path)
+    (await api('search', { query: '.ax', kind: 'project' })).map((i) => i.path)
   const entries = await api('list')
-  assert.equal(entries.find((i) => i.name === 'empty.ai').projectState, 'directory')
-  assert.equal(entries.find((i) => i.name === 'file.ai').projectType, undefined)
-  assert.equal(entries.find((i) => i.name === 'valid.AI').projectType, 'document:ai')
-  assert.deepEqual(await projects(), ['valid.AI'])
+  assert.equal(entries.find((i) => i.name === 'empty.ax').projectState, 'directory')
+  assert.equal(entries.find((i) => i.name === 'file.ax').projectType, undefined)
+  assert.equal(entries.find((i) => i.name === 'valid.AX').projectType, 'document:ai')
+  assert.deepEqual(await projects(), ['valid.AX'])
   const paths = async (query, options = {}) =>
     (await api('search', { query, ...options })).map((r) => r.path).sort()
-  assert.equal(entries.find((i) => i.name === 'valid.AI').presentation, 'package')
-  assert.deepEqual(await paths('valid'), ['valid.AI'])
-  assert.deepEqual(await paths('.ai', { kind: 'openable' }), ['file.ai', 'valid.AI'])
-  assert.deepEqual(await paths('.ai', { kind: 'directory' }), ['empty.ai'])
+  assert.equal(entries.find((i) => i.name === 'valid.AX').presentation, 'package')
+  assert.deepEqual(await paths('valid'), ['valid.AX'])
+  assert.deepEqual(await paths('.ax', { kind: 'openable' }), ['file.ax', 'valid.AX'])
+  assert.deepEqual(await paths('.ax', { kind: 'directory' }), ['empty.ax'])
   assert.deepEqual(await paths('index.mdx'), [])
-  assert.deepEqual(await paths('index.mdx', { mode: 'filesystem' }), ['valid.AI/index.mdx'])
-  assert.deepEqual(await paths('index.mdx', { scope: 'valid.AI' }), ['valid.AI/index.mdx'])
+  assert.deepEqual(await paths('index.mdx', { mode: 'filesystem' }), ['valid.AX/index.mdx'])
+  assert.deepEqual(await paths('index.mdx', { scope: 'valid.AX' }), ['valid.AX/index.mdx'])
   await assert.rejects(paths('valid', { mode: 'invalid' }))
   for (const [dir, id] of [[true, 'folder-browser'], [false, 'basic-file']]) {
     const mappings = await change('*', id, dir, 'explorer')
@@ -178,22 +178,22 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
   const { folders } = await api('overview', { foldersOnly: true })
   assert.deepEqual(
     folders.filter((i) => i.project).map((i) => i.path),
-    ['valid.AI'],
+    ['valid.AX'],
   )
   await assert.rejects(
-    api('chooseProject', { path: 'file.ai', projectType: 'document:ai' }),
+    api('chooseProject', { path: 'file.ax', projectType: 'document:ai' }),
   )
   await assert.rejects(
-    api('chooseProject', { path: 'empty.ai', projectType: 'document:ai' }),
+    api('chooseProject', { path: 'empty.ax', projectType: 'document:ai' }),
   )
-  fs.renameSync(join(root, 'valid.AI', 'index.mdx'), join(root, 'valid.AI', 'notes.txt'))
+  fs.renameSync(join(root, 'valid.AX', 'index.mdx'), join(root, 'valid.AX', 'notes.txt'))
   assert.deepEqual(await projects(), [])
-  await assert.rejects(change('.ai', 'ai', false, 'document'))
-  await assert.rejects(change('.ai', 'ai', 'true', 'document'))
+  await assert.rejects(change('.ax', 'ai', false, 'document'))
+  await assert.rejects(change('.ax', 'ai', 'true', 'document'))
   await assert.rejects(change('.md', 'markdown', true))
-  const project = await change('.ai', 'ai', true, 'document')
-  assert.equal(project[key('.ai', true)].id, 'ai')
-  await change('.ai', null, true)
+  const project = await change('.ax', 'ai', true, 'document')
+  assert.equal(project[key('.ax', true)].id, 'ai')
+  await change('.ax', null, true)
   await change('.md', 'markdown')
   const both = await change('.svg', 'text-editor')
   assert.equal(both[key('.md')].id, 'markdown')
@@ -211,7 +211,7 @@ test('Viewer examples in all plugin development skills and runtime guides use va
   const guides = ['', '.zh', '.ja', '.ko', '.de'].map(
     (lang) => 'packages/cli/guides/development' + lang + '.md',
   )
-  for (const file of [...guides, 'docs/runtime.ai/index.mdx', 'docs/runtime.ai/index-zh.mdx']) {
+  for (const file of [...guides, 'docs/runtime.ax/index.mdx', 'docs/runtime.ax/index-zh.mdx']) {
     const text = readFileSync(file, 'utf8')
     for (const symbol of [
       'registry.resolve',
@@ -248,12 +248,12 @@ test('File and project extensions occupy separate choices even when IDs and suff
         owner,
         id,
         role: id === 'main' ? 'primary' : 'alternative',
-        match: { dir, extensions: ['.ai'] },
+        match: { dir, extensions: ['.ax'] },
         view: () => null,
       })
-    saved[JSON.stringify([slot, dir, '.ai'])] = { owner, id: 'optional' }
+    saved[JSON.stringify([slot, dir, '.ax'])] = { owner, id: 'optional' }
   }
-  const resolve = (dir) => reg.resolve(slot, { item: { dir, ext: '.ai' } }, saved)
+  const resolve = (dir) => reg.resolve(slot, { item: { dir, ext: '.ax' } }, saved)
   for (const dir of [true, false]) {
     const result = resolve(dir)
     assert.equal(result.current.id, 'optional')
@@ -296,7 +296,7 @@ test('Concrete project viewers follow the resolved owner, including removal and 
   const reg = new Registry(),
     slot = 'resource.views'
   reg.define({ ...policy, id: slot, mapping: { keys: ['item.dir', 'item.ext'] } })
-  const match = { dir: true, extensions: ['.ai'] }
+  const match = { dir: true, extensions: ['.ax'] }
   const type = (owner) => reg.add({ slot: 'project.types', id: 'project', owner, match })
   const off = type('one')
   type('two')
@@ -320,8 +320,8 @@ test('Concrete project viewers follow the resolved owner, including removal and 
   })
   const item = {
     dir: true,
-    ext: '.ai',
-    path: 'Sketch.ai',
+    ext: '.ax',
+    path: 'Sketch.ax',
     projectState: 'resolved',
     projectType: 'one:project',
   }
@@ -336,7 +336,7 @@ test('Concrete project viewers follow the resolved owner, including removal and 
       slot,
       { item: { ...item, ...overrides } },
       {
-        '["resource.views",true,".ai"]': { owner: 'two', id: 'viewer' },
+        '["resource.views",true,".ax"]': { owner: 'two', id: 'viewer' },
       },
     )
   assert.deepEqual(

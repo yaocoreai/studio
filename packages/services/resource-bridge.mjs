@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { parseResourceRange } from '../contracts/uri.mjs'
 import { dirname, resolve } from 'node:path'
 import { check } from '../contracts/index.mjs'
@@ -47,9 +48,15 @@ export function resourceBridge({
   bindings,
   services,
   projectAt,
+  external,
+  allowed = () => false,
+  canConfirm = () => false,
   hasDraft = () => false,
 }) {
-  return async ({ channel, operation, uri, id, payload = {}, project }, caller) => {
+  // These reminders cover only file-equivalent operations explicitly selected by a
+  // distribution provider. Never treat confirmation as a grant or identity proof.
+  const reminders=new Map()
+  return async ({ channel, operation, uri, id, payload = {}, project, confirmed }, caller) => {
     const view = channel === 'view'
     if (!view) check(['cli', 'mcp'].includes(channel), 'PERMISSION_DENIED')
     const plugins = snapshot().filter((p) => p.active)
@@ -79,7 +86,8 @@ export function resourceBridge({
         'studio://' + projectOwner + '/' + fileUri(resolve(root,item.path)).slice('studio://file/'.length)
     }
     check(!(id !== undefined && uri !== undefined), 'INVALID_INPUT')
-    if (operation === 'discover')
+    if (operation === 'discover') {
+      const delegated=external && allowed()
       return plugins.map((p) => ({
         id: p.id,
         externalOpen: !!p.externalOpen,
@@ -88,7 +96,7 @@ export function resourceBridge({
             (s) =>
               s.expose?.includes(channel) &&
               s.visibility !== 'private' &&
-              (s.runtime ?? 'host') === 'host',
+              ((s.runtime ?? 'host') === 'host' || (s.runtime==='server' && p.server && delegated)),
           )
           .map(({ id, input, output, protocol, resourceOperation, effect }) => ({
             id,
@@ -99,6 +107,7 @@ export function resourceBridge({
             effect,
           })),
       }))
+    }
     check(payload && typeof payload === 'object' && !Array.isArray(payload), 'INVALID_INPUT')
     let owner, row
     if (uri !== undefined) {
@@ -164,6 +173,26 @@ export function resourceBridge({
       check(typeof id === 'string' && !operation, 'INVALID_INPUT')
       owner = plugins.find((p) => p.id === id.split('.')[0])
       row = owner?.provides?.find((s) => owner.id + '.' + s.id === id && !s.resourceOperation)
+    }
+    if(!view && !operation && row?.runtime==='server' && external) {
+      check(row.expose?.includes(channel) && row.visibility!=='private','PERMISSION_DENIED')
+      check(typeof payload.project==='string' && payload.project.length>0 &&
+        !payload.project.split('/').some(x=>!x || x==='.' || x==='..' || x==='.studio') &&
+        !/[\\\x00-\x1f]/.test(payload.project),'INVALID_PROJECT')
+      if(allowed()) return external(owner,row,channel,payload,allowed)
+      check(owner.server && row.confirmOnce===true && row.expose?.includes(channel) &&
+        row.kind==='service' && row.visibility!=='private' && canConfirm(),'PERMISSION_DENIED')
+      check(!readonly || row.effect!=='write','READ_ONLY')
+      const key=createHash('sha256').update(JSON.stringify([channel,id,owner.generation,payload])).digest('hex')
+      if(confirmed!==true){
+        if(reminders.size>=64) reminders.delete(reminders.keys().next().value)
+        reminders.set(key,Date.now()+120000)
+        throw Error('PROJECT_CONFIRMATION_REQUIRED')
+      }
+      const expires=reminders.get(key)
+      reminders.delete(key)
+      check(expires>Date.now(),'CONFIRMATION_EXPIRED')
+      return external(owner,row,channel,payload,canConfirm)
     }
     check(
       (view

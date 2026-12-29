@@ -160,10 +160,11 @@ export function Review({
   }
   return (
     <>
-      <InlineMessage as="p" kind="status">
-        {!current
-          ? "Checking selection…"
-          : target.reveal
+      {!current ? (
+        <LoadingState compact>Checking selection…</LoadingState>
+      ) : (
+        <InlineMessage as="p" kind="status">
+          {target.reveal
             ? count
               ? "Found " + count + " redacted passages. Decrypt temporarily?"
               : "No redacted text in selection."
@@ -172,7 +173,8 @@ export function Review({
               : excluded.length
                 ? "All matches removed. The file will stay unchanged."
                 : scope + " contains no detected sensitive text."}
-      </InlineMessage>
+        </InlineMessage>
+      )}
       <small>
         {target.reveal
           ? "The original is visible only here and will not be saved."

@@ -34,9 +34,22 @@ export function readFilters(previewSettings) {
       slot: 'file.afterRead',
       partial: true,
       guardsPartial: true,
+      // Saved-file exports need the same field marker check as an ordinary full read.
+      createSavedGuard(path) {
+        if (!eligible(path)) return () => true
+        let carry = ''
+        return (text, final) => {
+          const complete = carry + text
+          carry = final ? '' : complete.slice(-32)
+          return !hasFields(complete)
+        }
+      },
       createRangeGuard: path => rangeGuard(path,previewSettings),
       match: () => true,
       apply: (path, result, context) => {
+        if (context?.snapshotPreview) {
+          return { ...result, text: modelText(result.text, previewSettings(), path) }
+        }
         if (context?.range && eligible(path)) {
           const settings = previewSettings()
           // Structured masks can shift offsets. Never return a misaligned selection.

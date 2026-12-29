@@ -11,7 +11,7 @@ import { rememberFolder, readFolders } from '../../packages/services/recent-fold
 import { discover } from '../../packages/services/control.mjs'
 import { manageFolders } from '../../packages/cli/mac-app.mjs'
 
-test('lazy cards, independent local clients and draft-safe preview eviction', async (t) => {
+test('lazy cards, independent local clients and draft-safe tab reuse and invalidation', async (t) => {
   const previous = process.env.HOME
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-retention-'))
   process.env.HOME = temp
@@ -26,7 +26,7 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
     fs.mkdirSync(root)
     fs.mkdirSync(join(root, 'FolderA'))
     fs.writeFileSync(join(root, 'Draft.unlisted'), 'before')
-    for (const id of ['One', 'Two']) fs.writeFileSync(join(root, id + '.md'), '# ' + id)
+    for (const id of ['One', 'Two', 'Three', 'Four']) fs.writeFileSync(join(root, id + '.md'), '# ' + id + (id === 'One' ? '\n\n' + 'x'.repeat(70000) : ''))
     const opts = {
       root,
       home,
@@ -71,7 +71,7 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
     await dashboard.locator('[data-widget]').evaluateAll((cards) =>
       cards.map((card) => [card.dataset.widget, card.style.getPropertyValue('--widget-span')]),
     ),
-    [['greeting', '12'], ['projects', '6'], ['ai.tasks', '6'], ['recent', '4'], ['favorites', '4'], ['privacy.status', '4']],
+    [['greeting', '12'], ['projects', '6'], ['ai.tasks', '6'], ['ux.tasks', '6'], ['recent', '4'], ['favorites', '4'], ['privacy.status', '4']],
   )
   assert.equal(await last.locator('iframe').count(), 0)
   await last.scrollIntoViewIfNeeded()
@@ -96,14 +96,37 @@ test('lazy cards, independent local clients and draft-safe preview eviction', as
   await draft.fill('Only in this tab')
   const dirty = ws.getByRole('tab', { name: /Draft.unlisted.*•/ })
   await dirty.waitFor()
+  let reads = 0
+  page.on('request', req => {
+    if (!req.url().endsWith('/api')) return
+    const { op, args } = req.postDataJSON() ?? {}
+    if (op === 'read' && args?.path === 'One.md') reads++
+  })
   const preview = ws.frameLocator('iframe[data-plugin=files]:visible')
-  for (const name of ['One', 'Two']) {
+  for (const name of ['One', 'Two', 'Three', 'Four']) {
     await select(name + '.md')
     await preview.getByRole('heading', { name, exact: true }).waitFor()
   }
   const views = ws.locator('iframe[data-plugin=files]')
-  assert.equal(await views.count(), 2)
-  await views.nth(1).waitFor({ state: 'detached', timeout: 18000 })
+  assert.equal(await views.count(), 4)
+  const initialReads = reads
+  assert(initialReads > 0)
+  await page.waitForTimeout(12500)
+  assert.equal(await views.count(), 4)
+  await select('One.md')
+  await preview.getByRole('heading', { name: 'One', exact: true }).waitFor()
+  await page.waitForTimeout(350)
+  assert.equal(reads, initialReads)
+  await select('Two.md')
+  fs.writeFileSync(join(a.root, 'One.md'), '# Changed')
+  await views.nth(3).waitFor({ state: 'detached' })
+  assert.equal(reads, initialReads)
+  await select('One.md')
+  await preview.getByRole('heading', { name: 'Changed', exact: true }).waitFor()
+  assert(reads > initialReads)
+  await ws.getByRole('tab', { name: 'One.md', exact: true }).hover()
+  await ws.getByRole('button', { name: 'Close One.md', exact: true }).click()
+  await views.nth(3).waitFor({ state: 'detached' })
   await dirty.click()
   assert.equal(await draft.inputValue(), 'Only in this tab')
   assert.equal(fs.readFileSync(join(a.root, 'Draft.unlisted'), 'utf8'), 'before')

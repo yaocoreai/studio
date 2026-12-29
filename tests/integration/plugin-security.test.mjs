@@ -1,3 +1,4 @@
+import defaultPreset from '../../presets/default.json' with { type: 'json' }
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -62,7 +63,7 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
   const lock = join(home, '.studio/extensions.lock.json')
   const install = ['extension', 'install', 'demo', '--global']
   const update = ['extension', 'update', 'demo', '--global']
-  assert.equal(doctor().plugins.length, 6)
+  assert.equal(doctor().plugins.length, defaultPreset.length)
   assert(!fs.existsSync(lock))
   fs.writeFileSync(join(dir, 'demo.html'), '<p>Demo</p>')
   const replacement = {
@@ -107,7 +108,7 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
   assert.equal(demo().findings[0].code, 'GRANT_MISMATCH')
   assert.match(denied(...update, '--yes'), /GRANT_MISMATCH/)
   fs.writeFileSync(lock, original)
-  const host = join(home, '.studio/plugins/demo/host.js')
+  const host = join(home, '.studio/store', state.entries['plugin:demo'].hash, 'host.js')
   const data = fs.readFileSync(host)
   fs.appendFileSync(host, '//changed')
   assert.equal(demo().level, 'blocked')

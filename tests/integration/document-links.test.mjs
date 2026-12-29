@@ -4,9 +4,9 @@ import { resolveDocumentLink } from '../../packages/ui/resolve-document-link.ts'
 
 test('Document paths use the source directory and preserve decoded anchors', () => {
   assert.deepEqual(resolveDocumentLink('doc.md','../next.md','/tmp/books'), {path:'/tmp/next.md',fragment:''})
-  const resolve = (href) => resolveDocumentLink('a/Book.ai/sub/doc.md', href)
+  const resolve = (href) => resolveDocumentLink('a/Book.ax/sub/doc.md', href)
   assert.deepEqual(resolve('../A%20B.htm#caf%C3%A9-1'), {
-    path: 'a/Book.ai/A B.htm',
+    path: 'a/Book.ax/A B.htm',
     fragment: 'café-1',
   })
   assert.deepEqual(resolve('../../Book.ai2/index.mdx#part#2'), {

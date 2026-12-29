@@ -80,15 +80,23 @@ try {
     assert(!fs.existsSync(join(target, 'node_modules/@studio/sdk')))
     console.log('Installed', id)
   }
-  const verifier = ids.find((id) => json(join(product, id, 'plugin.json')).server?.verifier)
+  const manifests = new Map(ids.map(id => [id, json(join(product, id, 'plugin.json'))]))
+  const settings = new Map(ids.map(id => [id, json(join(product, id, 'package.json')).studio]))
+  const servers = ids.filter(id => {
+    const meta = manifests.get(id)
+    return meta.server || meta.provides?.some(s => s.runtime === 'server') ||
+      settings.get(id).serverServices
+  })
+  const optionalNative = ids.filter(id => manifests.get(id).runtime === 'native')
+  const verifier = servers.find(id => manifests.get(id).server?.verifier)
   fs.writeFileSync(
     join(product, 'distribution.json'),
     JSON.stringify({
       product: { id: 'org.example.independent', version: '1.0.0', name: 'Independent' },
       extensions: ids,
-      servers: ids,
+      servers,
       verifier,
-      defaults: { viewGrants: json('presets/view-grants.json') },
+      defaults: { viewGrants: json('presets/view-grants.json'), optionalNative },
     }),
   )
   const keys = generateKeyPairSync('ed25519')
@@ -123,8 +131,12 @@ try {
   for (const id of ids) {
     const manifest = json(join(release, 'extensions', id, 'plugin.json'))
     assert(manifest.viewBundle && manifest.contributes.slots.length)
-    assert(manifest.viewStyles && fs.statSync(join(release, 'extensions', id, 'view.css')).size > 0)
-    assert(fs.existsSync(join(release, 'runtime/dist/providers', id + '.mjs')))
+    assert.equal(!!manifest.viewStyles, !!settings.get(id).styles, id)
+    if (manifest.viewStyles)
+      assert(fs.statSync(join(release, 'extensions', id, 'view.css')).size > 0)
+    assert.equal(fs.existsSync(join(release, 'runtime/dist/providers', id + '.mjs')), servers.includes(id))
+    if (optionalNative.includes(id))
+      assert(fs.existsSync(join(release, 'extensions', id, manifest.host)))
   }
   if (verifier) {
     const bin = join(release, 'runtime/node')

@@ -22,7 +22,7 @@ test('Localized project entry and explicitly opened base document edit independe
   saveLanguage('zh-CN')
   const root = join(temp, 'work')
   fs.mkdirSync(root)
-  fs.cpSync('docs/runtime.ai', join(root, 'runtime.ai'), { recursive: true })
+  fs.cpSync('docs/runtime.ax', join(root, 'runtime.ax'), { recursive: true })
   const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
   const app = await serve(opts, env, 0, true)
@@ -47,18 +47,19 @@ test('Localized project entry and explicitly opened base document edit independe
       )
       const file = 'iframe[data-plugin="files"][data-surface="page"]:visible'
       const windowAt = (i) => project.frameLocator(`[data-note="${i}"] ` + file)
-      const source = join(root, 'runtime.ai/index.mdx')
-      const translation = join(root, 'runtime.ai/index-zh.mdx')
+      const firstNewWindow = JSON.parse(fs.readFileSync(join(root, 'runtime.ax/index.json'), 'utf8')).canvas.nodes.length
+      const source = join(root, 'runtime.ax/index.mdx')
+      const translation = join(root, 'runtime.ax/index-zh.mdx')
       const original = fs.readFileSync(source, 'utf8')
       const translated = fs.readFileSync(translation, 'utf8')
       await ws
-        .getByRole('treeitem', { name: 'runtime.ai', exact: true })
+        .getByRole('treeitem', { name: 'runtime.ax', exact: true })
         .locator('.tree-name')
         .click()
       const primary = windowAt(0)
       await rendered(primary).getByRole('link', { name: 'English', exact: true }).click()
       await layout.getByRole('button', { name: labels.Open, exact: true }).last().click()
-      const secondary = windowAt(1)
+      const secondary = windowAt(firstNewWindow)
       await rendered(secondary)
         .getByRole('heading', { name: 'Studio runtime and verification', exact: true })
         .waitFor()
@@ -71,7 +72,7 @@ test('Localized project entry and explicitly opened base document edit independe
           (r) =>
             r.url().endsWith('/api') &&
             r.request().postDataJSON()?.op === 'save' &&
-            r.request().postDataJSON()?.args?.path === 'runtime.ai/' + path,
+            r.request().postDataJSON()?.args?.path === 'runtime.ax/' + path,
         )
         await page.keyboard.insertText(marker)
         assert((await saved).ok())
@@ -84,34 +85,44 @@ test('Localized project entry and explicitly opened base document edit independe
       assert(fs.readFileSync(translation, 'utf8').includes('EditedTranslation'))
       assert.equal(fs.readFileSync(source, 'utf8').replace('EditedBase', ''), original)
       // A denied directory read during automatic selection affects only that window.
-      const nested = join(root, 'runtime.ai/nested')
+      const nested = join(root, 'runtime.ax/nested')
       fs.mkdirSync(nested)
       fs.writeFileSync(join(nested, 'home.mdx'), '# Default')
+      let denied = 0
       await page.route('**/api', (route) => {
         const req = route.request().postDataJSON()
-        if (req?.op === 'list' && req.args?.path === 'runtime.ai/nested')
+        if (req?.op === 'list' && req.args?.path === 'runtime.ax/nested') {
+          denied++
           return route.fulfill({ status: 403, json: { error: 'Local access only' } })
+        }
         return route.continue()
       })
-      const meta = join(root, 'runtime.ai/studio.json')
+      const meta = join(root, 'runtime.ax/index.json')
       fs.writeFileSync(
         meta,
         JSON.stringify({
           ...JSON.parse(fs.readFileSync(meta, 'utf8')),
-          entry: './nested/home.mdx',
+          project:{...JSON.parse(fs.readFileSync(meta,'utf8')).project,entry:'./nested/home.mdx'},
         }),
       )
       await project.locator('[data-note="0"]').getByRole('button', { name: labels.Retry }).waitFor()
       await secondary.getByRole('button', { name: labels.Edit, exact: true }).waitFor()
+      const beforePlacement = denied
+      assert(beforePlacement > 0)
+      // Unrelated files must not invalidate a failed directory lookup.
+      fs.writeFileSync(join(root, 'runtime.ax/unrelated.mdx'), '# Another document')
+      await project.getByRole('treeitem', { name: 'unrelated.mdx', exact: true }).waitFor()
       // An explicit file from the project tree must be independent of the broken entry.
       await project
         .getByRole('treeitem', { name: 'index-zh.mdx', exact: true })
         .locator('.tree-name')
         .click()
-      await windowAt(2).getByRole('button', { name: labels.Edit, exact: true }).waitFor()
+      await windowAt(firstNewWindow + 1).getByRole('button', { name: labels.Edit, exact: true }).waitFor()
       await project.locator('.board-world[aria-busy="false"]').waitFor()
       await project.locator('[data-note="0"]').getByRole('button', { name: labels.Retry }).waitFor()
-      await project.getByRole('button', { name: labels['Fit all'], exact: true }).click()
+      await project.getByRole('button', { name: labels['Arrange windows'], exact: true }).click()
+      await project.getByRole('menuitem', { name: labels['Fit all'], exact: true }).click()
+      assert.equal(denied, beforePlacement, 'Saving a new window must not retry the denied entry')
       await page.unroute('**/api')
       await project.locator('[data-note="0"]').getByRole('button', { name: labels.Retry }).click()
       await rendered(primary).getByRole('heading', { name: 'Default', exact: true }).waitFor()

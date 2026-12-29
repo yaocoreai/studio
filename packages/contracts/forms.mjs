@@ -1,3 +1,13 @@
+// Persisted template IDs should not look like numeric contact data. Sample
+// another UUID before serialization, never change user values or filter rules.
+export function createResourceId() {
+  let id
+  do {
+    id = crypto.randomUUID()
+  } while (/\d{7}/.test(id))
+  return id
+}
+
 const validKey = (k) =>
   /^[a-zA-Z][\w-]{0,63}$/.test(k) && !Object.hasOwn(Object.prototype, k) && k !== 'prototype'
 const check = (v) => {

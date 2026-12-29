@@ -1,3 +1,4 @@
+import { newIndex } from '../../plugins/document/src/model.ts'
 import test from 'node:test'
 import { createServer } from 'node:http'
 import assert from 'node:assert/strict'
@@ -26,7 +27,7 @@ async function verifyLinks(t, readonly) {
   const { hash } = await import('../../packages/services/files.mjs')
   const root = join(temp, 'work')
   fs.mkdirSync(root)
-  const project = join(root, 'Book.ai')
+  const project = join(root, 'Book.ax')
   fs.mkdirSync(project)
   const table = [
     '| Name | Value | A | B | C | D | E | F | G | H | I | J |',
@@ -108,13 +109,13 @@ async function verifyLinks(t, readonly) {
     '<div style="height:2000px"></div><h1>End</h1><a href="https://example.invalid/docs">external</a>',
   )
   fs.writeFileSync(
-    join(project, 'canvas.json'),
+    join(project, 'index.json'),
     JSON.stringify({
-      version: 1,
-      nodes: [{ id: 'entry', component: 'Program', x: 10, y: 10, width: 480, height: 320 }],
+      ...newIndex('Study.ax'),
+      canvas: {lines:[],nodes: [{ id: 'entry', component: 'Program', x: 10, y: 10, width: 480, height: 320 }]},
     }),
   )
-  const original = fs.readFileSync(join(project, 'canvas.json'), 'utf8')
+  const original = fs.readFileSync(join(project, 'index.json'), 'utf8')
   const opts = { readonly, base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
   const app = await serve(opts, env, 0, true)
@@ -221,7 +222,7 @@ async function verifyLinks(t, readonly) {
             .frameLocator('iframe[sandbox~="allow-scripts"]'),
         )
       }
-      await ws.getByRole('treeitem', { name: 'Book.ai', exact: true }).locator('.tree-name').click()
+      await ws.getByRole('treeitem', { name: 'Book.ax', exact: true }).locator('.tree-name').click()
       const entry = windowAt(0)
         .frameLocator('[data-plugin="document"]')
         .frameLocator('iframe[sandbox~="allow-scripts"]')
@@ -231,12 +232,59 @@ async function verifyLinks(t, readonly) {
       await button.click()
       await entry.frameLocator('iframe[title="game"]').getByText('Speed 20').waitFor()
       await verifyLive(entry)
-      await canvas.getByRole('button', { name: 'Restore window', exact: true }).click()
+      const sidebar = canvas.locator('.project-side')
+      const restore = canvas.getByRole('button', {
+        name: 'Restore window',
+        exact: true,
+      })
+      const checkToolbar = async (maximized) => {
+        for (const name of [
+          'Zoom out',
+          /^\d+%$/,
+          'Zoom in',
+          'Arrange windows',
+          'Add element',
+        ]) {
+          const control = canvas.getByRole('button', { name, exact: true })
+          const requiresWrite = name === 'Add element'
+          assert.equal(
+            await control.isDisabled(),
+            maximized || (requiresWrite && readonly),
+            String(name),
+          )
+        }
+      }
+      await checkToolbar(true)
+      const zoom = canvas.getByRole('button', { name: /^\d+%$/ })
+      const initialZoom = await zoom.innerText()
+      for (const key of ['=', '-', '0']) {
+        await restore.press('ControlOrMeta+' + key)
+        assert.equal(await zoom.innerText(), initialZoom)
+      }
+      assert.equal(await sidebar.count(), 0)
+      await restore.click()
+      await sidebar.waitFor()
+      await checkToolbar(false)
+      await zoom.press('ControlOrMeta+=')
+      await canvas.getByRole('button', { name: '120%', exact: true }).waitFor()
+      await zoom.press('ControlOrMeta+-')
+      await canvas.getByRole('button', { name: initialZoom, exact: true }).waitFor()
+      await canvas.getByRole('button', { name: 'Maximize window', exact: true }).click()
+      await sidebar.waitFor({ state: 'hidden' })
+      await checkToolbar(true)
+      await restore.click()
+      await sidebar.waitFor()
       await canvas.getByRole('button', { name: 'Maximize window', exact: true }).waitFor()
-      assert.equal(fs.readFileSync(join(project, 'canvas.json'), 'utf8'), original)
+      assert.equal(fs.readFileSync(join(project, 'index.json'), 'utf8'), original)
       await follow(entry, 'chapter')
       const chapter = windowAt(1)
       await canvas.locator('.board-world[aria-busy="false"]').waitFor()
+      await visible(chapter.locator('#café-1'))
+      // Simulate a late layout change above the destination, before the reader interacts.
+      await chapter.locator('.markdown-preview').evaluate(el => {
+        el.style.overflowAnchor = 'none'
+        el.style.paddingTop = '500px'
+      })
       await visible(chapter.locator('#café-1'))
       await chapter.getByRole('link', { name: 'local' }).click()
       await visible(chapter.locator('#café'))
@@ -263,12 +311,15 @@ async function verifyLinks(t, readonly) {
       await visible(chapter.locator('#café-1'))
       assert.equal(await canvas.locator('[data-note]').count(), 3)
       const arrange = canvas.getByRole('button', { name: 'Arrange windows', exact: true })
-      assert.equal(await arrange.isDisabled(), readonly)
+      assert.equal(await canvas.getByRole('button', { name: 'Fit all' }).count(), 0)
+      await arrange.click()
+      assert.equal(await canvas.getByRole('menuitem', { name: 'Arrange in grid' }).isDisabled(), readonly)
+      await canvas.getByRole('menuitem', { name: 'Fit all' }).click()
       const add = canvas.getByRole('button', { name: 'Add element' })
       assert.equal(await add.isDisabled(), readonly)
       if (!readonly) {
         const positions = () =>
-          JSON.parse(fs.readFileSync(join(project, 'canvas.json'), 'utf8')).nodes
+          JSON.parse(fs.readFileSync(join(project, 'index.json'), 'utf8')).canvas.nodes
         const before = positions()
         await ws.getByRole('button', { name: 'Collapse sidebar' }).click()
         const projectFiles = canvas.getByRole('button', { name: 'Project files' })
@@ -308,9 +359,17 @@ async function verifyLinks(t, readonly) {
         await page.mouse.up()
         await canvas.locator('[data-line=right] [data-line-body]').waitFor({ state: 'attached' })
         await canvas.locator('.board-world[aria-busy="false"]').waitFor()
+        const drawn = canvas.locator('[data-line=right]')
+        assert.equal(await drawn.getAttribute('stroke-width'), '1')
+        assert.equal(await drawn.getAttribute('stroke'), 'currentColor')
+        assert.equal(await drawn.getAttribute('class'), 'text-blue-500')
+        // Short connections scale the open arrowhead down to avoid obscuring the line.
+        const head = await drawn.locator('path[transform]').evaluate(path => path.getBBox().width)
+        assert(head > 0 && head <= 6)
+        assert.equal(await drawn.locator('[data-line-body]').getAttribute('stroke-width'), '12')
         const [arrow] = JSON.parse(
-          fs.readFileSync(join(project, 'canvas.json'), 'utf8'),
-        ).studioLines
+          fs.readFileSync(join(project, 'index.json'), 'utf8'),
+        ).canvas.lines
         assert.equal(arrow.start.anchor.id, after[0].id)
         assert.equal(arrow.end.anchor.id, after[1].id)
         await arrange.click()
@@ -318,13 +377,14 @@ async function verifyLinks(t, readonly) {
         await canvas.locator('[data-note="1"][style*="top: 16px"]').waitFor()
         await canvas.locator('.board-world[aria-busy="false"]').waitFor()
         const target = await canvas.locator('[data-note="1"]').boundingBox()
-        const endX = Number(await canvas.locator('[data-line-body]').getAttribute('x2'))
-        assert(Math.abs(bounds.x + endX - target.x - target.width) < 2)
-        const chapterWindow = canvas.locator('[data-note="1"]')
-        await chapterWindow.getByRole('button', { name: 'Maximize window' }).click()
-        await chapterWindow.getByRole('button', { name: 'Restore window' }).waitFor()
+        assert.equal(await drawn.getAttribute('stroke'), '#A1A1AA')
+        const endX = await canvas.locator('[data-line-body]').evaluate(path => path.getPointAtLength(path.getTotalLength()).x)
+        assert(Math.abs(bounds.x + endX - target.x) < 2)
         await page.setViewportSize({ width: 1280, height: 720 })
       }
+      const chapterWindow = canvas.locator('[data-note="1"]')
+      await chapterWindow.getByRole('button', { name: 'Maximize window' }).click()
+      await chapterWindow.getByRole('button', { name: 'Restore window' }).waitFor()
       await follow(chapter, 'out')
       const tab = ws.frameLocator(file)
       await visible(tab.locator('#result'))
@@ -340,10 +400,10 @@ async function verifyLinks(t, readonly) {
       await verifyTable(tab)
       await follow(tab, 'next')
       await visible(tab.frameLocator('iframe[title="next.html"]').locator('#end'))
-      const saved = fs.readFileSync(join(project, 'canvas.json'), 'utf8')
+      const saved = fs.readFileSync(join(project, 'index.json'), 'utf8')
       if (readonly) assert.equal(saved, original)
       else {
-        assert.equal(JSON.parse(saved).nodes.length, 3)
+        assert.equal(JSON.parse(saved).canvas.nodes.length, 3)
         assert.doesNotMatch(saved, /navigationId|fragment/)
       }
       const html = tab.frameLocator('iframe[title="next.html"]')

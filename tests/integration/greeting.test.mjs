@@ -1,7 +1,7 @@
 import chinese from '../../languages/zh-CN/messages.json' with { type: 'json' }
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { message, dayNumber } from '../../plugins/dashboard/src/greeting-model.ts'
+import { message, dayNumber, nextGreetingDelay } from '../../plugins/dashboard/src/greeting-model.ts'
 
 test('greeting follows local time without an empty name separator', () => {
   for (const [h, m, title] of [
@@ -49,4 +49,10 @@ test('Translated greetings use the language pack for punctuation and word order'
       .replace('{greeting}', chinese['Good morning'])
       .replace('{name}', 'Jo'),
   )
+})
+
+test('greeting wakes at local period boundaries and midnight', () => {
+  assert.equal(nextGreetingDelay(new Date(2026, 1, 2, 4, 59, 59, 900)), 100)
+  assert.equal(nextGreetingDelay(new Date(2026, 1, 2, 9)), 150 * 60000)
+  assert.equal(nextGreetingDelay(new Date(2026, 1, 2, 23, 59)), 60000)
 })

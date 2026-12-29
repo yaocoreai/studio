@@ -44,7 +44,7 @@ function Editor({ item, initial }: { item: Item; initial: ProjectText }) {
     }
   }
   return (
-    <section
+    <section data-studio-check={error ? "failed" : "ready"}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -76,7 +76,7 @@ function Project({ item }: { item: Item }) {
     (signal) => projectFiles(studio, item.path).read(entry, signal),
     [item.path],
   )
-  if (error) return <div role="alert">{error}</div>
+  if (error) return <div data-studio-check="failed" role="alert">{error}</div>
   return data ? <Editor key={item.path} item={item} initial={data} /> : null
 }
 

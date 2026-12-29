@@ -20,7 +20,8 @@ export function pool({ native, root } = {}) {
       terminate(entry)
     }
   }
-  function run(name, code, request, transient = false, call, deactivate) {
+  function run(name, code, request, transient = false, call, deactivate, signal) {
+    signal?.throwIfAborted()
     let entry = children.get(name),
       source
     const trusted = native?.(name, code) === true
@@ -60,7 +61,8 @@ export function pool({ native, root } = {}) {
         }
         const job = jobs.get(m.id)
         if (!job) return
-        if (m.call) void job.dispatch(m.call)
+        if (m.cancelResource) job.cancelResource(m.cancelResource)
+        else if (m.call) void job.dispatch(m.call)
         else job(m)
       })
       const end = () => {
@@ -79,19 +81,25 @@ export function pool({ native, root } = {}) {
     entry.transient &&= transient
     return new Promise((resolve, reject) => {
       const id = randomUUID()
-      const timer = setTimeout(
-        () => {
-          if (children.get(name) === entry) {
-            if (entry.jobs.size === 1) stop(name)
-            else if (entry.child.connected) entry.child.send({ id, cancel: true }, () => {})
-          }
-          finish({ error: 'Extension timed out' })
-        },
-        entry.native ? 30000 : 3000,
-      )
+      const expire = () => {
+        if (children.get(name) === entry) {
+          if (entry.jobs.size === 1) stop(name)
+          else if (entry.child.connected) entry.child.send({ id, cancel: true }, () => {})
+        }
+        finish({ error: 'Extension timed out' })
+      }
+      const pending = new Map()
+      const cancel = () => {
+        for (const controller of pending.values()) controller.abort()
+        if (entry.child.connected) entry.child.send({ id, cancel: true }, () => {})
+      }
+      const timer =
+        entry.native && signal ? undefined : setTimeout(expire, entry.native ? 30000 : 3000)
       function finish(m) {
         if (!entry.jobs.has(id)) return
         clearTimeout(timer)
+        signal?.removeEventListener('abort', cancel)
+        for (const controller of pending.values()) controller.abort()
         entry.jobs.delete(id)
         if (m.held !== undefined) entry.held = m.held
         if (entry.transient && !entry.held && !entry.jobs.size && children.get(name) === entry) {
@@ -104,22 +112,56 @@ export function pool({ native, root } = {}) {
         if (m.error) reject(Error(m.error))
         else resolve(m.value)
       }
+      finish.cancelResource = (token) => pending.get(token)?.abort()
       let remaining = 32
       finish.dispatch = async ({ token, service, payload, version }) => {
         const reply = { token }
         try {
-          if (!call || --remaining < 0 || children.get(name) !== entry)
+          if (
+            !call ||
+            (!(
+              entry.native &&
+              signal &&
+              ['savedBytes', 'verifySaved', 'checkWrites', 'previewText'].includes(
+                service?.localResource,
+              )
+            ) &&
+              --remaining < 0) ||
+            children.get(name) !== entry
+          )
             throw Error('PERMISSION_DENIED')
-          reply.value = await call({ id: service, payload, version })
+          const controller = new AbortController()
+          pending.set(token, controller)
+          signal?.throwIfAborted()
+          let last = -Infinity
+          const onProgress = (value) => {
+            if (
+              controller.signal.aborted ||
+              !entry.child.connected ||
+              performance.now() - last < 100
+            )
+              return
+            last = performance.now()
+            entry.child.send({ id, progress: { token, value } }, () => {})
+          }
+          reply.value = await call({
+            id: service,
+            payload,
+            version,
+            signal: controller.signal,
+            onProgress,
+          })
         } catch (error) {
           reply.error = /^[A-Z_]+$/.test(error.message) ? error.message : 'SERVICE_FAILED'
         }
+        pending.delete(token)
         if (entry.jobs.has(id) && entry.child.connected)
           entry.child.send({ id, reply }, (error) => {
             if (error) finish({ error: 'Extension communication failed' })
           })
       }
       entry.jobs.set(id, finish)
+      signal?.addEventListener('abort', cancel, { once: true })
       entry.child.send({ id, source, request }, (e) => {
         if (e) finish({ error: e.message })
       })

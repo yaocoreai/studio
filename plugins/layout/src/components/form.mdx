@@ -1,0 +1,27 @@
+`AppForm` (alias `Form`) binds field paths to `defaultValues`. Declare controls in `fields` and buttons in `actions`.
+
+## Container width and density
+
+AppForm uses one column below 40rem of available form width and two from 40rem. Explicit layout.columns and columnSpan follow the form container at 40, 48, 64, 80 and 96rem (sm through 2xl). A numeric column count stays fixed. Standard controls are 32px high with 14px text and 28px high with 13px text in compact mode. The grouped example uses small controls. Use the narrow preview and density buttons to compare layouts.
+
+## Conditional fields and validation
+
+Clear the name and save to trigger validation. Toggle Active to hide the role selector. Saving displays the submitted values locally.
+
+<Preview />
+
+Use `visibleWhen` for conditional fields. Return a path and message from `onValidate`, or pass a Zod schema or resolver. Map server errors with `onSubmitError`. Validate again in the service that writes the data.
+
+## Groups and nested arrays
+
+<Additional />
+
+Switch to Members to edit an array. Use one group controller per form. Set `group` on fields and actions. Arrays, objects and trees accept nested field definitions in `props.fields`.
+
+## Controls
+
+Built-in fields cover text, numbers, ranges, options, dates, times, colors and local files. Use `controls` or `FormControlLayer` to register editors. Code, Markdown and HTML use source text here. Supply a custom control for structured rich text. A file selection does not upload or persist files.
+
+<Source />
+
+<Api />

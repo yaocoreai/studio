@@ -23,7 +23,7 @@ import {
   type Item,
 } from '@studio/sdk'
 import { Columns3, Plus } from 'lucide-react'
-import { boardFile, emptyBoard, parseBoard, packBoard, type BoardData, type Card } from './model'
+import { indexFile, newIndex, readIndex, parseBoard, packIndex, saveIndex, type BoardData, type Card } from './model'
 function Board({ item }: { item: Item }) {
   const s = useStudio()
   const [title, type] = useState('')
@@ -34,24 +34,25 @@ function Board({ item }: { item: Item }) {
   const saving = useRef(false)
   const { data, error } = useData(async () => {
     const files: Item[] = await s.api('list', { path: item.path })
-    const path = item.path + '/' + boardFile
-    const file = files.some((f) => f.name === boardFile) ? await s.api('read', { path }) : undefined
-    const board = parseBoard(file ? JSON.parse(file.text) : emptyBoard)
+    const path = item.path + '/' + indexFile
+    const file = files.some((f) => f.name === indexFile) ? await s.api('read', { path }) : undefined
+    const index = file ? readIndex(file.text) : newIndex(item.name)
+    const board = parseBoard(index.board)
     return {
       path,
-      board,
-      revision: file?.revision,
-      editable: file?.editableText ?? item.path.split('/')[0] !== '.studio',
+      index, board,
+      revision: file?.revision ?? '',
+      editable: file ? file.editableText && !!file.revision && !file.protectedFields : item.path.split('/')[0] !== '.studio',
     }
   }, [item.path, generation])
   useEffect(
     () =>
       watchFiles((events) => {
-        if (!events.some((e) => e.type === 'reset' || e.path === item.path + '/' + boardFile))
+        if (!events.some((e) => e.type === 'reset' || e.path === item.path + '/' + indexFile))
           return
         if (saving.current) return
         bump((n) => n + 1)
-      }),
+      }, { paths: [item.path + '/' + indexFile] }),
     [item.path],
   )
   useEffect(() => {
@@ -64,13 +65,8 @@ function Board({ item }: { item: Item }) {
     wait(true)
     fail('')
     try {
-      const text = packBoard(next)
-      const result = await s.api('save', {
-        path: data.path,
-        text,
-        revision: data.revision,
-      })
-      data.revision = result.revision
+      const text = packIndex(data.index, 'board', parseBoard(next))
+      data.revision = await saveIndex(s, data.path, data.revision, text)
       data.board = next
       s.notice(creating ? "Task added" : "Board saved", 'success')
       if (creating) type('')
@@ -247,21 +243,22 @@ export type BoardRequest = { item: Item; revision: string; taskId: string }
 export function BoardEditor({ request, close }: { request: BoardRequest; close: () => void }) {
   const s = useStudio()
   const { item, revision, taskId } = request
-  const path = item.path + '/' + boardFile
+  const path = item.path + '/' + indexFile
   const [busy, wait] = useState(false)
   const [failure, fail] = useState('')
   const { data, error } = useData(async () => {
-    if (item.ext !== '.ai' || !item.dir || !revision) throw Error("Invalid board file")
+    if (item.ext !== '.ax' || !item.dir || !revision) throw Error("Invalid board file")
     const file = await s.api('read', { path })
-    if (s.readonly || !file.editableText) throw Error("Read-only board")
+    if (s.readonly || item.readOnly || item.guarded || item.blocked || !file.editableText || file.protectedFields) throw Error("Read-only board")
     if (file.revision !== revision) throw Error("Board changed. Reopen it.")
-    return parseBoard(JSON.parse(file.text))
+    const index = readIndex(file.text)
+    return { index, board: parseBoard(index.board) }
   }, [path, revision])
   async function save(next: BoardData) {
     if (busy || !data) return false
     wait(true)
     try {
-      await s.api('save', { path, revision, text: packBoard(next) })
+      await saveIndex(s, path, revision, packIndex(data.index, 'board', parseBoard(next)))
       s.notice("Task saved", 'success')
       close()
       return true
@@ -273,7 +270,7 @@ export function BoardEditor({ request, close }: { request: BoardRequest; close: 
       wait(false)
     }
   }
-  const card = data?.cards.find((c) => c.id === taskId)
+  const card = data?.board.cards.find((c) => c.id === taskId)
   return (
     <Modal title={"Edit task"} open onOpenChange={(v) => !busy && !v && close()}>
       {(failure || error) && (
@@ -289,8 +286,8 @@ export function BoardEditor({ request, close }: { request: BoardRequest; close: 
             busy={busy}
             replace={(next) =>
               save({
-                ...data,
-                cards: data.cards.map((c) => (c.id === next.id ? next : c)),
+                ...data.board,
+                cards: data.board.cards.map((c) => (c.id === next.id ? next : c)),
               })
             }
           />

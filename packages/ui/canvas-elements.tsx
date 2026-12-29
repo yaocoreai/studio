@@ -2,7 +2,14 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { ArrowLeft, ArrowRight, ArrowLeftRight, CirclePlus, Minus, StickyNote } from 'lucide-react'
 import { canvasPoint, type Bounds, type Point, type Viewport } from '@studio/sdk'
 import { IconButton, Shadcn as UI, useLabels } from './index'
-import { snapEnd, type CanvasLine, type LineKind, type LineEnd } from './canvas-lines'
+import {
+  routeLines,
+  roundedPath,
+  snapEnd,
+  type CanvasLine,
+  type LineKind,
+  type LineEnd,
+} from './canvas-lines'
 
 const tools = [
   ['line', 'Straight line', Minus],
@@ -17,6 +24,7 @@ type Options = {
   lines: CanvasLine[]
   onChange: (lines: CanvasLine[]) => void
   onNote: () => void
+  autoRoute?: boolean
   hidden?: boolean
   readOnly?: boolean
 }
@@ -65,6 +73,7 @@ type Drag = { pointer: number; initial: CanvasLine; part: Part; from: Point }
 function LineLayer({
   view,
   windows,
+  autoRoute,
   lines,
   onChange,
   readOnly,
@@ -123,7 +132,10 @@ function LineLayer({
   })
   function point(e: PointerEvent) {
     const rect = ref.current!.getBoundingClientRect()
-    return canvasPoint(view, { x: e.clientX - rect.left, y: e.clientY - rect.top })
+    return canvasPoint(view, {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    })
   }
   function begin(e: PointerEvent, line?: CanvasLine, part: Part = 'new') {
     if (readOnly || e.button !== 0 || drag.current || (!line && !tool)) return
@@ -131,26 +143,41 @@ function LineLayer({
     e.stopPropagation()
     const from = point(e)
     const start = snapEnd(from, windows, view.z)
-    const initial = line ?? { id: crypto.randomUUID(), kind: tool!, start, end: start }
+    const initial = line ?? {
+      id: crypto.randomUUID(),
+      kind: tool!,
+      start,
+      end: start,
+    }
     ref.current!.focus({ preventScroll: true })
     // Keep the surface hit-testable while crossing embedded file frames.
     ref.current!.style.pointerEvents = 'auto'
     ref.current!.setPointerCapture(e.pointerId)
     drag.current = { pointer: e.pointerId, part, initial, from }
     select(initial.id)
-    preview(initial)
+    preview(line ?? initial)
     hint(undefined)
   }
   function update(e: PointerEvent, g: Drag) {
     const { initial, part, from } = g
     const p = point(e)
     if (part === 'body') {
-      const shift = (a: Point) => ({ x: a.x + p.x - from.x, y: a.y + p.y - from.y })
-      return { ...initial, start: shift(initial.start), end: shift(initial.end) }
+      const shift = (a: Point) => ({
+        x: a.x + p.x - from.x,
+        y: a.y + p.y - from.y,
+      })
+      return {
+        ...initial,
+        start: shift(initial.start),
+        end: shift(initial.end),
+      }
     }
     const key = part === 'start' ? 'start' : 'end'
     const origin = key === 'start' ? initial.end : initial.start
-    return { ...initial, [key]: snapEnd(p, windows, view.z, e.shiftKey ? origin : undefined) }
+    return {
+      ...initial,
+      [key]: snapEnd(p, windows, view.z, e.shiftKey ? origin : undefined),
+    }
   }
   function end(e: PointerEvent) {
     const g = drag.current
@@ -172,8 +199,16 @@ function LineLayer({
     }
     onChange(g.part === 'new' ? [...lines, line] : lines.map((l) => (l.id === line.id ? line : l)))
   }
-  const screen = ({ x, y }: Point) => ({ x: view.x + x * view.z, y: view.y + y * view.z })
-  const shown = draft ? lines.filter((l) => l.id !== draft.id).concat(draft) : lines
+  const screen = ({ x, y }: Point) => ({
+    x: view.x + x * view.z,
+    y: view.y + y * view.z,
+  })
+  const shown = !draft
+    ? lines
+    : drag.current?.part === 'new'
+      ? [...lines, draft]
+      : lines.map((l) => (l.id === draft.id ? draft : l))
+  const paths = autoRoute ? routeLines(shown, windows) : undefined
   const highlight = hover?.anchor ? screen(hover) : undefined
   return (
     <svg
@@ -199,14 +234,18 @@ function LineLayer({
       }}
       onPointerCancel={cancel}
     >
-      {shown.map((line) => {
-        const a = screen(line.start),
-          b = screen(line.end)
+      {shown.map((line, index) => {
+        const route = paths?.[index]
+        const points = (route?.points ?? [line.start, line.end]).map(screen)
+        const a = points[0],
+          b = points[points.length - 1]
         const active = selected === line.id
-        const angle = (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI
-        const len = Math.min(10, Math.hypot(a.x - b.x, a.y - b.y) * 0.35)
+        const angle = (a: Point, b: Point) => (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI
+        const len = Math.min(autoRoute ? 6 : 10, Math.hypot(a.x - b.x, a.y - b.y) * 0.35)
         const hit = !readOnly && !tool
         const coords = { x1: a.x, y1: a.y, x2: b.x, y2: b.y }
+        const Shape = autoRoute ? 'path' : 'line'
+        const geometry = route ? { d: roundedPath(points, route.radius * view.z) } : coords
         function arrow(p: Point, rotation: number) {
           return (
             <path
@@ -220,25 +259,38 @@ function LineLayer({
             key={line.id}
             data-line={line.kind}
             fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
+            stroke={autoRoute && !active ? '#A1A1AA' : 'currentColor'}
+            strokeWidth={autoRoute ? 1 : 2}
             strokeLinecap="round"
             strokeLinejoin="round"
             pointerEvents="none"
             className={active ? 'text-blue-500' : undefined}
           >
-            <line {...coords} />
-            {(line.kind === 'left' || line.kind === 'both') && arrow(a, angle + 180)}
-            {(line.kind === 'right' || line.kind === 'both') && arrow(b, angle)}
+            <Shape {...geometry} data-line-stroke="" />
+            {(line.kind === 'left' || line.kind === 'both') && arrow(a, angle(points[1], a))}
+            {(line.kind === 'right' || line.kind === 'both') &&
+              arrow(b, angle(points[points.length - 2], b))}
             {hit && (
-              <line
-                {...coords}
+              <Shape
+                {...geometry}
                 data-line-body=""
                 stroke="transparent"
                 strokeWidth={12}
                 pointerEvents="stroke"
                 cursor="move"
-                onPointerDown={(e) => begin(e, line, 'body')}
+                onPointerDown={(e) =>
+                  begin(
+                    e,
+                    route
+                      ? {
+                          ...line,
+                          start: route.points[0],
+                          end: route.points[route.points.length - 1],
+                        }
+                      : line,
+                    'body',
+                  )
+                }
               />
             )}
             {active &&

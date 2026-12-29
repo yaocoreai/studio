@@ -9,7 +9,7 @@ import {
 import {
   useStudio,
   resolveViewer,
-  droppedFile,
+  droppedFiles,
   canvasPoint,
   zoomAt,
   type Item,
@@ -52,7 +52,7 @@ export function TabStage({
   tabs: Item[]
   active: string
   reveal: number
-  openDropped: (path: string) => boolean
+  openDropped: (paths: string[]) => string[]
   close: (path: string) => void
   canvas: boolean
   hidden: boolean
@@ -74,7 +74,7 @@ export function TabStage({
   const [notes, setNotes] = useState<Note[]>([])
   const [removing, remove] = useState<Note>()
   const gesture = useRef<Gesture | null>(null)
-  const placement = useRef<{ path: string; box: Bounds } | null>(null)
+  const placement = useRef<Map<string, Bounds> | null>(null)
   const [first, start] = useState(saved.first)
   const located = useRef<{ active: string; reveal: number } | null>(
     saved.active ? { active: saved.active, reveal } : null,
@@ -224,8 +224,8 @@ export function TabStage({
     if (located.current?.active === active && located.current.reveal === reveal) return
     located.current = { active, reveal }
     const drop = placement.current
-    if (drop && drop.path === active && boxes.has(active)) {
-      layout((old) => new Map(old).set(active, drop.box))
+    if (drop?.has(active) && boxes.has(active)) {
+      layout((old) => new Map([...old,...drop]))
       placement.current = null
       raise(active)
       return
@@ -420,11 +420,24 @@ export function TabStage({
         onDrop={(e) => {
           if (!canvas || full) return
           e.preventDefault()
-          const path = droppedFile(e.dataTransfer)
-          if (!path || !openDropped(path)) return
+          const paths = openDropped(droppedFiles(e.dataTransfer).paths)
+          if (!paths.length) return
           const rect = e.currentTarget.getBoundingClientRect()
           const point = canvasPoint(view, { x: e.clientX - rect.left, y: e.clientY - rect.top })
-          placement.current = { path, box: { width, height, ...boxes.get(path), ...point } }
+          const strideX = Math.max(width, ...paths.map((p) => boxes.get(p)?.width || 0)) + 16
+          const strideY = Math.max(height, ...paths.map((p) => boxes.get(p)?.height || 0)) + 16
+          placement.current = new Map(
+            paths.map((path, index) => [
+              path,
+              {
+                width,
+                height,
+                ...boxes.get(path),
+                x: point.x + (index % columns) * strideX,
+                y: point.y + Math.floor(index / columns) * strideY,
+              },
+            ]),
+          )
         }}
         onPointerDown={(e) => {
           if (!canvas || (e.target as HTMLElement).closest('.sticky-note')) return

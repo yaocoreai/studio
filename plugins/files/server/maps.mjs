@@ -1,3 +1,4 @@
+import { createResourceId } from '@studio/sdk/server'
 import { DOMImplementation, DOMParser, XMLSerializer } from '@xmldom/xmldom'
 import { decode, encode, formats } from '../src/mindmap/formats.ts'
 import { parse } from '../src/mindmap/tree.ts'
@@ -15,7 +16,7 @@ const ensure = (v, code = 'INVALID_INPUT') => {
   if (!v) throw Error(code)
 }
 function assign(n) {
-  n.id = crypto.randomUUID()
+  n.id = createResourceId()
   n.children.forEach(assign)
   return n
 }
@@ -148,7 +149,7 @@ export async function maps(command, input, { projectAt, state, files }) {
     for (const op of ops) {
       const table = index()
       const current = op.op === 'create-topic' ? null : get(table, op.id)
-      const node = current?.node || { id: crypto.randomUUID(), children: [] }
+      const node = current?.node || { id: createResourceId(), children: [] }
       if (['update-topic', 'create-topic'].includes(op.op)) {
         ensure(typeof op.title === 'string' && op.title.trim() && op.title.length <= 4096)
         node.title = op.title

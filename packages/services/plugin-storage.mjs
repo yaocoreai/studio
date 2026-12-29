@@ -33,8 +33,10 @@ export function pluginSource(row) {
 }
 
 export function installationNamespace(home, plugin, row) {
-  // Inspect derives path from the selected environment. Never rely on a scope flag in a lock file.
-  const location = row.path ?? join(home, 'plugins', plugin.id)
+  // The verified environment owns the namespace across upgrades, even when the bytes are shared.
+  const location = row.installationHome
+    ? join(row.installationHome, 'plugins', plugin.id)
+    : row.path ?? join(home, 'plugins', plugin.id)
   const installation = location === join(userStudioHome(), 'plugins', plugin.id) ? 'user' : location
   const source = row.source==='builtin' ? ['product'] : pluginSource(row)
   return plugin.id + '-' + hash(JSON.stringify([installation, ...source]))

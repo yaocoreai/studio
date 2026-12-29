@@ -1,4 +1,18 @@
-export default function ({ service, action, context, event }) {
+export default function ({ service: declare, action, context, event }) {
+  // Deliberately exclude private extension state and interactive actions.
+  const delegated = new Set([
+    'list-document-languages','resolve-document-entry','get-project','get-project-status',
+    'list-project-files','create-project','verify-resource','create-tasks','update-project',
+    'validate-project','set-project-status','get-board','get-board-summary','list-columns',
+    'list-tasks','get-task','create-task','update-task','move-task','complete-task',
+    'attach-resource','detach-resource','list-nodes','get-node','create-node','move-node','update-node',
+  ])
+  const service=(...args)=>{
+    const row=declare(...args)
+    if(row && row.kind==='service' && row.input.properties?.project && delegated.has(row.id) &&
+      ['read','write'].includes(row.effect)) Object.assign(row,{expose:['cli','mcp'],confirmOnce:true})
+    return row
+  }
   const project = { project: 'string' },
     task = { ...project, id: 'string' },
     rev = { revision: 'string' }
@@ -64,6 +78,12 @@ export default function ({ service, action, context, event }) {
     [{ path: 'string', dir: 'boolean' }],
     'read',
   )
+  service('create-project','Create document',{...project,body:'string'},rev,'write project.info.write','write')
+  service('verify-resource','Document diagnostics',project,
+    {...rev,valid:'boolean',tasks:'integer',nodes:'integer',compiled:'boolean',errors:['string']},
+    'read project.info.read project.tasks.read project.canvas.read')
+  write('create-tasks','Add tasks in one revision',{tasks:[{title:'string',columnId:'string','notes?':'string'}]})
+  write('update-project','Edit project details',{title:'string',description:'string'},'info')
   service('validate-project', "Validate project", project, 'boolean', info)
   write('set-project-status', "Set project status", { status: 'string' }, 'info')
   service(

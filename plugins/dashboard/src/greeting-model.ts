@@ -25,6 +25,13 @@ const periods = [
     'Save a little inspiration for tomorrow.',
   ],
 ] as const
+export function nextGreetingDelay(now: Date) {
+  const minute = now.getHours() * 60 + now.getMinutes()
+  const [end] = periods.find(([end]) => end > minute)!
+  const next = new Date(now)
+  next.setHours(0, end, 0, 0)
+  return next.getTime() - now.getTime()
+}
 export function dayNumber(now: Date) {
   return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) / 86400000
 }

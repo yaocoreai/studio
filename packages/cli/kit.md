@@ -4,12 +4,12 @@ Use Node.js 24. Run `node packages/cli/index.mjs` in place of `studio` if the CL
 
 ## One independent layout
 
-Run `studio extension create vendor --ui` to generate a standalone shell. Run `npm install` in vendor. Edit index.tsx. SDK and UI imports resolve through the bundled compiler. The generated tsconfig points to the public declarations in types. For a blank static package omit --ui. This generates only package.json and plugin.json.
+Run `studio extension create vendor --ui` to generate a standalone shell. Run `npm install` in vendor. Edit index.tsx. SDK and UI imports resolve through the bundled compiler. The generated tsconfig points to the public declarations in types. For a blank static package replace --ui with --standalone. This generates only package.json and plugin.json.
 
 Run `npm run typecheck` in vendor. In its parent directory, use the following commands. Stop dev with Ctrl+C. Each build requires a fresh output path.
 
 ```sh
-studio extension dev vendor
+studio extension dev vendor --standalone
 studio extension build vendor
 studio extension verify vendor
 studio extension pack vendor
@@ -71,15 +71,23 @@ Extensions can list their exposed ordinary slots in `viewDefaults.page` and `vie
 
 ## Installation approval and host access
 
-The six default extensions support disable, uninstall and re-enable. Dependency checks apply. Settings keeps the active layout. Removing the last layout requires explicit headless confirmation in the CLI. Mandatory file checks remain active when the protection view is disabled.
+The eight default extensions support disable, uninstall and re-enable. Dependency checks apply. Settings keeps the active layout. Removing the last layout requires explicit headless confirmation in the CLI. Mandatory file checks remain active when the protection view is disabled.
 
 Review the source, permissions, digest and environment in a local terminal before installing, updating or restoring third-party packages. Enter the master password to authorize the displayed plan. The verifier requests a code only if configured. CLI commands display readable English output by default, including dry runs. Add `--json` for one JSON result on stdout. Interactive approval and background progress use stderr. Guide bodies and file content retain their original language. MCP always uses JSON-RPC. Credential input is hidden. First use prompts for personal vault creation. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and an existing local vault, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
 
-Hosts run isolated by default. A host.mjs entry with `runtime` set to `native` and the `system.native.run` permission can access files, processes and network with the OS account’s privileges. Approve only trusted code. Native mode is unavailable in read-only sessions or on Windows. Development and distribution runs require interactive native consent each session. Changed code requires fresh consent.
+Hosts run isolated by default. A host.mjs entry with `runtime` set to `native` and the `system.native.run` permission can access files, processes and network with the OS account’s privileges. Approve only trusted code. Native mode is unavailable in read-only sessions or on Windows. Built-in hosts use the build catalog digest. Signed product installations and signed optional hosts use verified artifacts. Installed packages reuse installation approval. Extra source previews and required native hosts in uninstalled independent releases retain terminal approval.
 
 Set `replaces` to the original provider ID for an ordinary view with the same slot and contribution ID. Set a host service’s `visibility` to `private` to restrict it to the owner. Private services cannot be exposed to CLI, MCP or other extensions.
 
-On macOS run `studio distribution app release --output Product.app --public-key public.pem` with an independent trusted public key to create a locally signed app including its runtime. Set `product.icon` to an icns file alongside the manifest. Native compositions require terminal approval and are rejected for app packaging. Public distribution requires platform signing and notarization.
+On macOS run `studio distribution app release --output Product.app --public-key public.pem` with an independent trusted public key to create a locally signed app including its runtime. Set `product.icon` to an icns file alongside the manifest. App packaging rejects required native extensions. A signed distribution can list optional native extension IDs in `defaults.optionalNative`. Verified optional hosts run directly in writable folders unless revoked. Public distribution requires platform signing and notarization.
+
+## Workbench installation approval
+
+In the standard writable folder workbench, only the distribution layout with the exclusive `install.approve` grant, `manage` permission and `installReview` service can handle installation. The shell sends only a pending marker. The reviewer uses a separate same-origin endpoint for one-time prompts. The builder receives neither credentials nor a verification result. A user reviews the source before building, then verifies the packaged digest and permissions. Signed products keep their own installation boundary.
+
+## Native trust management
+
+A distribution may grant `native.approve` to one non-native view with `manage` and the `nativeTrust` service. This lets a trusted layout review optional native hosts without giving the requester authority over its own code. The host validates the requesting view, its installation and service input before queuing a self-call. A pending review expires after two minutes. Only the reviewer can inspect, approve, decline, revoke or restore trust. Decisions bind to source, ID, version, permissions and the native host digest. They apply across folders for the OS user. Revocation stops the process and blocks new calls until explicit restoration. Unavailable, read-only and changed bindings fail closed.
 
 ## Signed provider bindings and native contexts
 
@@ -91,7 +99,7 @@ Native execute(request, ctx) receives ctx.root and ctx.signal. Request the resou
 
 Only the publisher builds server modules into an executable. They run with the product's OS privileges. Review every module before signing. A folder, development preview or ordinary extension install cannot supply one.
 
-Create a UI with `studio extension create shell --ui` and an owner with `studio extension create backend`. Use this distribution.json.
+Create a UI with `studio extension create shell --ui` and an owner with `studio extension create backend --standalone`. Use this distribution.json.
 
 ```json
 {"extensions":["shell","backend"],"servers":["backend"]}
@@ -159,8 +167,8 @@ openssl genpkey -algorithm ED25519 -out "$KEYS/private.pem"
 openssl pkey -in "$KEYS/private.pem" -pubout -out "$KEYS/public.pem"
 studio distribution build distribution.json --sign-key "$KEYS/private.pem"
 studio distribution verify release --public-key "$KEYS/public.pem"
-mkdir -p work/Model.ai
-cp "$KIT/examples/independent/"{index.mdx,Scene.tsx} work/Model.ai/
+mkdir -p work/Model.ax
+cp "$KIT/examples/independent/"{index.mdx,Scene.tsx} work/Model.ax/
 npm install --prefix work three react react-dom
 release/runtime/node release/runtime/packages/cli/index.mjs distribution run release --public-key "$KEYS/public.pem" -w work
 ```
@@ -219,3 +227,8 @@ For local files, read only the requested range. `#L25` selects one line, `#L25-L
 CLI, MCP `studio.call` and view `useResources().call` share the file service. Use `read` for `text` and `revision`, then `write` with `payload.text` and `payload.revision`. A revision binds the original URI and the entire file. Writes return the updated range, URI and revision. Line reads exclude the final separator. A nonempty line replacement retains separation from the next line. Empty input deletes the line. A column range may cross lines but cannot split surrogate pairs. Read-only state, unsaved drafts, version conflicts and failed privacy checks block writes.
 
 Files over 4 MiB use bounded UTF-8 scans and full-file version checks. Selection and replacement each have a 4 MiB limit. Each matching read filter and, for writes, each write filter must provide `createRangeGuard(path)` returning a fresh synchronous validator. Every chunk and final flush must return true. Transformations or rules that cannot be validated safely stop the operation. The default privacy extension rejects large structured formats, custom rules and unsupported long records.
+
+
+Choose D at the first interactive folder prompt, or enable Trust local development in the workbench guide preview. Y enables the guide alone. Workbench settings also support project services alone and explicit parent directory grants. Local builds run with your OS privileges. Trust only reviewed locations. A folder decision overrides inherited trust. Native, global and third-party packages still need review. Trust does not unlock private data.
+
+A distribution server may expose a project service to CLI and MCP with a required relative project field and read or write effect. The host verifies active ownership, project authorization, schemas and read-only mode. An untrusted folder cannot use these services. Resource views may set `data-studio-check` to pending, ready or failed after loading their own data. A visible view alone does not verify behavior. A read-only `verify-resource` service can add diagnostics on explicit verification.

@@ -23,7 +23,7 @@ export function extensionServices(getPlugins, invoke, bindings = {}) {
           owner: plugin.id,
           title: service.title || id,
         })),
-    async call(caller, id, payload, nested=false) {
+    async call(caller, id, payload, nested=false, signal) {
       const dependency = typeof id === 'object' && id
       if (dependency) {
         const {owner,row} = resolveContract(getPlugins(),dependency,bindings)
@@ -45,7 +45,7 @@ export function extensionServices(getPlugins, invoke, bindings = {}) {
         kind: 'service-call',
         command: target.service.command,
         payload,
-      },{nested,effect:target.service.effect})
+      },{nested,signal,effect:target.service.effect,resourceOperation:target.service.resourceOperation})
       if (output) check(matches(output, value), 'Invalid service output')
       return value
     },

@@ -167,6 +167,8 @@
   "services": [
     "toggle",
     "skillText",
+    "nativeTrust",
+    "installReview",
     "connectDiscovery",
     "reference",
     "extension",
@@ -174,5 +176,12 @@
     "upload"
   ],
   "description": "Navigation, pages, settings and workbench layout.",
-  "viewBundle": "view.js"
+  "viewBundle": "view.js",
+  "skill": "skill/SKILL.md",
+  "resources": [
+    "skill/SKILL.de.md",
+    "skill/SKILL.ja.md",
+    "skill/SKILL.ko.md",
+    "skill/SKILL.zh.md"
+  ]
 }

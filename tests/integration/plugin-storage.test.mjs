@@ -55,6 +55,12 @@ test('User storage isolates installations and survives cache eviction and first 
   const saved = { revision, format: 'json', value: write.value }
   assert.deepEqual(call(read), saved)
   const local = { home: join(opts.root, '.studio') }
+  const shared = join(opts.home, 'store', 'a'.repeat(64))
+  const owner = { installationHome: opts.home, path: shared }
+  assert.deepEqual(call(read, { opts: local, row: owner }), saved)
+  assert.equal(call(read, { opts: local, row: { ...owner, installationHome: local.home } }), null)
+  const updated = { ...owner, path: join(opts.home, 'store', 'b'.repeat(64)) }
+  assert.deepEqual(call(read, { row: updated }), saved)
   const installed = join(opts.home, 'plugins', 'outline')
   assert.deepEqual(call(read, { opts: local, row: { path: installed, global: true } }), saved)
   assert.equal(call(read, { opts: local, row: { global: true } }), null)

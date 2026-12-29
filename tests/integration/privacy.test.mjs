@@ -343,7 +343,7 @@ test('Vault authentication, lock, recovery, tamper detection and password change
     /Unknown privacy action/,
   )
   assert(!fs.existsSync(child))
-  const separate = join(root, 'isolated.ai')
+  const separate = join(root, 'isolated.ax')
   fs.mkdirSync(separate)
   const local = vault({ root: separate, keyBase: root })
   try {
@@ -770,7 +770,7 @@ test('Distributed privacy provider revokes sessions and exports masked reference
   const { unzipSync } = await import('fflate')
   const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'privacy-provider-'))
   const root = join(home, 'work')
-  const dir = 'sample.ai'
+  const dir = 'sample.ax'
   fs.mkdirSync(join(root, dir), { recursive: true })
   const opts = { root, home: join(root, '.studio'), keyBase: home }
   const catalog = JSON.parse(fs.readFileSync(new URL('../../dist/catalog.json', import.meta.url)))
@@ -801,7 +801,7 @@ test('Distributed privacy provider revokes sessions and exports masked reference
   assert(!disk.includes('sample@example.invalid') && disk.includes('⟦privacy:'))
   const args = { path, revision, token, confirmed: true }
   const verify = (files) => {
-    const format = { plugin: 'fixture', entry: 'entry.md', extension: '.ai' }
+    const format = { plugin: 'fixture', entry: 'entry.md', extension: '.ax' }
     for (const bytes of [directoryArchive(files, dir), exchange(files, dir, format)]) {
       const rows = unzipSync(bytes)
       assert.equal(Buffer.from(rows['entry.md']).toString(), disk)

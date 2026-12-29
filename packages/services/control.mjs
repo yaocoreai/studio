@@ -21,10 +21,11 @@ function directory(create) {
   return path
 }
 // Only serialize discovery through registration. No lock survives a running launch.
-export async function withLaunchLock(root, start) {
+export async function withLaunchLock(root, start, stopped) {
   const path = join(directory(true), 'launch-' + hash(root))
   const deadline = Date.now() + 30000
   for (;;) {
+    if (stopped?.()) return
     try {
       if (fs.existsSync(path)) acquireRecovery(path)
       else acquireWriter(path)
@@ -40,6 +41,13 @@ export async function withLaunchLock(root, start) {
 }
 
 const sign = (key, value) => createHmac('sha256', key).update(value).digest('hex')
+export function watchDesktopInstances(changed) {
+  const dir = directory(false)
+  if (dir) return fs.watch(dir, { persistent: false }, (_, name) => {
+    if (!name || name.startsWith('app-')) changed()
+  })
+}
+
 export function registerControl(server, opts, key) {
   const port = server.address().port
   const path = join(
@@ -57,6 +65,12 @@ export function registerControl(server, opts, key) {
     pid: process.pid,
     terminal: !!opts.terminal,
     product: !!opts.composition,
+    dev: !!opts.dev,
+    base: hash(opts.base || ''),
+    layout: opts.layout || '',
+    scope: opts.scope || 'auto',
+    preview: !!opts.preview,
+    detached: !!opts.detached || !!opts.initialUri,
   })
   server.once('close', () => fs.rmSync(path, { force: true }))
 }
@@ -71,7 +85,7 @@ export function desktopInstances() {
   return findInstances()
 }
 
-async function findInstances(root, home, selected) {
+export async function findInstances(root, home, selected, all = false) {
   const dir = directory(false)
   if (!dir) return []
   const prefix = root ? hash(root) + '-' : ''
@@ -81,7 +95,7 @@ async function findInstances(root, home, selected) {
       .filter((name) =>
         root
           ? name.startsWith(prefix) || name.startsWith('app-' + prefix)
-          : !!selected || name.startsWith('app-'),
+          : all || !!selected || name.startsWith('app-'),
       )
       .map(async (name) => {
         if (!/^(?:app-)?[a-f0-9]{64}-\d+-[a-f0-9-]{36}$/.test(name)) return
@@ -93,7 +107,14 @@ async function findInstances(root, home, selected) {
           if (!fs.lstatSync(path).isFile()) return
           const entry = JSON.parse(fs.readFileSync(path, 'utf8'))
           if (home && entry.home !== hash(home)) return
-          process.kill(entry.pid, 0)
+          if (entry.preview && !selected) return
+          try {
+            process.kill(entry.pid, 0)
+          } catch (error) {
+            // Sandboxed clients can authenticate loopback even when signal probes are denied.
+            if (error.code === 'ESRCH') fs.rmSync(path, { force: true })
+            if (error.code !== 'EPERM') return
+          }
           const url = 'http://127.0.0.1:' + port
           const nonce = randomUUID()
           const post = async (body, timeout) => {
@@ -114,7 +135,7 @@ async function findInstances(root, home, selected) {
               JSON.stringify({ issue: true, mode, source, nonce: randomUUID(), time: Date.now() }),
               2000,
             )
-          const rootPath = selected && !root ? '' :
+          const rootPath = entry.detached ? '' :
             root ||
             (
               await post(
@@ -122,12 +143,18 @@ async function findInstances(root, home, selected) {
                 1500,
               )
             ).root
-          if (!root && !selected && hash(rootPath) !== directoryHash) return
+          if (!entry.detached && !root && hash(rootPath) !== directoryHash) return
           return {
             grant,
+            projectHost: status.projectHost === true,
             instanceId: hash(name),
             terminal: entry.terminal,
             product: entry.product,
+            dev: !!entry.dev,
+            layout: entry.layout || '',
+            scope: entry.scope || 'auto',
+            base: entry.base,
+            detached: !!entry.detached,
             root: rootPath,
             status,
             environment: entry.home,
@@ -138,14 +165,14 @@ async function findInstances(root, home, selected) {
                 11000,
               ),
             dispatch: async (call) => {
-              const response=await post(JSON.stringify({call,nonce:randomUUID(),time:Date.now()}),16000)
+              const response=await post(JSON.stringify({call,nonce:randomUUID(),time:Date.now()}),call.project ? 130000 : 16000)
               if(response.error)throw Error(response.error)
               return response.value
             },
-            open: (paths) =>
+            open: (paths, linksOnly = false, verify = false) =>
               post(
                 JSON.stringify({
-                  paths,
+                  paths, linksOnly, verify,
                   nonce: randomUUID(),
                   time: Date.now(),
                 }),
@@ -160,7 +187,7 @@ async function findInstances(root, home, selected) {
   return matches.filter(Boolean)
 }
 
-export function controlChannel(files, provider, readonly, desktop = false, root, dispatch, singleFile) {
+export function controlChannel(files, provider, readonly, desktop = false, root, dispatch, singleFile, canReview, inspectResource) {
   const key = randomUUID()
   const tabs = new Map(),
     used = new Set()
@@ -265,7 +292,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
     pending.tab ??= tab
     if (pending.tab === tab) return pending.message
   }
-  function ack({ tab, id, results }) {
+  function ack({ tab, id, results, viewer, ready }) {
     if (!pending || pending.tab !== tab || pending.message.id !== id) return
     if (
       !Array.isArray(results) ||
@@ -273,10 +300,10 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
       !results.every((r) => ['opened', 'focused', 'failed', 'conflict'].includes(r))
     )
       return
-    pending.finish(results)
+    pending.finish(results, typeof viewer === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(viewer) ? viewer : undefined, typeof ready==='boolean'?ready:undefined)
     return true
   }
-  async function request(req, port) {
+  async function request(req, port, res) {
     check(
       req.method === 'POST' && !req.headers.origin && !req.headers['sec-fetch-site'],
       'Forbidden',
@@ -297,6 +324,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
         proof: sign(key, 'server:' + body),
         status: {
           running: true,
+          ...(live.length && canReview?.() && { projectHost:true }),
           ...(desktop && {
             desktop: true,
             appFocus: tabs[0]?.focus ?? null,
@@ -311,7 +339,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
         },
       }
     }
-    const { call, paths, nonce, time, source, wait, mode, issue, describe } = JSON.parse(body)
+    const { call, paths, linksOnly, verify, nonce, time, source, wait, mode, issue, describe } = JSON.parse(body)
     check(
       Number.isFinite(time) && Math.abs(time - Date.now()) < 5000 && !used.has(nonce),
       'Expired',
@@ -320,13 +348,17 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
     setTimeout(() => used.delete(nonce), 11000).unref()
     if(call){
       check(dispatch,'UNAVAILABLE')
-      try{return {value:await dispatch(call)}}catch(error){
+      const controller = call.project && new AbortController()
+      if (controller) {
+        if (!live.length || !canReview?.()) return {error:'PERMISSION_DENIED'}
+        res?.once('close', () => controller.abort())
+      }
+      try{return {value:await dispatch(call, controller?.signal)}}catch(error){
         return {error:/^[A-Z_]{2,50}$/.test(error.message)?error.message:'CALL_FAILED'}
       }
     }
     const expected = mode === 'window' ? 'window' : 'browser'
     if (describe) {
-      check(desktop, 'Forbidden')
       return { root: singleFile ? '' : root || '' }
     }
     if (issue) {
@@ -354,8 +386,58 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
       })
     }
     const target = provider()
-    if (!target || pending) return { status: pending ? 'busy' : 'unavailable' }
+    if (!target || (pending && !linksOnly)) return { status: pending ? 'busy' : 'unavailable' }
     check(Array.isArray(paths) && paths.length && paths.length <= 64, 'Invalid paths')
+    check(!verify || (paths.length === 1 && !linksOnly), 'Invalid verification')
+    let viewer, ready
+    const { results, items } = resolvePaths(paths)
+    if (items.length) lastSeen = Date.now()
+    const links = results.map((result, i) => {
+      if (result) return null
+      const id = randomUUID()
+      if (resources.size >= 1024) resources.delete(resources.keys().next().value)
+      resources.set(id, paths[i])
+      return id
+    })
+    if (linksOnly) return {
+      status: results.every((r) => !r) ? 'ok' : 'incomplete',
+      results: results.map((r) => r || 'ready'),
+      links,
+    }
+    if (items.length)
+      await new Promise((resolve) => {
+        const timer = setTimeout(() => pending?.finish([]), 12000)
+        pending = {
+          tab: live[0]?.tab,
+          message: { id: randomUUID(), ...target, items, verify, expires: Date.now() + 12000 },
+          finish(answers, observed, outcome) {
+            if(observed) ready=outcome
+            viewer = observed
+            clearTimeout(timer)
+            let n = 0
+            results.forEach((r, i) => {
+              if (!r) results[i] = answers[n++] || 'unconfirmed'
+            })
+            pending = undefined
+            resolve()
+          },
+        }
+      })
+    let diagnostics
+    if (verify && viewer && inspectResource && items[0]) {
+      try { diagnostics=await inspectResource(viewer,items[0].path) }
+      catch { diagnostics={valid:false,errors:['VERIFICATION_UNAVAILABLE']} }
+    }
+    return {
+      ...(verify && {verification:{visible:!!viewer,viewer,...(ready!==undefined && {ready}),...(diagnostics && {diagnostics})}}),
+      status: ready!==false && diagnostics?.valid!==false && (!verify || viewer) && results.every((r) => r === 'opened' || r === 'focused') ? 'ok' : 'incomplete',
+      results,
+      links,
+    }
+  }
+  // Keep paths out of browser history. A link never preserves a file grant.
+  const resources = new Map()
+  function resolvePaths(paths) {
     const folders = new Map(),
       items = []
     const results = paths.map((path) => {
@@ -379,29 +461,17 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
         return 'blocked'
       }
     })
-    if (items.length)
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => pending?.finish([]), 12000)
-        pending = {
-          tab: live[0]?.tab,
-          message: { id: randomUUID(), ...target, items, expires: Date.now() + 12000 },
-          finish(answers) {
-            clearTimeout(timer)
-            let n = 0
-            results.forEach((r, i) => {
-              if (!r) results[i] = answers[n++] || 'unconfirmed'
-            })
-            pending = undefined
-            resolve()
-          },
-        }
-      })
-    return {
-      status: results.every((r) => r === 'opened' || r === 'focused') ? 'ok' : 'incomplete',
-      results,
-    }
+    return { results, items }
+  }
+  function resource(id) {
+    const path = resources.get(id)
+    const target = path && provider()
+    if (!target) return
+    const { items } = resolvePaths([path])
+    if (items.length) return { ...target, id: randomUUID(), items, expires: Date.now() + 12000 }
   }
   return {
+    resource,
     key,
     poll,
     ack,

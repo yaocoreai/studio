@@ -12,20 +12,20 @@ import {
   GlobalPrompt,
   Textarea,
   CodeEditor,
-  preloadCodeEditor,
   LoadingState,
+  Spinner,
   ErrorState,
   useLabels,
   useSaveNotice,
 } from '@studio/ui'
 import { TextPreview } from './text-preview'
-import { FileFrame, usePreviewAction, useTextStats, useReadStart, useSmallView } from './file-frame'
+import { FileFrame, usePreviewAction, useTextStats, useReadStart, useFileRetention } from './file-frame'
 import { codeLanguage } from './code'
 import { Slot, readTextPreview, type Change } from '@studio/sdk'
 import { useEffect, useEffectEvent, useState, useRef, useMemo } from 'react'
-import { useStudio, definePlugin, useData, type Item } from '@studio/sdk'
+import { useStudio, definePlugin, useData, useViewLifecycle, type Item } from '@studio/sdk'
 import { Eye, Pencil, RefreshCw } from 'lucide-react'
-function Editor({ item }: { item: Item }) {
+function Editor({ item, previewSession }: { item: Item; previewSession?: string }) {
   const s = useStudio(),
     [rev, refresh] = useState(0),
     [draft, type] = useState<{
@@ -53,9 +53,7 @@ function Editor({ item }: { item: Item }) {
       s.notice('File changed on disk. Draft preserved.', 'warning')
   })
   const ready = useReadStart(item, onFileChange)
-  useEffect(() => {
-    if (!item.sourceBlob && !item.guarded && s.config.codeEditor !== false) preloadCodeEditor()
-  }, [item.path, item.sourceBlob, item.guarded, s.config.codeEditor])
+  // A segmented preview never mounts CodeEditor. Let the editor load Monaco only when needed.
   const { data, error } = useData(
     async (signal) => (ready ? readTextPreview(s.api, item, { signal }) : undefined),
     [item.path, item.sourceBlob, rev, ready],
@@ -84,7 +82,12 @@ function Editor({ item }: { item: Item }) {
           : draft === null && occupied
             ? 'Read-only · Another window has unsaved changes'
             : undefined
-  const back = usePreviewAction()
+  const parentPreview = usePreviewAction()
+  // Embedded viewers can resume their own preview after the normal dirty/save checks.
+  const back = parentPreview ?? (s.commandBridge && typeof previewSession === 'string' &&
+    /^[a-f0-9-]{36}$/.test(previewSession)
+    ? () => s.run('files.preview.return.' + previewSession)
+    : undefined)
   const [preview, setPreview] = useState(false)
   const locked = !!readOnlyReason || preview
   const feedback = useSaveNotice()
@@ -102,11 +105,7 @@ function Editor({ item }: { item: Item }) {
   }>()
   const current = data && written?.base === data.revision ? written : data
   const review = useReview(item, current, !!draft, reveal || !!error)
-  useSmallView(
-    item,
-    data,
-    !draft && !written && !error && !reveal && !selection && changes.current === 0,
-  )
+  useFileRetention(item, current, !error && !reveal)
   const lightweight = useMemo(() => {
     const text = current?.text
     if (!text) return false
@@ -122,28 +121,10 @@ function Editor({ item }: { item: Item }) {
   const light = draft?.light ?? lightweight
   const monaco = draft?.monaco ?? s.config.codeEditor !== false
   const [reset, remount] = useState(0)
-  const [suspended, suspend] = useState(false)
-  useEffect(() => {
-    if (typeof IntersectionObserver === 'undefined') {
-      suspend(false)
-      return
-    }
-    // Observe our own document, including when a containing project tab is hidden.
-    let timer: ReturnType<typeof setTimeout>
-    const observer = new IntersectionObserver((entries) => {
-      clearTimeout(timer)
-      if (entries[entries.length - 1].isIntersecting) suspend(false)
-      else if (draft) suspend(true)
-      else timer = setTimeout(() => suspend(true), 1500)
-    })
-    observer.observe(document.documentElement)
-    return () => {
-      clearTimeout(timer)
-      observer.disconnect()
-    }
-  }, [draft !== null])
+  // Keep the editor and undo stack mounted, but pause derived statistics.
+  const visible = useViewLifecycle()
   const stats = useTextStats(
-    suspended || item.sourceBlob || data?.preview ? undefined : current?.text,
+    !visible || item.sourceBlob || data?.preview ? undefined : current?.text,
     reset,
     draft?.snapshot,
     true,
@@ -272,12 +253,12 @@ function Editor({ item }: { item: Item }) {
       kind="text"
       readOnlyReason={readOnlyReason}
       busy={draft !== null}
-      suspended={suspended}
+      suspended={!visible}
       selectionUri={point?.length ? point.uri : undefined}
       counts={stats.counts}
       status={
         <>
-          {saving ? <span>{t('Saving…')}</span> : draft && <span>{t('Unsaved')}</span>}
+          {saving ? <span className="inline-flex items-center gap-1"><Spinner label={t('Saving…')} /><span aria-hidden>{t('Saving…')}</span></span> : draft && <span>{t('Unsaved')}</span>}
           {current?.protectedFields && <span>{t('Protected fields')}</span>}
           {point && (
             <span>
@@ -410,7 +391,6 @@ function Editor({ item }: { item: Item }) {
           language={codeLanguage(item.ext)}
           value={draft?.fallback ?? current!.text}
           lightweight={light}
-          suspended={suspended}
           locked={locked}
           readOnlyMessage={readOnlyReason}
           wrap={!light && s.config.wrapLines !== false}

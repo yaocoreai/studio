@@ -51,14 +51,17 @@ test('Documentation projects resolve language, headings and confirmed local link
         ['guide', 'Studio user and developer guide'],
       ]) {
         await ws
-          .getByRole('treeitem', { name: slug + '.ai', exact: true })
+          .getByRole('treeitem', { name: slug + '.ax', exact: true })
           .locator('.tree-name')
           .click()
+        // Resolve the nested frames only after the previous project has been replaced.
+        await project.locator('[data-note="0"]').getByText(title, { exact: true }).first().waitFor({ state: "attached" })
         await inner.getByRole('heading', { name: title, exact: true }).first().waitFor()
         await project.getByRole('button', { name: 'Restore window', exact: true }).waitFor()
         if (slug === 'privacy-acceptance') {
           assert.equal(await project.locator('[data-note]:visible').count(), 1)
           await project.getByRole('button', { name: 'Restore window', exact: true }).click()
+          await project.locator('[data-note]:visible').nth(1).waitFor()
           assert.equal(await project.locator('[data-note]:visible').count(), 2)
         }
       }

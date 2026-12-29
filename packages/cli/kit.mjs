@@ -15,8 +15,8 @@ import { check, idPattern } from '../contracts/index.mjs'
 import { descriptor } from '../contracts/descriptors.mjs'
 import { contributions } from '../contracts/contributions.mjs'
 import { parseResource, filePath, fileOpener, resolveContract, resolveResource } from '../contracts/resources.mjs'
-import { managedProjectEnvironment, atomic, json, hash, exists, inside, userStudioHome } from '../services/files.mjs'
-import { digest, base, version, environment, directoryExtensions, productRegistry } from '../services/environment.mjs'
+import { atomic, json, hash, exists, inside, userStudioHome } from '../services/files.mjs'
+import { digest, base, version, environment, folderExtensions, productRegistry } from '../services/environment.mjs'
 import { fingerprint } from './plugin-development.mjs'
 import { declarations } from './types.mjs'
 
@@ -43,6 +43,10 @@ function checkComposition(entries, defaults = {}) {
       value && typeof value === 'object' && !Array.isArray(value),
       'Invalid distribution defaults',
     )
+  if (defaults.optionalNative !== undefined)
+    check(Array.isArray(defaults.optionalNative) && defaults.optionalNative.every(id =>
+      entries.some(({ meta }) => meta.id === id && meta.runtime === 'native')),
+      'Invalid optional native extension')
   validateViewGrants(defaults.viewGrants ?? {},new Set(entries.filter(e=>e.meta.viewBundle).map(e=>e.meta.id)))
   const plugins = entries.map(({ meta }) => ({ ...meta, active: true }))
   for (const [role, id] of Object.entries(defaults.providers ?? {}))
@@ -305,7 +309,11 @@ async function startComposition(stage, build, v, launch, source = stage) {
       'Invalid folder',
     )
   }
-  const nativeHosts = await nativeApproval(entries, source, root, v.readonly)
+  const optional = new Set(preview ? [] : lock.defaults.optionalNative)
+  const bundledNative = meta => !preview && meta.runtime === 'native' &&
+    (v.installedProduct || optional.has(meta.id))
+  const nativeHosts = await nativeApproval(
+    entries.filter(({ meta }) => !bundledNative(meta)), source, root, v.readonly)
   const opts = {
     viewGrants: signer ? lock.defaults.viewGrants : undefined,
     serverCatalog:Object.fromEntries(entries.filter(({meta})=>lock.servers.includes(meta.id))
@@ -336,7 +344,7 @@ async function startComposition(stage, build, v, launch, source = stage) {
   }
   const env = environment(opts)
   const installations = (entries, source) =>
-    entries.map(({ meta, pkg, hash }) => ({
+    entries.map(({ meta, pkg, hash: artifactHash }) => ({
       type: 'plugin',
       id: meta.id,
       packageName: pkg.name,
@@ -345,9 +353,12 @@ async function startComposition(stage, build, v, launch, source = stage) {
       active: true,
       source: 'npm',
       distribution: !preview,
+      ...(bundledNative(meta) ? {
+        hostDigest: hash(fs.readFileSync(join(source, 'extensions', meta.id, meta.host))),
+      } : {}),
       preview,
       meta,
-      hash,
+      hash: artifactHash,
       path: join(source, 'extensions', meta.id),
       permissions: meta.permissions ?? [],
     }))
@@ -356,12 +367,8 @@ async function startComposition(stage, build, v, launch, source = stage) {
   let installed
   if (!preview) {
     installed=environment({home:userStudioHome(),readonly:opts.readonly,singleFile})
-    const local=join(root,'.studio')
-    if(!opts.detached && !(v.uri && v.readonly) && managedProjectEnvironment(local)){
-      check(fs.realpathSync(local)===local,'Invalid project environment')
-      installed=directoryExtensions(environment({home:local,root,readonly:opts.readonly,
-        inherited:true,trustDir:join(dirname(userStudioHome()),'.studio-trust')}),installed)
-    }
+    if (!opts.detached && !(v.uri && v.readonly))
+      installed = folderExtensions(root, installed, opts.readonly)
   }
   const runtime=productRegistry(env,installed,()=>({rows:current,generation}))
   if (root && !v.json) console.log((preview ? 'Sandbox ' : 'Folder ') + root)
@@ -546,6 +553,7 @@ export async function kit(args, v, launch) {
     createExtension(input, v.ui)
     return writeReport('Extension created', {id:input, source:resolve(input)}, v.json)
   }
+  let installedProduct = false
   let target = fs.realpathSync(input ?? (single ? '.' : 'distribution.json'))
   const report = (data) => writeReport((single ? 'Extension ' : 'Distribution ') + action, data, v.json)
   if (!single && action === 'app') {
@@ -565,7 +573,8 @@ export async function kit(args, v, launch) {
       const { productLauncher } = await import('./mac-app.mjs')
       const verified = inspectRelease(target, key)
       check(
-        !verified.entries.some((e) => e.meta.runtime === 'native'),
+        !verified.entries.some((e) => e.meta.runtime === 'native' &&
+          !verified.lock.defaults.optionalNative?.includes(e.meta.id)),
         'Native extensions require a terminal launch',
       )
       productLauncher(
@@ -617,6 +626,7 @@ export async function kit(args, v, launch) {
   ) {
     const installed = installedRelease(target, v['public-key'])
     if (action === 'verify') return report(installed.report)
+    installedProduct = true
     target = installed.source
   }
   if (!single && action === 'verify' && fs.statSync(target).isDirectory())
@@ -644,7 +654,7 @@ export async function kit(args, v, launch) {
         const {runProviderCommand} = await import('./provider.mjs')
         return await runProviderCommand(owner, command, fs.realpathSync('.'), params, v.json)
       }
-      return await startComposition(stage, verified, {...v,release:target}, launch, source)
+      return await startComposition(stage, verified, {...v,release:target,installedProduct}, launch, source)
     } finally {
       fs.rmSync(stage, { recursive: true, force: true })
     }

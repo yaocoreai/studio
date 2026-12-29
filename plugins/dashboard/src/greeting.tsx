@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useLabels } from '@studio/ui'
-import { useStudio } from '@studio/sdk'
-import { dayNumber, message } from './greeting-model'
+import { useStudio, useViewLifecycle } from '@studio/sdk'
+import { dayNumber, message, nextGreetingDelay } from './greeting-model'
 
 function Scene({ art }: { art: string }) {
   const night = art === 'night',
@@ -77,16 +77,25 @@ function Scene({ art }: { art: string }) {
 }
 export default function Greeting() {
   const { config, state, set } = useStudio()
+  const visible = useViewLifecycle()
   const [now, tick] = useState(() => new Date())
   useEffect(() => {
-    const refresh = () => tick(new Date())
-    const timer = setInterval(refresh, 30000)
-    document.addEventListener('visibilitychange', refresh)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', refresh)
+    if (!visible) return
+    let timer: number | undefined
+    const refresh = () => {
+      clearTimeout(timer)
+      if (document.hidden) return
+      const current = new Date()
+      tick(current)
+      timer = window.setTimeout(refresh, nextGreetingDelay(current))
     }
-  }, [])
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [visible])
   const day = dayNumber(now)
   const visit = state.greetingVisit
   const back = visit?.day === day ? visit.back : day - visit?.day >= 7

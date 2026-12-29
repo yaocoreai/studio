@@ -56,8 +56,11 @@ export function CreateResource({
   const base =
     !plain && !explicit ? typed.replace(/\.$/, '') : !plain && dot > 0 ? typed.slice(0, dot) : typed
   const path = pathJoin(dir, fileName)
-  const disabled =
-    (!plain && !row) || !base || mismatch || /[\\/]/.test(typed) || typed === '.' || typed === '..'
+  // Validate the final name (including the inferred extension) before submit.
+  // The public name command uses the same rules. File operations still go
+  // through the host's path, permission and write checks.
+  const invalidName = /[\\/:*?"<>|\x00-\x1f]/.test(fileName) || typed === '.' || typed === '..'
+  const disabled = (!plain && !row) || !base || mismatch || invalidName
   function changeType(next: string) {
     choose(next)
     set({})
@@ -68,7 +71,6 @@ export function CreateResource({
     wait(true)
     fail('')
     try {
-      await studio.api('execute', { id: 'explorer', command: 'name', payload: fileName })
       if (!row) await studio.api('save', { path, text: '' })
       else if (row.create) {
         const payload = {
@@ -159,7 +161,7 @@ export function CreateResource({
             onValueChange={changeType}
           />
         </Field>
-        <Field label={currentText('Name')} help={base && (dir || ext) ? path : undefined}>
+        <Field label={currentText('Name')} help={invalidName ? currentText('Invalid file name') : base && (dir || ext) ? path : undefined}>
           <Input
             required
             data-autofocus=""

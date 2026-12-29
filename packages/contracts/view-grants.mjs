@@ -1,5 +1,7 @@
 // Only the verified distribution may assign these. Never merge a plugin manifest into this map.
 const rights = new Set([
+  'native.approve',
+  'install.approve',
   'state.read',
   'state.write',
   'commands.send',
@@ -21,7 +23,7 @@ export function validateViewGrants(grants, views) {
       throw Error('Invalid view grant owner')
     for (const right of list) {
       if (!rights.has(right)) throw Error('Unknown view grant')
-      if (right.startsWith('protection.')) {
+      if (right === 'native.approve' || right === 'install.approve' || right.startsWith('protection.')) {
         if (exclusive.has(right)) throw Error('Ambiguous protection role')
         exclusive.add(right)
       }

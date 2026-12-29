@@ -28,7 +28,7 @@ export function handbook(l: (key: string, fallback?: string) => string) {
         l(
           'Set separate defaults for files and folders with the same extension. Select a project type under New file to initialize a template. Open as folder only browses the contents.',
         ),
-        'const kind = resourceKind(useStudio(), item)\n\n{"match":{"dir":false,"extensions":[".ai"]}}\n{"match":{"dir":true,"extensions":[".ai"]}}',
+        'const kind = resourceKind(useStudio(), item)\n\n{"match":{"dir":false,"extensions":[".ax"]}}\n{"match":{"dir":true,"extensions":[".ax"]}}',
       ],
       [
         l('Multilingual documents'),
@@ -44,7 +44,7 @@ export function handbook(l: (key: string, fallback?: string) => string) {
       [
         l('Project and task status'),
         l(
-          'New file, project settings and cards share the status field in studio.json. The board has three fixed columns. New tasks start in To do. Moving a task to In progress or Done leaves the project status unchanged.',
+          'New file, project settings and cards share the project.status field in index.json. The board has three fixed columns. New tasks start in To do. Moving a task to In progress or Done leaves the project status unchanged.',
         ),
         'studio docs service document.get-project-status --json',
       ],

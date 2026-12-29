@@ -149,3 +149,44 @@ test('Custom authorization declarations require unique identifiers and safe titl
   assert.throws(() => validate(item, item))
   assert.throws(() => validate({ ...item, title: 'Export\nOther' }))
 })
+
+test('HTTPS credentials stay inside the approved installation and expire on vault lock', async t => {
+  const home=fs.mkdtempSync(join(fs.realpathSync(tmpdir()),'studio-bearer-'))
+  const root=join(home,'work')
+  fs.mkdirSync(root)
+  let time=Date.now()
+  const service=vault({keyBase:home,root,now:()=>time})
+  t.after(()=>{service.lock();fs.rmSync(home,{recursive:true,force:true})})
+  const {token}=service.run({action:'create',password:'fictional-authorization',local:true})
+  const owner={id:'tester',namespace:'local-test',generation:1,source:'Project',
+    permissions:['write','privacy.authorize.run','privacy.bearer.run'],
+    consumes:['privacy.prepare-bearer','privacy.approve-grant','privacy.request-bearer']}
+  const base='https://api.example/v1/'
+  const issue=()=>service.access.invoke('prepare-bearer',{base},owner)
+  const credential='fictional-only-credential'
+  const read=(caller=owner,address=base)=>service.access.invoke('request-bearer',{base:address,method:'GET',address:'https://other.example/',body:''},caller)
+  assert.throws(()=>read(),/DENIED/)
+  const approve=()=>{
+    const ticket=issue()
+    assert.equal(service.access.manage({action:'grantPreview',ticket}).title,base)
+    service.access.manage({action:'grantDecision',ticket,confirmed:true,token,credential})
+  }
+  approve()
+  assert.ok(!JSON.stringify(service.access.manage({action:'grantList',token})).includes(credential))
+  await assert.rejects(read(),/INVALID_INPUT/)
+  assert.throws(()=>read({...owner,generation:2}),/DENIED/)
+  assert.throws(()=>read({...owner,namespace:'other'}),/DENIED/)
+  assert.throws(()=>read(owner,'https://other.example/'),/DENIED/)
+  const upload={...owner,consumes:['privacy.prepare-transfer','privacy.request-transfer','privacy.approve-grant']}
+  const send=()=>service.access.invoke('request-transfer',{base,address:base,method:'PUT',body:JSON.stringify({upload:'file',chunk:'YQ==',last:false,offset:0})},upload)
+  assert.throws(()=>send(),/DENIED/)
+  assert.throws(()=>service.access.invoke('prepare-transfer',{base},owner),/DENIED/)
+  const ticket=service.access.invoke('prepare-transfer',{base},upload)
+  service.access.manage({action:'grantDecision',ticket,confirmed:true,token})
+  assert.equal((await send()).status,202)
+  time+=16*60000
+  assert.throws(()=>read(),/DENIED/)
+  assert.throws(()=>send(),/DENIED/)
+  service.lock()
+  assert.throws(()=>read())
+})

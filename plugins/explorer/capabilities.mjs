@@ -86,6 +86,14 @@ export default function ({ service, context, event, action }) {
     'explorer.tabs.run read',
   )
   action(
+    'request-file-operation',
+    "Confirm file operation",
+    { paths: ['string'], operation: 'string', 'target?': 'string' },
+    'request-file-operation',
+    'explorer.dialogs.run read write',
+  )
+  action('add-favorites', "Favorites", { paths: ['string'] }, 'add-favorites', 'explorer.favorites.write read')
+  action(
     'open-resources',
     "Open resources",
     { paths: ['string'] },

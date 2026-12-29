@@ -16,6 +16,7 @@ export async function registration(dir, meta) {
   const registration = await build({
     ...opts,
     entryPoints: [entry],
+    loader: { '.mdx': 'text' },
     bundle: true,
     packages: 'external',
     external: ['@studio/*'],

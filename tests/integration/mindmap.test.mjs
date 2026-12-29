@@ -84,8 +84,8 @@ test('Published mind map examples reference the registered owner, actions and vi
     .filter((row) => row.slot === 'resource.views' && row.id.startsWith('mindmap'))
     .map((row) => row.id)
   const paths = [
-    'docs/runtime.ai/index.mdx',
-    'docs/runtime.ai/index-zh.mdx',
+    'docs/runtime.ax/index.mdx',
+    'docs/runtime.ax/index-zh.mdx',
     ...['', '.zh', '.ja', '.ko', '.de'].map(
       (lang) => 'packages/cli/guides/development' + lang + '.md',
     ),

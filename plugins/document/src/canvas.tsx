@@ -1,6 +1,6 @@
 import { arrangeWindows, type Arrangement } from './arrange'
 import { useKeybinding } from '@studio/sdk'
-import { template } from './model'
+import { readIndex, newIndex, packIndex, saveIndex, indexFile } from './model'
 import { documentEntries } from './document-entry'
 import { usePublicAction, useTranslation } from '@studio/sdk'
 import {
@@ -25,13 +25,13 @@ import {
 } from '@studio/ui'
 import { EmbeddedFile } from './embedded-file'
 import { Program } from './program'
-import { watchFiles, droppedFile, zoomAt as zoomViewport } from '@studio/sdk'
-import { useContext, useEffect } from 'react'
+import { watchFiles, droppedFiles, useExtensionActions, parent, baseName, zoomAt as zoomViewport } from '@studio/sdk'
+import { useContext, useEffect, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
-import { ProjectTools } from './ai-project'
+import { CanvasMaximized, ProjectTools } from './ai-project'
 import { useState, useRef } from 'react'
 import { useStudio, Slot, useData, type Item } from '@studio/sdk'
-import { Plus, Minus, Scan, LayoutGrid } from 'lucide-react'
+import { Plus, Minus, LayoutGrid } from 'lucide-react'
 type Note = {
   x: number
   y: number
@@ -58,7 +58,7 @@ export default function Canvas({
   placed,
 }: {
   item: Item
-  placement?: Item
+  placement?: Item[]
   placed?: () => void
 }) {
   const tools = useContext(ProjectTools)
@@ -89,10 +89,11 @@ export default function Canvas({
   }, [view, item.path, s.state.canvasViews])
   useEffect(() => () => pendingView.current?.(), [])
   const drag = useRef<any>(null),
-    revision = useRef<string | undefined>(undefined)
+    revision = useRef('')
   const world = useRef<HTMLDivElement>(null)
   const [saving, wait] = useState(false),
     [large, maximize] = useState<number | null>(null)
+  const isMaximized = large !== null
   const opened = useRef(false)
   const [destination, navigate] = useState<{ id?: string; file: Item }>()
   const [front, bringForward] = useState<string>()
@@ -100,10 +101,14 @@ export default function Canvas({
   const failed = useRef<number | null>(null)
   const [entry, setEntry] = useState<string>()
   const [entryError, setEntryError] = useState('')
+  // A canvas save must not retry a denied entry while the user is acting on its error.
+  const entryFailure = useRef<{ key: string; message: string; directoryFailed: boolean } | null>(null)
   const [components, register] = useState<Record<string, string>>({})
   const [lines, setLines] = useState<CanvasLine[]>([])
+  const [protectedIndex, protect] = useState(false)
+  const readOnly = !!(s.readonly || item.readOnly || item.blocked || item.guarded || protectedIndex)
   const [layout, loadLayout] = useState<any>(null)
-  const path = item.path + '/canvas.json'
+  const path = item.path + '/' + indexFile
   const editingFile = Object.keys(s.state).some(
     (key) => s.state[key] && key.startsWith('dirty:' + item.path + '/'),
   )
@@ -114,20 +119,24 @@ export default function Canvas({
   useEffect(
     () =>
       watchFiles((events) => {
-        if (
-          events.some(
-            (e) =>
-              e.type === 'reset' ||
-              e.path === path ||
-              e.path === item.path + '/studio.json' ||
-              (e.path.startsWith(item.path + '/') &&
-                (e.type !== 'change' || /\.mdx$/i.test(e.path))),
-          )
+        const entryChanged = events.some(
+          (e) =>
+            e.type === 'reset' ||
+            e.path === path ||
+            (e.path !== path && e.path.startsWith(item.path + '/') &&
+              (e.type !== 'change' || /\.mdx$/i.test(e.path))),
         )
-          bump((v) => v + 1)
-      }),
+        // A late filesystem notification for the same selection does not
+        // authorize another failed directory lookup. Retry remains explicit.
+        if (entryChanged && !entryFailure.current?.directoryFailed) entryFailure.current = null
+        if (entryChanged || events.some((e) => e.path === path)) bump((v) => v + 1)
+      }, { subtrees: [item.path] }),
     [item.path, path],
   )
+  function retryEntry() {
+    entryFailure.current = null
+    bump((v) => v + 1)
+  }
   const { data, error } = useData(
     async (signal) => {
       // A watcher refresh queued before placement must not replace an unsaved window.
@@ -135,35 +144,46 @@ export default function Canvas({
       const counter = ++changes.current
       const files = await s.api('list', { path: item.path })
       const has = (name: string) => files.some((f: Item) => f.name === name)
-      const r = has('canvas.json') ? await s.api('read', { path }) : undefined
+      const r = has(indexFile) ? await s.api('read', { path }) : undefined
       if (counter !== changes.current) return true
-      const parsed = r ? JSON.parse(r.text) : {
-        version: 1,
-        nodes: template['canvas.json'].nodes.map(n => ({ ...n, title: item.name, height: 520 })),
-      }
-      const meta = has('studio.json')
-        ? JSON.parse((await s.api('read', { path: item.path + '/studio.json' })).text)
-        : {}
+      const index = r ? readIndex(r.text) : newIndex(item.name)
+      const parsed = index.canvas
+      const meta = index.project
       const rows = parsed?.nodes
       // Only implicit Program nodes follow the interface language. A missing
       // entry must not prevent explicit files from mounting their own viewers.
       let selected: string | undefined
+      const selection = JSON.stringify([
+        item.path, meta.entry, s.config.language, s.config.documentEntry, s.config.followDocumentLanguage,
+      ])
       let failure = ''
+      let directoryFailed = false
       if (Array.isArray(rows) && rows.some((n) => n?.component === 'Program' && !n.props?.src)) {
-        try {
-          const { resolved } = await documentEntries(files, meta.entry, s.config, (path) =>
-            s.api('list', { path }, signal),
-          )
-          selected = resolved.entry
-        } catch (e) {
-          failure = e instanceof Error ? e.message : 'Cannot open project file'
+        if (entryFailure.current?.key === selection) {
+          failure = entryFailure.current.message
+          directoryFailed = entryFailure.current.directoryFailed
+        } else {
+          try {
+            const { resolved } = await documentEntries(files, meta.entry, s.config, async (path) => {
+              try {
+                return await s.api('list', { path }, signal)
+              } catch (error) {
+                directoryFailed = true
+                throw error
+              }
+            })
+            selected = resolved.entry
+          } catch (e) {
+            failure = e instanceof Error ? e.message : 'Cannot open project file'
+          }
         }
       }
       if (signal.aborted || counter !== changes.current) return true
       register(meta.canvasNodes || {})
+      entryFailure.current = failure ? { key: selection, message: failure, directoryFailed } : null
       setEntry(selected)
       setEntryError(failure)
-      const restoredLines = readCanvasLines(parsed?.studioLines)
+      const restoredLines = readCanvasLines(parsed?.lines)
       if (
         !restoredLines ||
         !Array.isArray(rows) ||
@@ -177,8 +197,7 @@ export default function Canvas({
             !Number.isFinite(n.height) ||
             typeof (n.props?.text ?? '') !== 'string' ||
             typeof (n.props?.src ?? '') !== 'string',
-        ) ||
-        parsed.version !== 1
+        )
       )
         throw Error('Invalid canvas format. The original file is unchanged.')
       if (!opened.current) {
@@ -190,8 +209,9 @@ export default function Canvas({
         if (index >= 0) maximize(index)
       }
       setLines(restoredLines)
-      loadLayout(parsed)
-      revision.current = r?.revision
+      protect(!!r && (!r.editableText || !r.revision || !!r.protectedFields))
+      loadLayout(index)
+      revision.current = r?.revision ?? ''
       set((previous) =>
         counter === changes.current
           ? [...rows, ...previous.filter((n) => n.id && temporary.current.has(n.id))]
@@ -215,8 +235,7 @@ export default function Canvas({
       dirty ||
       editingFile ||
       saving ||
-      s.readonly ||
-      item.readOnly ||
+      readOnly ||
       revision.current !== expectedRevision
     )
       return false
@@ -225,6 +244,7 @@ export default function Canvas({
     remove(node)
   })
   function zoomCenter(factor: number) {
+    if (isMaximized) return
     const el = world.current
     if (el)
       pan((v) =>
@@ -237,7 +257,7 @@ export default function Canvas({
   }
   useKeybinding('document.zoomIn', () => zoomCenter(1.2))
   useKeybinding('document.zoomOut', () => zoomCenter(1 / 1.2))
-  useKeybinding('document.fit', fit)
+  useKeybinding('document.fit', () => !isMaximized && fit())
   useKeybinding('document.save', () => dirty && save())
   usePublicAction('document.zoom-to-fit', ({ path }) =>
     path === item.path ? fit() : false,
@@ -262,8 +282,9 @@ export default function Canvas({
     windows,
     view,
     lines: resolved,
-    hidden: large !== null || !data || !!error,
-    readOnly: !!(s.readonly || item.readOnly),
+    autoRoute: true,
+    hidden: isMaximized || !data || !!error,
+    readOnly: !!(readOnly),
     onChange: (next) => {
       setLines(next)
       change(nodes)
@@ -290,7 +311,8 @@ export default function Canvas({
   function frameWindows(rows: Note[], maxZoom: number) {
     const area = world.current
     if (!area) return
-    const bounds = [...rows, ...lineBounds(resolveLines(lines, windowBoxes(rows)))]
+    const boxes = windowBoxes(rows)
+    const bounds = [...rows, ...lineBounds(resolveLines(lines, boxes), boxes)]
     if (!bounds.length) return
     const left = Math.min(...bounds.map((n) => n.x))
     const top = Math.min(...bounds.map((n) => n.y))
@@ -307,7 +329,8 @@ export default function Canvas({
       z,
     })
   }
-  const canArrange = nodes.length > 0 && !s.readonly && !item.readOnly && !saving && !editingFile
+  const canArrange =
+    !isMaximized && nodes.length > 0 && !readOnly && !saving && !editingFile
   function arrange(mode: Arrangement) {
     const area = world.current
     if (!area || !canArrange) return
@@ -343,31 +366,106 @@ export default function Canvas({
     })
   }
 
-  function insert(file: string, point?: { x: number; y: number }, guarded = false) {
+  const actions = useExtensionActions()
+  const [drop, receive] = useState<{ files: Item[]; point: { x: number; y: number } }>()
+  async function accept(paths: string[], point: { x: number; y: number }) {
+    try {
+      const files: Item[] = []
+      for (const dir of new Set(paths.map(parent))) {
+        const list: Item[] = await s.api('list', { path: dir })
+        files.push(
+          ...list.filter(
+            (i) => paths.includes(i.path) && !i.dir && !i.blocked && !i.guarded && !i.sourceBlob,
+          ),
+        )
+      }
+      const outside = files.filter((i) => !i.path.startsWith(item.path + '/'))
+      if (outside.length) {
+        if (readOnly) return
+        if (outside.length > 32) return s.notice(translate('Select up to 32 items'), 'warning')
+        const ok = await actions.run('explorer.request-file-operation', {
+          operation: 'copy',
+          paths: outside.map((i) => i.path),
+          target: item.path,
+        })
+        if (!ok) return
+      }
+      receive({
+        files: files.map((i) =>
+          outside.includes(i) ? { ...i, path: item.path + '/' + baseName(i.path) } : i,
+        ),
+        point,
+      })
+    } catch (e) {
+      s.notice((e as Error).message, 'error')
+    }
+  }
+  useEffect(() => {
+    if (!drop || !data || error) return
+    insertFiles(drop.files, drop.point)
+    receive(undefined)
+  }, [drop, data, error])
+  function insertFiles(files: Item[], point?: { x: number; y: number }) {
+    if (!files.length || !world.current) return
+    if (files.length === 1) return insert(files[0].path, point, files[0].guarded)
+    const next = [...nodes]
+    const added: Note[] = []
+    const columns = Math.ceil(Math.sqrt(files.length))
+    const width = Math.max(520, ...nodes.map((n) => n.width || 0)) + 36
+    const height = Math.max(340, ...nodes.map((n) => n.height || 0)) + 36
+    const origin = point ?? {
+      x:
+        view.x +
+        view.z * (width / 2 + Math.max(0, ...nodes.map((n) => n.x + (n.width || 225) + 36))),
+      y: view.y + (view.z * height) / 2,
+    }
+    for (const file of files) {
+      const node = insert(
+        file.path,
+        {
+          x: origin.x + (added.length % columns) * width * view.z,
+          y: origin.y + Math.floor(added.length / columns) * height * view.z,
+        },
+        file.guarded,
+        next,
+      )
+      if (node) {
+        if (node.id && file.path.endsWith('.studio-ref') && !nodes.some((n) => n.id === node.id))
+          temporary.current.add(node.id)
+        added.push(node)
+      }
+    }
+    if (!added.length) return
+    if (readOnly) set(next)
+    else change(next)
+    bringForward(added.at(-1)?.id)
+    if (!point) frameWindows(added, 1)
+  }
+  function insert(file: string, point?: { x: number; y: number }, guarded = false, source = nodes) {
     if (!file.startsWith(item.path + '/') || !world.current) return
     const src = file.slice(item.path.length + 1)
     if (src.split('/').some((p) => !p || p === '.' || p === '..')) return
     const sourceOf = (n: Note) =>
       (n.component === 'Program' && !n.props?.src ? entry : n.props?.src)?.replace(/^\.\//, '')
     const matches = (n: Note) => sourceOf(n) === src
-    const existing = nodes.find((n) => n.id === front && matches(n)) || nodes.find(matches)
+    const existing = source.find((n) => n.id === front && matches(n)) || source.find(matches)
     maximize(null)
     if (existing && !point) {
       bringForward(existing.id)
       reveal(existing)
       return existing
     }
-    const isTemporary = s.readonly || item.readOnly || guarded || src.endsWith('.studio-ref')
+    const isTemporary = readOnly || guarded || src.endsWith('.studio-ref')
     const width = existing?.width || Math.max(240, Math.min(520, world.current.clientWidth - 64))
     const height = existing?.height || Math.max(180, Math.min(340, world.current.clientHeight - 64))
-    const anchor = nodes.find((n) => n.id && n.id === front) || nodes.at(-1)
+    const anchor = source.find((n) => n.id && n.id === front) || source.at(-1)
     let x = anchor ? anchor.x + (anchor.width || 225) + 36 : 32
     let y = anchor?.y ?? 32
     if (point) {
       x = (point.x - view.x) / view.z - width / 2
       y = (point.y - view.y) / view.z - height / 2
     } else {
-      for (const n of [...nodes].sort((a, b) => a.x - b.x)) {
+      for (const n of [...source].sort((a, b) => a.x - b.x)) {
         const right = n.x + (n.width || 225)
         if (
           x < right + 16 &&
@@ -390,7 +488,11 @@ export default function Canvas({
           x,
           y,
         }
-    const next = existing ? nodes.map((n) => (n === existing ? node : n)) : [...nodes, node]
+    const next = existing ? source.map((n) => (n === existing ? node : n)) : [...source, node]
+    if (source !== nodes) {
+      source.splice(0, source.length, ...next)
+      return node
+    }
     if (isTemporary) {
       if (!existing && node.id) temporary.current.add(node.id)
       set(next)
@@ -401,7 +503,7 @@ export default function Canvas({
   }
   useEffect(() => {
     if (!data || !placement || error) return
-    insert(placement.path, undefined, placement.guarded)
+    insertFiles(placement)
     placed?.()
   }, [placement, data, error])
   useEffect(() => {
@@ -410,18 +512,13 @@ export default function Canvas({
     return () => clearTimeout(timer)
   }, [nodes, lines, dirty, saving])
   async function save() {
-    if (saving || s.readonly || item.readOnly) return
+    if (saving || readOnly) return
     const persisted = nodes.filter((n) => !n.id || !temporary.current.has(n.id))
     const before = changes.current
     wait(true)
     try {
-      const text = JSON.stringify(
-        { ...layout, nodes: persisted, studioLines: resolved.length ? resolved : undefined },
-        null,
-        2,
-      )
-      const r = await s.api('save', { path, text, revision: revision.current })
-      revision.current = r.revision
+      const text = packIndex(layout, 'canvas', { ...layout.canvas, nodes: persisted, lines: resolved })
+      revision.current = await saveIndex(s, path, revision.current, text)
       if (before !== changes.current) return
       changes.current++
       mark(false)
@@ -434,6 +531,12 @@ export default function Canvas({
       wait(false)
     }
   }
+  const reportMaximized = useContext(CanvasMaximized)
+  const maximized = error ? false : data ? isMaximized : null
+  useLayoutEffect(() => {
+    reportMaximized(maximized)
+    return () => reportMaximized(null)
+  }, [reportMaximized, maximized])
   useCanvasZoom(world, !!data && !error && large === null, drag, pan)
   if (error || !data)
     return error ? <ErrorState>{error}</ErrorState> : <LoadingState>Opening canvas…</LoadingState>
@@ -455,7 +558,7 @@ export default function Canvas({
         onDrop={(e) => {
           e.preventDefault()
           const r = e.currentTarget.getBoundingClientRect()
-          insert(droppedFile(e.dataTransfer), {
+          void accept(droppedFiles(e.dataTransfer).paths, {
             x: e.clientX - r.left,
             y: e.clientY - r.top,
           })
@@ -475,7 +578,7 @@ export default function Canvas({
           const handle = el.closest<HTMLElement>('[data-note]')
           const i = handle ? Number(handle.dataset.note) : -1
           if (i >= 0) bringForward(nodes[i].id)
-          if (i >= 0 && (s.readonly || item.readOnly)) return
+          if (i >= 0 && (readOnly)) return
           drag.current = {
             resize: !!el.closest('[data-resize]'),
             i,
@@ -508,7 +611,7 @@ export default function Canvas({
             )
         }}
       >
-        {removing && nodes.includes(removing) && !editingFile && !s.readonly && !item.readOnly && (
+        {removing && nodes.includes(removing) && !editingFile && !readOnly && (
           <GlobalPrompt
             destructive
             title={'Remove from canvas?'}
@@ -566,7 +669,7 @@ export default function Canvas({
                 onToggle={() => maximize(large === i ? null : i)}
                 closeDisabled={
                   editingFile ||
-                  ((s.readonly || item.readOnly) && !temporary.current.has(n.id || ''))
+                  ((readOnly) && !temporary.current.has(n.id || ''))
                 }
                 closeLabel="Remove from canvas"
                 onClose={() => {
@@ -579,7 +682,7 @@ export default function Canvas({
               {n.component === 'Note' ? (
                 <Shadcn.Textarea
                   className="field-sizing-fixed rounded-none border-0"
-                  readOnly={s.readonly || item.readOnly}
+                  readOnly={readOnly}
                   value={n.props?.text || ''}
                   onChange={(e) =>
                     change(
@@ -610,14 +713,14 @@ export default function Canvas({
                       entry={components[n.component].replace(/^\.\//, '')}
                       props={n.props}
                       apply={
-                        s.readonly || item.readOnly
+                        readOnly
                           ? undefined
                           : (props) =>
                               change(nodes.map((row, j) => (i === j ? { ...row, props } : row)))
                       }
                     />
                   ) : n.component === 'Program' && !n.props?.src && !entry ? (
-                    <ErrorState action={<Button onClick={() => bump((v) => v + 1)}>Retry</Button>}>
+                    <ErrorState action={<Button onClick={retryEntry}>Retry</Button>}>
                       {translate(entryError || 'Cannot open project file')}
                     </ErrorState>
                   ) : (
@@ -635,7 +738,7 @@ export default function Canvas({
                   )}
                 </div>
               )}
-              {!s.readonly && !item.readOnly && large === null && (
+              {!readOnly && large === null && (
                 <span
                   data-resize=""
                   className="absolute bottom-0 right-0 cursor-se-resize px-1 bg-background"
@@ -651,35 +754,38 @@ export default function Canvas({
         {tools &&
           createPortal(
             <Toolbar>
-              {' '}
-              <IconButton label={'Fit all'} onClick={fit}>
-                <Scan />
-              </IconButton>
               <IconButton
                 label={'Zoom out'}
+                disabled={isMaximized}
                 onClick={() => pan({ ...view, z: Math.max(0.25, view.z - 0.25) })}
               >
                 <Minus />
               </IconButton>
-              <Button tooltip={'Reset view'} onClick={() => pan({ x: 0, y: 0, z: 1 })}>
+              <Button
+                tooltip={'Reset view'}
+                disabled={isMaximized}
+                onClick={() => pan({ x: 0, y: 0, z: 1 })}
+              >
                 {Math.round(view.z * 100)}%
               </Button>
               <IconButton
                 label={'Zoom in'}
+                disabled={isMaximized}
                 onClick={() => pan({ ...view, z: Math.min(3, view.z + 0.25) })}
               >
                 <Plus />
               </IconButton>
               <MoreMenu
                 trigger={
-                  <IconButton label={translate('Arrange windows')} disabled={!canArrange}>
+                  <IconButton label={translate('Arrange windows')} disabled={isMaximized}>
                     <LayoutGrid />
                   </IconButton>
                 }
                 items={[
-                  { title: 'Arrange in grid', run: () => arrange('grid') },
-                  { title: 'Arrange horizontally', run: () => arrange('row') },
-                  { title: 'Arrange vertically', run: () => arrange('column') },
+                  { title: 'Fit all', run: fit },
+                  { title: 'Arrange in grid', disabled: !canArrange, run: () => arrange('grid') },
+                  { title: 'Arrange horizontally', disabled: !canArrange, run: () => arrange('row') },
+                  { title: 'Arrange vertically', disabled: !canArrange, run: () => arrange('column') },
                 ]}
               />
               {elements.menu}

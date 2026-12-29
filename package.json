@@ -1,6 +1,6 @@
 {
   "name": "@yaocoreai/studio",
-  "version": "1.0.0-dev.6",
+  "version": "1.0.0-dev.7",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -31,7 +31,7 @@
     "build": "node tools/build.mjs",
     "build:core": "node tools/build.mjs --core",
     "dev": "node tools/dev.mjs",
-    "test": "npm run build && node --test tests/integration/*.test.mjs",
+    "test": "npm run build && node --test --test-concurrency=4 tests/integration/*.test.mjs",
     "test:e2e": "node --test --test-concurrency=2 tests/e2e/*.test.mjs",
     "test:finder": "node tests/macos/launch.mjs --finder",
     "test:mac": "node tests/macos/launch.mjs",
@@ -48,7 +48,13 @@
   },
   "devDependencies": {
     "@base-ui/react": "^1.10.0",
+    "@dnd-kit/core": "6.3.1",
+    "@dnd-kit/modifiers": "9.0.0",
+    "@dnd-kit/sortable": "10.0.0",
+    "@dnd-kit/utilities": "3.2.2",
+    "@hookform/resolvers": "5.9.2",
     "@tailwindcss/cli": "4.3.5",
+    "@tanstack/react-table": "8.21.3",
     "@tiptap/pm": "^3.35.3",
     "@tiptap/react": "^3.35.3",
     "@tiptap/starter-kit": "^3.35.3",
@@ -76,6 +82,7 @@
     "react": "19.3.1",
     "react-day-picker": "^10.0.3",
     "react-dom": "19.3.1",
+    "react-hook-form": "7.90.0",
     "react-markdown": "10.1.0",
     "react-resizable-panels": "^4.27.7",
     "remark-gfm": "^4.0.1",
@@ -84,6 +91,7 @@
     "three": "^0.188.0",
     "typescript": "^5.9.3",
     "vaul": "^1.1.2",
-    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "zod": "4.6.7"
   }
 }

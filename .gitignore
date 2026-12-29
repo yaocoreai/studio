@@ -1,9 +1,9 @@
 node_modules/
 dist/
-studio-debug/
-/.studio/
+.studio/
 .test-output/
 *.log
+!examples/format-preview/08-text-and-data/observation-station.log
 .DS_Store
 
 /studio-core/

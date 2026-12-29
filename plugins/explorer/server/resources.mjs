@@ -1,4 +1,4 @@
-import { formValues, matchesResourceViewer } from '@studio/sdk/server'
+import { createResourceId, formValues, matchesResourceViewer } from '@studio/sdk/server'
 const check = (v) => {
   if (!v) throw Error('INVALID_INPUT')
 }
@@ -170,7 +170,7 @@ export function resources(id, input, { entries, files, identify, delegate, confi
     }
     if (Object.hasOwn(x, '$generate')) {
       check(x.$generate === 'uuid')
-      return crypto.randomUUID()
+      return createResourceId()
     }
     if (Object.hasOwn(x, '$text'))
       return x.$text.replace(/\{([\w-]+)\}/g, (_, k) => String(field(k)))

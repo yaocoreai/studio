@@ -21,17 +21,58 @@ function context(id, pending) {
         if (!jobs.has(id) || pending.size >= 32) return Promise.reject(Error('UNAVAILABLE'))
         const token = randomUUID()
         return new Promise((resolve, reject) => {
-          pending.set(token, { resolve, reject })
+          const cancel = () => {
+            if (process.connected) process.send({ id, cancelResource: token })
+          }
+          options.signal?.throwIfAborted()
+          options.signal?.addEventListener('abort', cancel, { once: true })
+          pending.set(token, {
+            resolve,
+            reject,
+            progress(value) {
+              if (options.signal?.aborted) return
+              try {
+                options.onProgress?.(value)
+              } catch (error) {
+                cancel()
+                reject(error)
+              }
+            },
+            cleanup: () => options.signal?.removeEventListener('abort', cancel),
+          })
           process.send({ id, call: { token, service, payload, version: options.version } })
         })
       },
     },
+    project: {
+      list(base, folder = '') {
+        return ctx.services.call({ projectList: true }, { base, folder })
+      },
+    },
     resources: {
+      exportTexts(paths) {
+        return this.request('exportTexts', paths)
+      },
       read(path) {
         return this.request('read', path)
       },
       list(path) {
         return this.request('list', path)
+      },
+      savedBytes(paths, options) {
+        return ctx.services.call({ localResource: 'savedBytes' }, { paths }, options)
+      },
+      verifySaved(entries, options) {
+        return ctx.services.call({ localResource: 'verifySaved' }, { entries }, options)
+      },
+      checkWrites(paths) {
+        return ctx.services.call({ localResource: 'checkWrites' }, { paths })
+      },
+      previewFile(path) {
+        return this.request('previewFile', path)
+      },
+      previewText(path, text) {
+        return ctx.services.call({ localResource: 'previewText' }, { path, text })
       },
       request(operation, path) {
         return ctx.services.call({ localResource: operation }, { path })
@@ -49,8 +90,13 @@ function context(id, pending) {
     },
     tasks: {
       async start(name, file, args = [], cwd = process.argv[2]) {
-        if (!cwd || (!isAbsolute(cwd) && !process.argv[2]) || tasks.has(name) || tasks.size >= 16) throw Error('TASK_UNAVAILABLE')
-        const child = spawn(file, args, { cwd:resolve(process.argv[2] || '', cwd), stdio: 'ignore', shell: false })
+        if (!cwd || (!isAbsolute(cwd) && !process.argv[2]) || tasks.has(name) || tasks.size >= 16)
+          throw Error('TASK_UNAVAILABLE')
+        const child = spawn(file, args, {
+          cwd: resolve(process.argv[2] || '', cwd),
+          stdio: 'ignore',
+          shell: false,
+        })
         tasks.set(name, child)
         child.once('close', () => {
           if (tasks.get(name) === child) tasks.delete(name)
@@ -73,7 +119,11 @@ process.on('disconnect', () => {
   for (const child of tasks.values()) child.kill()
   process.exit()
 })
-process.on('message', async ({ id, source, request, cancel, reply }) => {
+process.on('message', async ({ id, source, request, cancel, reply, progress }) => {
+  if (progress) {
+    jobs.get(id)?.pending.get(progress.token)?.progress?.(progress.value)
+    return
+  }
   if (cancel) {
     jobs.get(id)?.abort()
     return
@@ -83,6 +133,7 @@ process.on('message', async ({ id, source, request, cancel, reply }) => {
     const waiter = pending?.get(reply.token)
     if (!waiter) return
     pending.delete(reply.token)
+    waiter.cleanup()
     if (reply.error) waiter.reject(Error(reply.error))
     else waiter.resolve(reply.value)
     return
@@ -104,6 +155,9 @@ process.on('message', async ({ id, source, request, cancel, reply }) => {
     if (process.connected) process.send({ id, error: 'Extension execution failed', held: held() })
   } finally {
     jobs.delete(id)
-    for (const w of job.pending.values()) w.reject(Error('UNAVAILABLE'))
+    for (const w of job.pending.values()) {
+      w.cleanup()
+      w.reject(Error('UNAVAILABLE'))
+    }
   }
 })

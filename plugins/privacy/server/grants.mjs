@@ -1,3 +1,5 @@
+import {objectBase} from './object-store.mjs'
+import { bearerBase, sendBearer } from './bearer.mjs'
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
 import { check } from '@studio/sdk/server'
 
@@ -89,6 +91,7 @@ function secrets(db, owner, command, { key, value, revision }) {
 }
 
 export function pluginAccess({ now, unlocked, session, readonly }) {
+  const bearer = new WeakMap()
   const pending = new Map(),
     grants = new Map(),
     log = []
@@ -114,6 +117,29 @@ export function pluginAccess({ now, unlocked, session, readonly }) {
     prune()
     const { id, namespace, generation } = caller
     check(caller.permissions.includes('privacy.authorize.run'), denied)
+    const transfer=command==='prepare-transfer'||command==='request-transfer'
+    if (transfer || command === 'prepare-bearer' || command === 'request-bearer') {
+      const scope = transfer?'transfer':'bearer'
+      check(caller.permissions.includes('privacy.bearer.run') && caller.permissions.includes('write') &&
+        ['prepare-'+scope,'request-'+scope,'approve-grant'].every(name=>caller.consumes.includes('privacy.'+name)),denied)
+      const base = bearerBase(args.base)
+      const key = JSON.stringify([namespace,generation,scope,base])
+      if(command==='prepare-'+scope){
+        check(pending.size<128 && ![...pending.values()].some(p=>p.namespace===namespace),denied)
+        const ticket=randomUUID()
+        pending.set(ticket,{id,namespace,generation,scope,key,source:caller.source,mode:'timed',
+          minutes:15,title:base,until:now()+120000})
+        return ticket
+      }
+      const grant=grants.get(key)
+      const validate=()=>{
+        unlocked()
+        check(grant && grants.get(key)===grant && grant.until>now() && bearer.has(grant),denied)
+      }
+      validate()
+      audit(grant,'used')
+      return sendBearer(base,bearer.get(grant),args,validate)
+    }
     const operation = Object.hasOwn(operations, command)
     const scope = operation ? command : args.scope
     const key = JSON.stringify([namespace, generation, scope])
@@ -133,6 +159,7 @@ export function pluginAccess({ now, unlocked, session, readonly }) {
     if (command === 'prepare-grant') {
       const { mode, minutes } = args
       const builtin = Object.hasOwn(operations, scope)
+      check(scope !== 'bearer' && scope !== 'transfer', denied)
       const custom = caller.authorizations.find((a) => a.id === scope)
       check(builtin || (custom && caller.consumes.includes('privacy.consume-grant')), denied)
       check(
@@ -181,7 +208,7 @@ export function pluginAccess({ now, unlocked, session, readonly }) {
     return crypt(db, namespace, command, args.data)
   }
   // Only the provider's authenticated view can decide a request.
-  function manage({ action, token, ticket, confirmed, handle }) {
+  function manage({ action, token, ticket, confirmed, handle, credential }) {
     prune()
     if (action === 'grantPreview' || action === 'grantDecision') {
       const item = pending.get(ticket)
@@ -194,6 +221,17 @@ export function pluginAccess({ now, unlocked, session, readonly }) {
         return false
       }
       session(token)
+      if(item.scope==='transfer') bearer.set(item,{transfer:true})
+      if(item.scope==='bearer'){
+        check(typeof credential==='string' && /^[a-zA-Z0-9._~+/-]{12,4096}=*$/.test(credential),invalid)
+        if(objectBase.test(item.title)){
+          check(/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(credential),invalid)
+          bearer.set(item,{credential})
+        }else {
+          check(!/^[a-f0-9]{32}\.[a-f0-9]{64}$/.test(credential),invalid)
+          bearer.set(item,credential)
+        }
+      }
       item.until = mode === 'session' ? Infinity : now() + (minutes || 2) * 60000
       item.handle = randomUUID()
       grants.set(item.key, item)

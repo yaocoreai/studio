@@ -1,3 +1,4 @@
+import type { API } from '@studio/sdk'
 export const documentViews = [
   { value: 'canvas', label: 'Canvas' },
   { value: 'board', label: 'Board' },
@@ -12,7 +13,7 @@ export type Card = {
   files: string[]
   extensions?: Record<string, any>
 }
-export type BoardData = { version: number; columns: Column[]; cards: Card[] }
+export type BoardData = { columns: Column[]; cards: Card[] }
 export const projectStatuses = ['todo', 'in-progress', 'done']
 export function projectStatus(value: unknown) {
   return typeof value === 'string' && projectStatuses.includes(value) ? value : projectStatuses[0]
@@ -43,42 +44,92 @@ export const columns = projectStatuses.map((name, i) => ({
   color: ['#717f96', '#315dda', '#278059'][i],
   done: i === 2,
 }))
-export const emptyBoard = { version: 1, columns, cards: [] }
+export const emptyBoard = { columns, cards: [] }
+export const indexFile = 'index.json'
 export const template = {
-  'studio.json': {
-    version: 1,
-    id: '$id',
-    title: '$title',
-    description: 'Interactive documents',
-    type: 'document',
-    entry: './index.mdx',
-    status: projectStatuses[0],
-    cover: '',
-    views: ['canvas', 'board'],
-  },
   'index.mdx': '# Interactive document\n\nEdit `index.mdx` to get started.\n\n',
-  'canvas.json': {
+  'index.json': {
     version: 1,
-    nodes: [
-      {
-        id: 'entry',
-        title: '$title',
-        component: 'Program',
-        props: {},
-        x: 32,
-        y: 32,
-        width: 520,
-        height: 320,
-      },
-    ],
+    project: {
+      id: '$id',
+      title: '$title',
+      description: 'Interactive documents',
+      type: 'document',
+      entry: './index.mdx',
+      status: projectStatuses[0],
+      cover: '',
+      views: ['canvas', 'board'],
+    },
+    canvas: {
+      lines: [],
+      nodes: [
+        {
+          id: 'entry',
+          title: '$title',
+          component: 'Program',
+          props: {},
+          x: 32,
+          y: 32,
+          width: 520,
+          height: 320,
+        },
+      ],
+    },
+    board: emptyBoard,
   },
-  '.studio-board.json': emptyBoard,
 }
-export const boardFile = '.studio-board.json'
+
+export function readIndex(text: string) {
+  const index = JSON.parse(text)
+  if (
+    index?.version !== 1 ||
+    !index.project ||
+    typeof index.project !== 'object' ||
+    Array.isArray(index.project) ||
+    typeof index.project.id !== 'string' ||
+    !index.project.id ||
+    typeof index.project.title !== 'string' ||
+    !Array.isArray(index.canvas?.nodes) ||
+    !index.board ||
+    typeof index.board !== 'object' ||
+    Array.isArray(index.board)
+  )
+    throw Error('Invalid project settings. Check index.json.')
+  return index
+}
+
+export function newIndex(name: string) {
+  const index = structuredClone(template[indexFile])
+  index.project.id = crypto.randomUUID()
+  index.project.title = name.slice(0, -3)
+  index.canvas.nodes[0].title = name
+  index.canvas.nodes[0].height = 520
+  return index
+}
+
+export function packIndex(
+  index: ReturnType<typeof readIndex>,
+  section: 'project' | 'canvas' | 'board',
+  value: unknown,
+) {
+  return JSON.stringify({ ...index, [section]: value }, null, 2)
+}
+// Bind all three sections to the same file revision, including first creation.
+export async function saveIndex(s: API, path: string, revision: string, text: string) {
+  const result = await s.api('save', { path, revision, text, returnRead: true })
+  if (
+    !result.revision ||
+    result.protectedFields ||
+    (result.text !== undefined && result.text !== text)
+  )
+    throw Error('Save failed')
+  return result.revision as string
+}
+
 export function parseBoard(board: BoardData): BoardData {
   const text = (v: unknown) => typeof v === 'string' && v.trim().length > 0
   if (
-    board?.version !== 1 ||
+    !board ||
     !Array.isArray(board.columns) ||
     !board.columns.length ||
     !Array.isArray(board.cards) ||
@@ -114,13 +165,12 @@ export function parseBoard(board: BoardData): BoardData {
             : columns[0].id,
     ]),
   )
-  // Only studio.json owns project status. Keep unrelated extension metadata.
+  // Only index.json project metadata owns project status. Keep unrelated extension metadata.
   const metadata: Record<string, unknown> = { ...board }
   delete metadata.status
   delete metadata.workflow
   return {
     ...metadata,
-    version: board.version,
     columns: columns.map((c) => ({ ...c })),
     cards: board.cards.map((card) => ({ ...card, column: targets.get(card.column)! })),
   }

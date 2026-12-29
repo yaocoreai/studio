@@ -1,3 +1,4 @@
+import defaultPreset from '../../presets/default.json' with { type: 'json' }
 import { isolateStorage } from '../fixtures/storage-env.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -38,6 +39,10 @@ test('Offline types and CLI use real manifests', (t) => {
     'projectFiles',
     'Slot',
     'usePluginSettings',
+    'useQuery',
+    'useQueryClient',
+    'useViewLifecycle',
+    'useExtensionEvents',
     'useExtensionCatalog',
     'useExtensionServices',
   ])
@@ -73,7 +78,7 @@ test('Offline types and CLI use real manifests', (t) => {
   assert(ui.find((r) => r.name === 'Button').fields.some((k) => k.startsWith('variant')))
   assert(!JSON.stringify({ sdk, ui }).includes(process.cwd()))
   const all = list('docs', 'interfaces')
-  assert.equal(all.length, 6)
+  assert.equal(all.length, defaultPreset.length)
   assert(all.every((r) => r.active))
   assert(list('docs', 'slots').some((r) => r.id === 'shell.root'))
   assert(list('docs', 'slots', 'dashboard').some((r) => r.id === 'dashboard.widgets'))
@@ -267,7 +272,7 @@ test('Project scaffolds use host-validated services and release contributions', 
   cli('extension', 'deploy', './provider', '--global', '--yes')
   m.services.push('pluginStorage')
   m.permissions.push('plugin.storage.read', 'plugin.storage.write')
-  m.consumes = ['explorer.validate-name', 'provider.echo']
+  m.consumes = ['explorer.validate-name', 'provider.echo', 'peer.changed']
   m.consumesSettings = ['provider.color:read']
   fs.writeFileSync(path, JSON.stringify(m))
   cli('extension', 'deploy', './outline', '--global', '--yes')
@@ -277,6 +282,11 @@ test('Project scaffolds use host-validated services and release contributions', 
   const peerPath = join(peerDir, 'plugin.json')
   const peerMeta = json(peerPath)
   peerMeta.services = ['pluginStorage']
+  peerMeta.provides = [...(peerMeta.provides || []), {
+    id: 'changed', kind: 'event', runtime: 'view', command: 'changed', effect: 'read',
+    input: {type:'object', properties: {project:{type:'string'}}, required:['project']},
+    output: {type:'string'},
+  }]
   peerMeta.permissions = ['plugin.storage.read', 'plugin.storage.write']
   fs.writeFileSync(peerPath, JSON.stringify(peerMeta))
   cli('extension', 'deploy', './peer', '--global', '--yes')
@@ -374,6 +384,32 @@ test('Project scaffolds use host-validated services and release contributions', 
     'AGAIN',
   )
   const setting = { owner: 'outline', key: 'showTitle', action: 'read' }
+  const event = { kind: 'event', id: 'peer.changed', payload: { project: 'fictional' } }
+  const response = await new Promise((ok, fail) => {
+    const req = request(app.url + '/api', {
+      method: 'POST',
+      headers: { host: new URL(plugin.origin).host, origin: plugin.origin, 'x-studio': secret },
+    }, ok)
+    req.on('error', fail)
+    req.end(JSON.stringify({ op: 'observeChanges', args: { topics: [
+      event, { kind: 'setting', owner: setting.owner, key: setting.key },
+    ] } }))
+  })
+  t.after(() => response.destroy())
+  response.setTimeout(5000, () => response.destroy(Error('Subscription stalled')))
+  const lines = (await import('node:readline')).createInterface({input: response})[Symbol.asyncIterator]()
+  const marker = async index => {
+    const message = JSON.parse((await lines.next()).value)
+    assert.deepEqual(Object.keys(message), ['index', 'revision'])
+    assert.equal(message.index, index)
+    assert.equal(typeof message.revision, 'string')
+    return message.revision
+  }
+  const beforePublication = await marker(0)
+  const beforeWrite = await marker(1)
+  assert.equal((await call('publishEvent', event)).error, 'PERMISSION_DENIED')
+  assert.equal((await rpc({op:'publishEvent', args:event}, peerSecret, peer.origin)).value, true)
+  assert.notEqual(await marker(0), beforePublication)
   const initial = (await call('pluginSetting', setting)).value
   assert.equal(initial.value, true)
   assert.equal(
@@ -387,6 +423,8 @@ test('Project scaffolds use host-validated services and release contributions', 
     ).value.value,
     false,
   )
+  assert.notEqual(await marker(1), beforeWrite)
+  response.destroy()
   assert(!Object.hasOwn((await boot()).config, 'showTitle'))
   env.toggle('plugin', 'outline', false)
   assert.equal((await boot()).catalog.find((p) => p.id === 'outline').active, false)

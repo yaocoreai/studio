@@ -4,6 +4,8 @@ import {
   readCanvasLines,
   resolveEnd,
   resolveLines,
+  routeLines,
+  roundedPath,
   snapEnd,
   lineBounds,
 } from '../../packages/ui/canvas-lines.ts'
@@ -50,4 +52,54 @@ test('Line data round trips as geometry and rejects unknown kinds, duplicate ids
   assert.deepEqual(lineBounds(resolveLines([line], new Map())), [
     { x: -5, y: 18, width: 105, height: 42 },
   ])
+})
+
+test('Project routes avoid intervening windows, separate repeated edges and fit all turns', () => {
+  const boxes = new Map([
+    ['a', { x: 0, y: 0, width: 100, height: 100 }],
+    ['b', { x: 400, y: 0, width: 100, height: 100 }],
+    ['block', { x: 180, y: -15, width: 120, height: 140 }],
+  ])
+  const end = (id) => ({ x: 0, y: 0, anchor: { id, side: 'right', ratio: 0.5 } })
+  const line = { id: '1', kind: 'both', start: end('a'), end: end('b') }
+  const saved = structuredClone(line)
+  const lines = [line, { ...line, id: '2' }]
+  const routes = routeLines(lines, boxes)
+  assert.notDeepEqual(routes[0].points[0], routes[1].points[0])
+  const bounds = lineBounds(lines, boxes)
+  for (const [i, { points, radius }] of routes.entries()) {
+    assert.equal(points[0].x, 100)
+    assert.equal(points.at(-1).x, 400)
+    assert.match(roundedPath(points, radius), / Q/)
+    assert(points.some((p) => p.y < -15 || p.y > 125))
+    for (const [j, p] of points.entries()) {
+      assert(p.y >= bounds[i].y && p.y <= bounds[i].y + bounds[i].height)
+      if (!j) continue
+      const q = points[j - 1]
+      assert(p.x === q.x || p.y === q.y)
+      assert(
+        Math.max(p.x, q.x) <= 180 ||
+          Math.min(p.x, q.x) >= 300 ||
+          Math.max(p.y, q.y) <= -15 ||
+          Math.min(p.y, q.y) >= 125,
+      )
+    }
+  }
+  boxes.set('b', { x: 0, y: 116, width: 100, height: 80 })
+  assert.deepEqual(
+    routeLines([line], boxes)[0].points.map(({ x, y }) => [x, y]),
+    [
+      [50, 100],
+      [50, 116],
+    ],
+  )
+  assert.deepEqual(line, saved)
+})
+
+test('Free segments stay straight in open space and overlapping boxes have finite fallback paths', () => {
+  const line = { id: '1', kind: 'line', start: { x: 10, y: 10 }, end: { x: 60, y: 60 } }
+  const boxes = new Map()
+  assert.equal(roundedPath(routeLines([line], boxes)[0].points, 10), 'M10 10 L60 60')
+  boxes.set('overlap', { x: 0, y: 0, width: 100, height: 100 })
+  assert.equal(roundedPath(routeLines([line], boxes)[0].points, 10), 'M10 10 L60 60')
 })

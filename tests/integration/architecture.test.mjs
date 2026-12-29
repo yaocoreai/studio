@@ -19,6 +19,8 @@ test('Framework boundaries and public SDK access', () => {
     'privacy',
     'files',
     'document',
+    'git',
+    'ux',
   ])
   const branch = new RegExp(
     '\\b(?:id|pluginId|owner)\\s*[!=]==?\\s*["\'](' + ids.join('|') + ')["\']',
@@ -55,10 +57,10 @@ test('Framework boundaries and public SDK access', () => {
         assert.doesNotMatch(code, branch, path)
         assert.doesNotMatch(
           code,
-          /['"][^'"\n]*plugins\/(?:privacy|document|files|explorer|dashboard|layout)\//,
+          /['"][^'"\n]*plugins\/(?:privacy|document|files|explorer|dashboard|layout|git|ux)\//,
           path,
         )
-        assert.doesNotMatch(code, /\.ext\s*[!=]==?\s*['"]\.ai['"]/, path)
+        assert.doesNotMatch(code, /\.ext\s*[!=]==?\s*['"]\.ax['"]/, path)
       }
     }
   }
@@ -89,7 +91,7 @@ test('Project search and versioned replacement enforce scope', async (t) => {
   const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-arch-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const files = filesystem({ root, home: join(root, '.studio') })
-  for (const path of ['Test.ai', 'Test.demo']) files.save({ path, directory: true, text: '' })
+  for (const path of ['Test.ax', 'Test.demo']) files.save({ path, directory: true, text: '' })
   const plugin = {
     active: true,
     contributions: [{ slot: 'project.types', match: { dir: true, extensions: ['.demo'] } }],
@@ -291,6 +293,7 @@ test('SDK rejects remote paths, avoids temporary streams and cancels reads', asy
   const { build } = await import('esbuild')
   const result = await build({
     entryPoints: ['packages/sdk/files.ts'],
+    bundle: true,
     write: false,
     format: 'cjs',
   })

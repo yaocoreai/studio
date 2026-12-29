@@ -1,3 +1,4 @@
+import { subscribe as observe } from './subscriptions'
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { useStudio, useCommand } from './index'
 import { useExtensionCatalog } from './catalog'
@@ -82,32 +83,32 @@ function useSubscription(
   const current = useRef({ listener, onError })
   current.current = { listener, onError }
   useEffect(() => {
-    let timer = 0,
-      last: string | undefined
-    const abort = new AbortController()
-    const poll = async () => {
-      try {
-        const value = await api(
-          'callService',
-          { kind, id, payload: JSON.parse(keyInput) },
-          requestSignal({ signal: abort.signal }),
-        )
-        if (abort.signal.aborted) return
-        const key = JSON.stringify(value)
-        if (key !== last && (kind === 'context' || last !== undefined))
-          current.current.listener(value)
-        last = key
-        timer = window.setTimeout(poll, 1500)
-      } catch (e) {
-        if (!abort.signal.aborted) current.current.onError?.(e)
+    const topic = { kind, id, payload: JSON.parse(keyInput) }
+    return observe(topic, async (stamp, signal, first) => {
+      if (kind === 'event') {
+        if (!first) current.current.listener(stamp)
+        return
       }
-    }
-    void poll()
-    return () => {
-      abort.abort()
-      clearTimeout(timer)
-    }
+      const value = await api('callService', topic, requestSignal({ signal }))
+      if (!signal.aborted) current.current.listener(value)
+    }, e => current.current.onError?.(e))
   }, [api, id, kind, revision, keyInput])
+}
+// Only the authenticated provider can publish its declared events.
+/**
+ * Publish an invalidation for a declared event and matching input. No payload is broadcast.
+ * @example
+ * const events = useExtensionEvents()
+ * const changed = () => events.emit('demo.changed', {project})
+ */
+export function useExtensionEvents() {
+  const { api } = useStudio()
+  return {
+    emit: (id: string, payload: object = {}) =>
+      api('publishEvent', { kind: 'event', id, payload }) as Promise<boolean>,
+    invalidateContext: (id: string) =>
+      api('publishEvent', { kind: 'context', id, payload: {} }) as Promise<boolean>,
+  }
 }
 /**
  * Coalesced invalidation. Read initial data separately.

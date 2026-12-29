@@ -2,7 +2,7 @@ import { currentText, resourceAddress, fileSelection } from '@studio/sdk'
 import { FileSummary } from './file-summary'
 import { useState, useRef, useEffect } from 'react'
 import { useData, useStudio, readTextPreview, type TextPrefix, type Item } from '@studio/sdk'
-import { IconButton, ErrorState, EmptyState } from '@studio/ui'
+import { Spinner, IconButton, ErrorState, EmptyState } from '@studio/ui'
 import { ListPlus, RefreshCw } from 'lucide-react'
 import { FileFrame } from './file-frame'
 import { PreviewControls, PreviewSlots } from './preview-slots'
@@ -77,7 +77,7 @@ export function TextPreview({ item, first }: { item: Item; first: TextPrefix }) 
           }
           status={
             busy
-              ? 'Loading…'
+              ? <span className="inline-flex items-center gap-1"><Spinner label={currentText('Loading…')} /><span aria-hidden>{currentText('Loading…')}</span></span>
               : preview.more
                 ? currentText('Loaded the first {size} KB').replace(
                     '{size}',

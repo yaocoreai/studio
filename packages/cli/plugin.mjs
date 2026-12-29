@@ -16,13 +16,14 @@ export function createPlugin(id, parent = '.') {
   fs.mkdirSync(dir)
   const write = (file, value) =>
     fs.writeFileSync(join(dir, file), JSON.stringify(value, null, 2) + '\n', { flag: 'wx' })
+  fs.writeFileSync(join(dir, '.gitignore'), 'node_modules/\nbuild/\ndist/\n*.tgz\n*.log\n.DS_Store\n.env\n.env.*\n', { flag: 'wx' })
   const version = '1.0.0'
   const suffix = '.' + id
   const match = { dir: true, extensions: [suffix] }
   write('package.json', {
     name: 'studio-plugin-' + id,
     version,
-    files: ['plugin.json', 'view.js'],
+    files: ['plugin.json', 'view.js', 'skill/'],
     studio: { type: 'plugin', manifest: 'plugin.json' },
     scripts: { build: 'studio extension build .', typecheck: 'tsc --noEmit' },
     devDependencies: {
@@ -47,7 +48,17 @@ export function createPlugin(id, parent = '.') {
       paths: { '@studio/sdk': ['./types/sdk/index.d.ts'], '@studio/ui': ['./types/ui/index.d.ts'] },
     },
   })
+  fs.mkdirSync(join(dir, 'skill'))
+  fs.writeFileSync(join(dir, 'skill/SKILL.md'), `---
+name: ${id}
+description: Inspect and edit .${id} projects using the ${id} plugin.
+---
+
+Use Studio to open the .${id} directory. Read index.md before editing.
+Preserve other resources and check the revision before saving.
+`, { flag: 'wx' })
   write('plugin.json', {
+    skill: 'skill/SKILL.md',
     id,
     version,
     title: id,
@@ -175,14 +186,23 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
       format: 'esm',
       ...(optionsForBuild.registration
         ? {
-            plugins: [localize(dir, require('typescript'))],
+            plugins: [localize(dir, require('typescript')), {
+              name: 'mdx',
+              setup(build) {
+                build.onLoad({ filter: /\.mdx$/ }, async ({ path }) => {
+                  const { compile } = await import(require.resolve('@mdx-js/mdx'))
+                  const source = fs.readFileSync(path, 'utf8')
+                  return { contents: String(await compile({ value: source, path })), loader: 'js' }
+                })
+              },
+            }],
             splitting: true,
             outdir: resolve(target),
             entryNames: meta.viewBundle.slice(0, -3),
             chunkNames: 'chunk-[hash]',
-            metafile: true,
           }
         : {}),
+      metafile: true,
       stdin: {
         resolveDir: dir,
         contents:

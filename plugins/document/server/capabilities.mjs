@@ -1,10 +1,12 @@
+import {diagnostics} from './diagnostics.mjs'
 import { documentEntries } from '../src/document-entry.ts'
 import { randomUUID } from 'node:crypto'
 import {
+  template,
   parseBoard,
-  packBoard,
-  boardFile,
-  emptyBoard,
+  indexFile,
+  packIndex,
+  readIndex,
   projectStatus,
   projectStatuses,
 } from '../src/model.ts'
@@ -40,30 +42,38 @@ export function execute(command, a, { files, state, caller, projectAt, config })
   }
   const p = a.project
   ensure(
-    p.toLowerCase().endsWith('.ai') &&
+    p.toLowerCase().endsWith('.ax') &&
       !p.includes('\\') &&
       p.split('/').every((x) => x && x !== '.' && x !== '..' && x !== '.studio'),
     'INVALID_PROJECT',
   )
+  if(command==='create-project'){
+    ensure(a.body.trim().length && Buffer.byteLength(a.body)<=1024*1024)
+    files.save({path:p,directory:true,text:'',template:{...template,'index.mdx':a.body}})
+    return {revision:files.read(p+'/'+indexFile).revision}
+  }
   ensure(projectAt(p).projectType === 'document:ai', 'INVALID_PROJECT')
   const path = (name) => p + '/' + name
-  const info = files.read(path('studio.json'))
-  const meta = JSON.parse(info.text)
+  const info = files.read(path(indexFile))
+  const index = readIndex(info.text)
+  const meta = index.project
   ensure(
-    meta?.version === 1 && typeof meta.title === 'string' && typeof meta.id === 'string' && meta.id,
+    typeof meta.title === 'string' && typeof meta.id === 'string' && meta.id,
     'INVALID_PROJECT',
   )
   const status = projectStatus(meta.status)
-  function save(name, raw, text, id) {
-    ensure((raw?.revision ?? 'new') === a.expectedRevision, 'VERSION_CONFLICT')
+  function save(section, value, id) {
+    ensure(info.revision === a.expectedRevision, 'VERSION_CONFLICT')
     ensure(
       !Object.keys(state).some(
         (k) => state[k] && (k === 'dirty:' + p || k.startsWith('dirty:' + p + '/')),
       ),
       'VERSION_CONFLICT',
     )
-    ensure(!raw || raw.editableText, 'READ_ONLY')
-    const result = files.save({ path: path(name), text, revision: raw?.revision })
+    ensure(info.editableText, 'READ_ONLY')
+    const text = packIndex(index, section, value)
+    const result = files.save({ path: path(indexFile), text, revision: info.revision, returnRead: true })
+    ensure(!result.protectedFields && (result.text === undefined || result.text === text), 'READ_ONLY')
     return { id, revision: result.revision }
   }
   switch (command) {
@@ -75,6 +85,11 @@ export function execute(command, a, { files, state, caller, projectAt, config })
           throw Error('UNAVAILABLE')
         },
       )
+    case 'verify-resource':
+      return diagnostics(files,p,info,index,config)
+    case 'update-project':
+      ensure(a.title.trim() && a.title.length<=512 && a.description.length<=8192)
+      return save('project', { ...meta, title: a.title, description: a.description }, meta.id)
     case 'validate-project':
       return true
     case 'get-project':
@@ -83,12 +98,7 @@ export function execute(command, a, { files, state, caller, projectAt, config })
       return { status, revision: info.revision }
     case 'set-project-status':
       ensure(projectStatuses.includes(a.status))
-      return save(
-        'studio.json',
-        info,
-        JSON.stringify({ ...meta, status: a.status }, null, 2),
-        meta.id,
-      )
+      return save('project', { ...meta, status: a.status }, meta.id)
     case 'list-project-files':
       return files
         .list(p)
@@ -99,22 +109,18 @@ export function execute(command, a, { files, state, caller, projectAt, config })
     case 'project-stamp':
       return info.revision
     case 'board-stamp':
-    case 'canvas-stamp': {
-      const file = command === 'board-stamp' ? boardFile : 'canvas.json'
-      return files.list(p).some((f) => f.name === file) ? files.stamp(path(file)) : 'new'
-    }
+    case 'canvas-stamp':
+      return info.revision
   }
   if (command.endsWith('-node') || command === 'list-nodes') {
-    const raw = files.read(path('canvas.json')),
-      layout = JSON.parse(raw.text)
-    ensure(layout.version === 1 && Array.isArray(layout.nodes), 'INVALID_PROJECT')
+    const layout = index.canvas
     const nodes = layout.nodes
-    if (command === 'list-nodes') return { revision: raw.revision, nodes: nodes.map(resource) }
+    if (command === 'list-nodes') return { revision: info.revision, nodes: nodes.map(resource) }
     const n =
       command === 'create-node'
         ? { id: randomUUID(), component: 'Note', width: 225, height: 160 }
         : required(nodes.find((n) => n.id === a.id))
-    if (command === 'get-node') return { revision: raw.revision, node: resource(n) }
+    if (command === 'get-node') return { revision: info.revision, node: resource(n) }
     if (command === 'create-node') nodes.push(n)
     if (a.x !== undefined) {
       ensure(Math.abs(a.x) < 1e7 && Math.abs(a.y) < 1e7)
@@ -124,17 +130,16 @@ export function execute(command, a, { files, state, caller, projectAt, config })
       ensure(n.component === 'Note' && a.text.length <= 65536)
       n.props = { ...n.props, text: a.text }
     }
-    return save('canvas.json', raw, JSON.stringify(layout, null, 2), n.id)
+    return save('canvas', layout, n.id)
   }
-  const raw = files.list(p).some((f) => f.name === boardFile) ? files.read(path(boardFile)) : null
   let board
   try {
-    board = parseBoard(raw ? JSON.parse(raw.text) : structuredClone(emptyBoard))
+    board = parseBoard(index.board)
   } catch {
     throw Error('INVALID_BOARD')
   }
   const { cards, columns } = board,
-    revision = raw?.revision ?? 'new'
+    revision = info.revision
   const done = (t) => columns.some((c) => c.id === t.column && c.done)
   const list = () => columns.map(({ id, name, color, done }) => ({ id, name, color, done }))
   const task = () => required(cards.find((t) => t.id === a.id))
@@ -189,6 +194,14 @@ export function execute(command, a, { files, state, caller, projectAt, config })
       } else delete t.extensions[caller]
       break
     }
+    case 'create-tasks':
+      ensure(a.tasks.length>0 && a.tasks.length<=256)
+      for(const entry of a.tasks){
+        ensure(entry.title.trim() && columns.some(c=>c.id===entry.columnId))
+        id=randomUUID()
+        cards.push({id,title:entry.title,notes:entry.notes||'',column:entry.columnId,files:[]})
+      }
+      break
     case 'create-task':
       id = randomUUID()
       cards.push({ id, title: a.title, notes: a.notes || '', column: a.columnId, files: [] })
@@ -226,5 +239,5 @@ export function execute(command, a, { files, state, caller, projectAt, config })
     default:
       throw Error('NOT_FOUND')
   }
-  return save(boardFile, raw, packBoard(board), id)
+  return save('board', parseBoard(board), id)
 }

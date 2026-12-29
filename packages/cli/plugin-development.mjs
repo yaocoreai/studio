@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { create } from 'tar'
 import { check, idPattern, valid } from '../contracts/index.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
-import { exists, json, hash, inside } from '../services/files.mjs'
+import { exists, json, hash, inside, userStudioHome } from '../services/files.mjs'
 import { bundleInputs, createPlugin, sourceFile } from './plugin.mjs'
 
 function directory(path, create = false) {
@@ -29,8 +29,9 @@ function dependenciesAvailable(meta, rows) {
 
 function describe(dir, id, env) {
   directory(dir)
-  const pkg = json(join(dir, 'package.json'))
-  const meta = valid(json(join(dir, 'plugin.json')), 'plugin')
+  const pkg = json(sourceFile(dir, 'package.json'))
+  check(pkg?.studio?.compiled !== true, 'Compiled plugins cannot be used as development sources')
+  const meta = valid(json(sourceFile(dir, 'plugin.json')), 'plugin')
   check(!id || id === meta.id, 'Plugin ID mismatch')
   check(!Object.hasOwn(env.productCatalog(), meta.id), "Extension ID reserved by the distribution")
   check(
@@ -75,6 +76,7 @@ function describe(dir, id, env) {
     exposes: meta.exposes,
     tools: meta.tools,
     host: meta.host,
+    runtime: meta.runtime,
     layout: meta.layout,
     lifecycle: meta.lifecycle,
   }
@@ -122,8 +124,31 @@ export function fingerprint(dir) {
   return hash(JSON.stringify(files))
 }
 
-export async function localPlugin(action, target, { opts, env, dry, yes, json }) {
+// Opt-in inspection only. Never import or build code from a teammate's checkout.
+export function developmentSources(home, env, global) {
+  const parent = join(home, 'plugins')
+  if (!exists(home)) return []
+  directory(home)
+  if (!exists(parent)) return []
+  const entries = env.load().entries
+  return fs.readdirSync(directory(parent), { withFileTypes: true })
+    .filter(item => item.isDirectory() && idPattern.test(item.name))
+    .map(({name: id}) => {
+      const source = join(parent, id)
+      try {
+        const { meta } = describe(source, id, env)
+        const installed = entries['plugin:' + id]
+        return { id, source, version: meta.version, installed: installed?.version ?? null,
+          skill: !!meta.skill, review: 'studio extension dev ' + id + (global ? ' --global' : '') + ' --dry-run' }
+      } catch {
+        return { id, source, invalid: true }
+      }
+    })
+}
+
+export async function localPlugin(action, target, { opts, env, dry, yes, json, development, silent, projectBuild }) {
   const { home } = opts
+  if (development) check(action === 'dev' && opts.dev && !opts.readonly && !opts.detached, 'Invalid development preview')
   if (exists(home)) directory(home)
   const scoped = idPattern.test(target)
   check(
@@ -135,7 +160,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json })
           target.startsWith('..' + sep))),
     'Specify an ID or an explicit plugin directory',
   )
-  const parent = join(home, 'development', 'plugins')
+  const parent = join(home, 'plugins')
   const dir = scoped ? join(parent, target) : resolve(target)
   if (action === 'create') {
     check(
@@ -145,66 +170,98 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json })
     check(!exists(dir), 'Plugin directory exists')
     if (dry) return report("Extension creation preview", {id:target, source:dir}, json)
     directory(home, true)
-    directory(join(home, 'development'), true)
     createPlugin(target, directory(parent, true))
     return report("Extension created", {id:target, source:dir}, json)
   }
-  check(!inside(join(home, 'plugins'), dir), 'Use the development source, not the installed plugin')
-  const initial = describe(dir, scoped ? target : undefined, env)
+  check(!inside(join(userStudioHome(), 'store'), dir), 'Use the development source, not the installed plugin')
+  const initial = describe(dir, scoped ? target : development?.id, env)
   const { policy } = initial
   const security = diagnosePlugin(
     { ...policy, source:'npm', localBuild:true, version:initial.meta.version, meta:initial.meta },
     env.productCatalog(), env.load().entries['plugin:' + policy.id], true, 'en',
   )
-  const plan = { action, source: dir, environment: home, version: initial.meta.version, ...policy, security }
+  const plan = {
+    action, skill: initial.meta.skill,
+    installed: env.load().entries['plugin:' + policy.id]?.version,
+    source: dir, environment: home, version: initial.meta.version, ...policy, security,
+  }
   if (dry) {
+    if (silent) return plan
     if (json) report("Extension plan", plan, true)
     else process.stdout.write(formatDevelopmentPlan(plan))
     return plan
   }
-  ;(json ? process.stderr : process.stdout).write(formatDevelopmentPlan(plan) + '\n')
+  if(opts.localApproval) opts.localApproval(initial.meta)
+  if (projectBuild) check(scoped && projectBuild.stamp === hash(JSON.stringify([plan,fingerprint(dir)])), 'Review changed source again')
+  if (!development) (json ? process.stderr : process.stdout).write(formatDevelopmentPlan(plan) + '\n')
+  if (!development && !yes && !json && process.stdin.isTTY && process.stdout.isTTY && !process.env.CI) {
+    const { createInterface } = await import('node:readline/promises')
+    const { cliText, userLanguage } = await import('../services/language.mjs')
+    const before = fingerprint(dir)
+    const terminal = createInterface({ input: process.stdin, output: process.stdout, historySize: 0 })
+    try {
+      const answer = await terminal.question(cliText('Trust this source and its build dependencies? [y/N]', userLanguage()) + ' ')
+      if (!/^y(es)?$/i.test(answer.trim())) {
+        process.exitCode = 1
+        return
+      }
+      const latest = describe(dir, policy.id, env)
+      check(before === fingerprint(dir) && JSON.stringify(initial) === JSON.stringify(latest), 'Review changed source again')
+      yes = true
+    } finally {
+      terminal.close()
+    }
+  }
   check(yes, 'Review the source and permissions with --dry-run, then use --yes to trust this build')
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-preview-'))
   const cleanup = () => fs.rmSync(temp, { recursive: true, force: true })
   try {
     let stamp = action === 'dev' ? fingerprint(dir) : undefined
     let current = await snapshot(dir, initial, temp)
-    directory(home, true)
+    if (development) {
+      const publish = await development.prepare(current)
+      publish?.()
+    } else directory(home, true)
     if (action === 'deploy') {
-      const file = join(temp, 'plugin.tgz')
+      const file = projectBuild?.archive ?? join(temp, 'plugin.tgz')
       await create(
         { cwd: current.path, file, prefix: 'package', gzip: true },
         fs.readdirSync(current.path),
       )
+      if (projectBuild) { cleanup(); return { id: policy.id } }
       const result = await env.manage('plugin', 'install', file, { yes: true, localBuild: true, locale: 'en' })
       if (json) report('Extension deployed', result, true)
       else console.log('Studio · Deployed', result.id, result.version)
       cleanup()
       return result
     }
-    const runtime = {
-      ...env,
-      load: () => ({ ...env.load(), preview: current.hash }),
-      inspect() {
-        const rows = env.inspect().filter((row) => row.type !== 'plugin' || row.id !== policy.id)
-        return [...rows, { ...current, active: dependenciesAvailable(policy, rows) }]
+    const overlay = (base) => ({
+      ...base,
+      load() {
+        const state = base.load()
+        return { ...state, preview: state.preview ? [state.preview, current.hash] : current.hash }
       },
-    }
+      inspect(accept = () => true) {
+        const rows = base.inspect().filter((row) => row.type !== 'plugin' || row.id !== policy.id)
+        return [...rows, { ...current, active: dependenciesAvailable(policy, rows) }].filter(accept)
+      },
+    })
     let timer,
       closed = false,
       building = false,
       pending = false,
       lastError
-    const edits = new Map()
+    const edits = development?.edits ?? new Map()
     function close() {
       closed = true
       clearInterval(timer)
       if (!building) cleanup()
     }
     async function tick() {
-      if (building || closed) return
+      if (building || closed || (development && !exists(dir))) return
       building = true
       try {
+        development?.checkSource?.()
         const next = fingerprint(dir)
         if (stamp !== next) {
           stamp = next
@@ -220,13 +277,22 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json })
           'Permissions or capabilities changed. Review and restart extension dev.',
         )
         const built = await snapshot(dir, descriptor, temp)
+        let publish
+        try {
+          if (!closed) publish = await development?.prepare(built)
+        } catch (error) {
+          fs.rmSync(built.path, { recursive: true, force: true })
+          throw error
+        }
         if (closed) return
+        development?.checkSource?.()
         if (edits.size || stamp !== fingerprint(dir)) {
           fs.rmSync(built.path, { recursive: true, force: true })
           pending = true
           return
         }
         const old = current
+        publish?.()
         current = built
         fs.rmSync(old.path, { recursive: true, force: true })
         lastError = undefined
@@ -240,16 +306,18 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json })
       }
     }
     return {
-      runtime,
+      runtime: overlay(env),
+      overlay,
       close,
       watch(server) {
+        timer = setInterval(tick, 500)
+        if (development?.edits) return
         const onEdit = (tab, dirty) => (dirty ? edits.set(tab, Date.now()) : edits.delete(tab))
         server.on('dev-edit', onEdit)
         server.once('close', () => {
           server.off('dev-edit', onEdit)
           close()
         })
-        timer = setInterval(tick, 500)
       },
     }
   } catch (error) {

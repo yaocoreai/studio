@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { requestProvider, useAuthorization, useStudio, type Item } from '@studio/sdk'
-import { InlineMessage, Button, DialogForm, Input, PreferenceGroup, Switch, useLabels } from '@studio/ui'
+import { Spinner, InlineMessage, Button, DialogForm, Input, PreferenceGroup, Switch, useLabels } from '@studio/ui'
 import { PreviewControls } from './preview-slots'
 import { PDF } from './pdf'
 
@@ -226,7 +226,7 @@ function SettingsForm({ config }: { config: Config }) {
         </Button>
       </div>
       <InlineMessage className="break-words empty:hidden" as="span" kind="status">
-        {busy ? t('Working…') : message}
+        {busy ? <span className="inline-flex items-center gap-1"><Spinner label={t('Working…')} /><span aria-hidden>{t('Working…')}</span></span> : message}
       </InlineMessage>
     </fieldset>
   )

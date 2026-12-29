@@ -25,7 +25,7 @@ export function activate(opts) {
 
 export { rotate } from './rotate.mjs'
 
-// The terminal verifier owns a short-lived connection, never a workbench session.
+// The installation verifier owns a short-lived connection, never a workbench session.
 export async function verifyInstall({digest,challenge,prompt,root,recovery}) {
   let needsCode = false
   const service = vault({root,readonly:false,onCodeRequired() {
@@ -36,7 +36,8 @@ export async function verifyInstall({digest,challenge,prompt,root,recovery}) {
     const status = service.run({action:'status'})
     check(!recovery || status.exists,'Vault unavailable')
     check(status.ready,'SQLCipher driver unavailable')
-    const password=await prompt(status.exists?'Current master password':'New master password')
+    const password=await prompt(status.exists?'Current master password':'New master password',
+      status.exists ? undefined : { repeat:'Repeat new master password' })
     if(!status.exists){
       check(password.length>=12 && password===await prompt('Repeat new master password'),'Passwords differ or contain fewer than 12 characters')
       service.run({action:'create',local:true,password})

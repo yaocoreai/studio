@@ -153,6 +153,8 @@ export function check(value: unknown, message?: string): asserts value
 export function hash(data: string | Uint8Array): string
 export function inside(base: string, path: string): boolean
 export function userStudioHome(base?: string): string
+/** UUID for generated resource data, without long runs of decimal digits. */
+export function createResourceId(): string
 export function formValues(
   schema: Data,
   uiSchema?: Data,

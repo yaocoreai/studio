@@ -1,8 +1,6 @@
-import { createContext, useContext, useState } from 'react'
+import { useState } from 'react'
 import { resolveViewer, ResourceView, useData, useStudio, type Item } from '@studio/sdk'
 import { Button, EmptyState, LoadingState, ErrorState } from '@studio/ui'
-
-export const ProjectPreview = createContext(false)
 
 // Resolve permissions and privacy metadata exactly as the project tree does.
 export function EmbeddedFile({
@@ -17,7 +15,6 @@ export function EmbeddedFile({
   destination?: Item
 }) {
   const s = useStudio()
-  const preview = useContext(ProjectPreview)
   const [choice, choose] = useState<Item>()
   const [attempt, retry] = useState(0)
   const path = item.path + '/' + entry
@@ -52,7 +49,6 @@ export function EmbeddedFile({
     ...(destination?.path === path
       ? { fragment: destination.fragment, navigationId: destination.navigationId }
       : {}),
-    ...(preview ? { readOnly: true } : {}),
     ...(choice?.path === path ? { viewer: choice.viewer, viewerOwner: choice.viewerOwner } : {}),
   }
   if (
@@ -65,7 +61,7 @@ export function EmbeddedFile({
   }
   return (
     <div className="contents" data-inline-toolbar={file.toolbarInsets ? true : undefined}>
-      <ResourceView onViewerChange={choose} key={JSON.stringify([path, preview])} item={file}>
+      <ResourceView onViewerChange={choose} key={path} item={file}>
         <EmptyState title={data.name}>No available extension</EmptyState>
       </ResourceView>
     </div>

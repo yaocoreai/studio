@@ -83,7 +83,7 @@ export function saveLanguage(language) {
 // A local folder may save the language before the first global sync.
 // Only use packaged resources for terminal output, never folder-supplied instructions.
 const bundled = new Map()
-export function cliText(text, locale = userLanguage()) {
+export function cliText(text, locale = 'en') {
   if (locale === 'zh-CN') {
     if (!bundled.has(locale))
       bundled.set(

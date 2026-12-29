@@ -33,12 +33,7 @@ export function projectFiles({ api }: Pick<API, 'api'>, root: string) {
     save: (name: string, text: string, revision?: string): Promise<ProjectSave> =>
       api('save', { path: path(name), text, revision, returnRead: true }),
     watch: (listener: (changes: Change[]) => void) =>
-      watchFiles((events) => {
-        const changes = events.filter(
-          (e) => e.type === 'reset' || e.path === root || e.path.startsWith(root + '/'),
-        )
-        if (changes.length) listener(changes)
-      }),
+      watchFiles(listener, { subtrees: [root] }),
     async pack(signal?: AbortSignal) {
       return (await projectArchive(root, undefined, signal)).blob()
     },

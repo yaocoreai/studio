@@ -105,3 +105,69 @@ export function matchesResourceViewer(row, context, types) {
     owned.find((type) => type.id === row.id) ?? (owned.length === 1 ? owned[0] : undefined)
   return resolved && !!type && item.projectType === identity(type)
 }
+
+export function selectMapping(
+  slot,
+  keys,
+  ctx,
+  rows,
+  preferences = {},
+  request,
+  original = (r) => r,
+) {
+  const mapped = keys.length > 0
+  const values = mappingValues(keys, ctx)
+  const type = values.at(-1)
+  const token = mappingToken(slot, keys, values)
+  const saved = token ? preferences?.[token] : undefined
+  const rank = (row) => {
+    const r = original(row)
+    if (r.role === 'alternative') return 5
+    if (r.role === 'fallback') return 4
+    if (r.role === 'editor') return 3
+    return 1
+  }
+  const generic = (r) => genericMapping(original(r), keys)
+  if (mapped) rows.sort((a, b) => Number(generic(a)) - Number(generic(b)) || rank(a) - rank(b))
+  const choices = rows.filter((r) => !mapped || !r.openWith || r.openWith.includes(type))
+  const automatic = rows.find((r) => !mapped || rank(r) < 5)
+  const exact = choices.find((r) => saved?.owner === r.owner && saved?.id === r.id)
+  const general =
+    !automatic || generic(automatic)
+      ? preferences?.[mappingToken(slot, keys, [values[0], '*'])]
+      : undefined
+  const preferred =
+    exact ??
+    (general
+      ? choices.find((r) => generic(r) && r.owner === general.owner && r.id === general.id)
+      : undefined)
+  const primary = rows.filter(
+    (r) =>
+      (!original(r).role || original(r).role === 'primary') &&
+      automatic &&
+      generic(r) === generic(automatic),
+  )
+  const explicit = choices.find(
+    (r) => request?.id === r.id && (!request.owner || request.owner === r.owner),
+  )
+  return {
+    token,
+    saved,
+    preferred,
+    choices,
+    automatic,
+    reason: explicit
+      ? 'explicit'
+      : preferred
+        ? 'preference'
+        : !automatic
+          ? 'unavailable'
+          : original(automatic).role || 'primary',
+    diagnostics: [
+      ...(saved && !exact ? ['missingPreference'] : []),
+      ...(primary.length > 1 ? ['multiplePrimary'] : []),
+      ...(!choices.length ? ['noMatch'] : []),
+    ],
+    current: explicit ?? preferred ?? automatic,
+  }
+}

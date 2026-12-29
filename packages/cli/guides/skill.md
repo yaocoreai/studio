@@ -1,6 +1,6 @@
 # Writing extension guides
 
-Start with `studio extension create vendor`. A guide-only extension needs no view, host or compiler. Declare the guide in plugin.json. List linked Markdown files in resources. Guides follow the extension. Manage AI discovery under Settings → General → Workbench.
+Start with `studio extension create vendor --standalone`. A guide-only extension needs no view, host or compiler. Declare the guide in plugin.json. List linked Markdown files in resources. Guides follow the extension. Manage AI discovery under Settings → General → Workbench.
 
 ```json
 {"type":"plugin","id":"vendor","apiVersion":1,"version":"1.0.0","skill":"skill/SKILL.md","resources":["skill/theme.md"]}

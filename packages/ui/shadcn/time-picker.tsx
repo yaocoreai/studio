@@ -134,7 +134,7 @@ function TimeColumn({
             key={value}
             type="button"
             variant={selected === value ? 'secondary' : 'ghost'}
-            className="h-8 w-full justify-center text-xs font-normal"
+            className="h-(--studio-control-height) w-full justify-center text-xs font-normal"
             onClick={() => onSelect(value)}
           >
             {value}

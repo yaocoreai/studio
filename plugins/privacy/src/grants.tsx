@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { usePublicAction, useTranslation } from '@studio/sdk'
-import { Button, Modal, PreferenceGroup } from '@studio/ui'
+import { Button, Input, Modal, PreferenceGroup } from '@studio/ui'
 import { useAccess } from './access'
 import { request } from './request'
 import { Vault } from './vault'
@@ -34,6 +34,8 @@ export function GrantDialog() {
   const token = useRef(access?.token)
   token.current = access?.token
   const [prompt, set] = useState<Prompt | null>(null)
+  const credential=useRef('')
+  useEffect(()=>{if(!token.current)credential.current=''},[access?.token])
   const pending = useRef<(() => void) | null>(null)
   useEffect(() => () => pending.current?.(), [])
   usePublicAction('privacy.approve-grant', async ({ ticket }, caller, signal) => {
@@ -49,7 +51,9 @@ export function GrantDialog() {
         pending.current = null
         signal.removeEventListener('abort', cancel)
         set(null)
-        request('grantDecision', { ticket, token: token.current, confirmed }).then(resolve, reject)
+        const value=credential.current
+        credential.current=''
+        request('grantDecision', { ticket, token: token.current, confirmed, ...(confirmed&&item.scope==='bearer'?{credential:value}:{}) }).then(resolve, reject)
       }
       pending.current = cancel
       signal.addEventListener('abort', cancel, { once: true })
@@ -64,6 +68,11 @@ export function GrantDialog() {
         {prompt.scope === 'decrypt' && (
           <p>{t('Allow this plugin to read its own decrypted data.')}</p>
         )}
+        {access && prompt.scope==='transfer' && <p>{t('Allow JSON POST and file PUT for 15 minutes at this address without an API token.')}</p>}
+        {access && prompt.scope==='bearer' && <>
+          <p>{new URL(prompt.title).hostname.endsWith('.r2.cloudflarestorage.com')?t('R2 access for 15 minutes including overwrite and delete. Enter access key ID and secret separated by a dot.'):t('Allow JSON reads, writes and deletes for 15 minutes. Enter a token only for the address shown above.')}</p>
+          <Input type="password" autoComplete="off" aria-label={t('API token')} onChange={e=>{credential.current=e.target.value}}/>
+        </>}
         {!access && <Vault unlockOnly />}
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={() => prompt.finish(false)}>
@@ -87,20 +96,35 @@ export function GrantSettings({ token }: { token: string }) {
   const [data, set] = useState<List>()
   const t = useTranslation()
   useEffect(() => {
-    let active = true
-    const refresh = () =>
-      request('grantList', { token })
-        .then((value) => {
-          if (active) set(value)
-        })
-        .catch(() => {
-          if (active) set(undefined)
-        })
+    let timer: number | undefined
+    let controller: AbortController | undefined
+    const refresh = async () => {
+      clearTimeout(timer)
+      controller?.abort()
+      if (document.hidden) return
+      controller = new AbortController()
+      const { signal } = controller
+      try {
+        const value: List = await request('grantList', { token }, undefined, signal)
+        if (signal.aborted) return
+        set(value)
+        const expiry = Math.min(...value.grants.map(item => item.until || Infinity))
+        if (Number.isFinite(expiry)) timer = window.setTimeout(refresh, Math.max(100, expiry - Date.now()))
+      } catch {
+        if (!signal.aborted) set(undefined)
+      }
+    }
+    const channel = new BroadcastChannel('studio.privacy.grants')
+    channel.onmessage = refresh
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('focus', refresh)
     void refresh()
-    const timer = setInterval(refresh, 5000)
     return () => {
-      active = false
-      clearInterval(timer)
+      channel.close()
+      controller?.abort()
+      clearTimeout(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('focus', refresh)
     }
   }, [token])
   return (
@@ -115,7 +139,6 @@ export function GrantSettings({ token }: { token: string }) {
                 variant="outline"
                 onClick={async () => {
                   await request('grantRevoke', { token, handle: item.handle })
-                  set(await request('grantList', { token }))
                 }}
               >
                 Revoke
@@ -126,7 +149,6 @@ export function GrantSettings({ token }: { token: string }) {
             variant="outline"
             onClick={async () => {
               await request('grantClear', { token })
-              set(await request('grantList', { token }))
             }}
           >
             Revoke all grants

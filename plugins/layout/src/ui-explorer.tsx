@@ -61,7 +61,7 @@ function SchemaSample() {
     />
   )
 }
-import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useStudio } from '@studio/sdk'
 import {
   ActionTooltip,
@@ -126,6 +126,10 @@ import {
 } from './examples'
 import { styles } from './gallery-style'
 
+const Detail = lazy(() => import('./components/detail'))
+const TableExample = lazy(() => import('./components/table-example'))
+const FormExample = lazy(() => import('./components/form-example'))
+const DataExample = lazy(() => import('./components/data-example'))
 const CodeDemo = lazy(() => import('./editor-examples').then((m) => ({ default: m.CodeDemo })))
 const RichDemo = lazy(() => import('./editor-examples').then((m) => ({ default: m.RichDemo })))
 const MarkdownDemo = lazy(() =>
@@ -200,6 +204,7 @@ function Colors() {
   )
 }
 function Specimen({
+  onDetails,
   title,
   api,
   refs,
@@ -210,6 +215,7 @@ function Specimen({
   api: string
   refs: string
   children: ReactNode
+  onDetails?: () => void
   wide?: boolean
 }) {
   const [revision, reset] = useState(0),
@@ -218,7 +224,7 @@ function Specimen({
   return (
     <UI.Card className="gallery-card" data-wide={wide || full} data-demo={refs}>
       <UI.CardHeader className="gallery-label">
-        <h3>{title}</h3>
+        <h3>{onDetails ? <Button variant="unstyled" className="gallery-link" aria-label={t('Details')+' · '+api} onClick={onDetails}>{title} <span aria-hidden>→</span></Button> : title}</h3>
         <code>{api}</code>
         <div className="grow" />
         <IconButton label={t('Reset') + ' · ' + title} onClick={() => reset(revision + 1)}>
@@ -233,7 +239,7 @@ function Specimen({
         </IconButton>
       </UI.CardHeader>
       <UI.CardContent className="gallery-stage" key={revision}>
-        <Suspense fallback={<Spinner label="Loading" />}>{children}</Suspense>
+        <Suspense fallback={<Spinner label={t('Loading')} />}>{children}</Suspense>
       </UI.CardContent>
       {full && (
         <div className="gallery-source">
@@ -254,6 +260,21 @@ export default function Preview() {
     [category, select] = useState('all'),
     [filter, query] = useState('')
   const content = useRef<HTMLDivElement>(null)
+  const [detail, setDetail] = useState('')
+  const saved = useRef<{offset:number;id:string}|null>(null)
+  useLayoutEffect(()=>{
+    const el=content.current
+    if (!el) return
+    if(detail){
+      el.scrollTop=0
+      el.querySelector<HTMLElement>('.gallery-back')?.focus({preventScroll:true})
+    } else if(saved.current) {
+      const {offset,id}=saved.current
+      el.scrollTop=offset
+      el.querySelector<HTMLElement>('[data-demo="'+CSS.escape(id)+'"] .gallery-link')?.focus({preventScroll:true})
+      saved.current=null
+    }
+  },[detail])
   const en = s.config.language !== 'zh-CN',
     dark = s.config.theme === 'dark'
   const demo = (title: string, api: string, refs: string, body: ReactNode, wide = false) => ({
@@ -293,7 +314,7 @@ export default function Preview() {
         demo(
           t('Form validation'),
           'Form',
-          'ui/form ui/field ui/label form/form form/form-actions form/form-field-renderer AppForm FormActions FormFieldRenderer',
+          'ui/form ui/field ui/label form/form-actions form/form-field-renderer FormActions FormFieldRenderer',
           <F.Validated />,
         ),
         demo(
@@ -561,17 +582,26 @@ export default function Preview() {
       ],
     },
     {
+      id: 'advanced',
+      name: t('Advanced components'),
+      Icon: Component,
+      items: [
+        demo(t('Advanced table'), 'AppTable', 'DataTable table/table tree sorting selection reorder', <TableExample/>, true),
+        demo(t('Dynamic form'), 'AppForm', 'form/form FormControlLayer validation array groups', <FormExample/>, true),
+        demo(
+          t('Filter, sort & batch'),
+          'AppDataView',
+          'data/data-view data/data-batch-menu data/data-filter-form data/data-toolbar data/data-pagination data/data-view-options ui/pagination TypedColumnCell AppDataViewOptions AppDataFilterForm AppDataBatchMenu AppDataToolbar AppTableColumnHeader',
+          <DataExample />,
+          true,
+        ),
+      ]
+    },
+    {
       id: 'data',
       name: t('Data & reports'),
       Icon: Database,
       items: [
-        demo(
-          t('Filter, sort & batch'),
-          'AppDataView',
-          'data/data-view data/data-batch-menu data/data-filter-form data/data-toolbar data/data-pagination data/data-view-options table/table table/table-column-header table/column-value-cell ui/pagination AppTable TypedColumnCell AppDataViewOptions AppDataFilterForm AppDataBatchMenu AppDataToolbar AppTableColumnHeader',
-          <B.DataDemo />,
-          true,
-        ),
         demo(
           t('Reports'),
           'AppReport',
@@ -585,6 +615,7 @@ export default function Preview() {
           'data/data-cursor-pagination AppDataCursorPagination',
           <B.CursorDemo />,
         ),
+        demo('SelectableCard', 'SelectableCard', 'ui/selectable-card', <B.SelectableCardDemo />),
         demo(
           t('Brand card'),
           'Card',
@@ -653,7 +684,7 @@ export default function Preview() {
         demo(
           t('Tree & splitter'),
           'SplitPane',
-          'ui/sidebar FileTree FileIcon Splitter Sidebar',
+          'ui/sidebar FileTree WindowedItems FileIcon Splitter Sidebar',
           <Workbench />,
           true,
         ),
@@ -684,6 +715,7 @@ export default function Preview() {
     },
   ]
   const all = groups.flatMap((g) => g.items)
+  const selected = all.find(item=>item.refs===detail)
   const needle = filter.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
   const filtered = groups
     .map((g) => ({
@@ -700,13 +732,15 @@ export default function Preview() {
     }))
     .filter((g) => g.items.length)
   function browse(id: string, q = '') {
+    saved.current=null
+    setDetail('')
     select(id)
     query(q)
     content.current?.scrollTo(0, 0)
   }
   const count = filtered.reduce((n, g) => n + g.items.length, 0)
   return (
-    <div className="shelf gallery">
+    <div className="gallery">
       <style>{styles}</style>
       <aside className="gallery-sidebar" aria-label={t('Component categories')}>
         <div className="gallery-search">
@@ -775,7 +809,13 @@ export default function Preview() {
         </div>
         <div className="gallery-scroll scroll" ref={content}>
           <div className="gallery-page" data-mobile={mobile}>
-            {filtered.map(({ id, name, items, Icon }) => (
+            {selected ? <>
+              <Button variant="ghost" className="gallery-back" onClick={()=>setDetail('')}><span aria-hidden>←</span>{t('Back to components')}</Button>
+              <h1>{selected.title}</h1>
+              <Suspense fallback={<Spinner label={t('Loading')}/>}>
+                <Detail api={selected.api}><Specimen {...selected} wide>{selected.body}</Specimen></Detail>
+              </Suspense>
+            </> : filtered.map(({ id, name, items, Icon }) => (
               <section key={id}>
                 <h2>
                   <Icon size={18} />
@@ -784,7 +824,10 @@ export default function Preview() {
                 </h2>
                 <div className="gallery-grid">
                   {items.map((item) => (
-                    <Specimen key={item.refs} {...item}>
+                    <Specimen key={item.refs} {...item} onDetails={()=>{
+                      saved.current={offset:content.current?.scrollTop??0,id:item.refs}
+                      setDetail(item.refs)
+                    }}>
                       {item.body}
                     </Specimen>
                   ))}

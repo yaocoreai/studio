@@ -27,6 +27,7 @@
   font-weight: 500;
 }
 .ui-field small {
+  font-size: var(--studio-caption);
   font-weight: 400;
   color: var(--muted);
 }
@@ -72,4 +73,107 @@
 }
 [data-dialog-form] [data-slot='select-trigger'] {
   width: 100%;
+}
+
+.ui-tile {
+  position: relative;
+  min-width: 0;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.ui-tile:hover { border-color: var(--muted); }
+.ui-tile[data-checked='true'] {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.ui-tile-open {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: inherit;
+  overflow: hidden;
+  text-align: left;
+  cursor: pointer;
+}
+.ui-tile-open:focus-visible { outline: 2px solid var(--ink); }
+.ui-tile-media {
+  display: grid;
+  place-items: center;
+  background: var(--hover);
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+}
+.ui-tile-media img { width: 100%; height: 100%; object-fit: contain; min-height: 0; }
+.ui-tile-open > .truncate { padding: 9px 12px; }
+.ui-tile .ui-tile-check, .ui-tile-actions {
+  position: absolute;
+  background-color: var(--surface);
+  border-radius: 6px;
+}
+.ui-tile .ui-tile-check { left: 10px; top: 12px; }
+.ui-tile .ui-tile-check[data-state='checked'] { background-color: var(--ink); }
+.ui-tile-actions { right: 6px; top: 6px; }
+.ui-tile[data-compact='true'] .ui-tile-open {
+  grid-template-columns: 22px minmax(0,1fr);
+  align-items: center;
+  min-height: 44px;
+  padding: 0 36px;
+}
+.ui-tile[data-compact='true'] .ui-tile-media { aspect-ratio: 1; background: transparent; }
+
+/* Form and nested editor widths are independent of the workbench viewport. */
+@layer components {
+  .studio-form {
+    container: studio-form / inline-size;
+    min-width: 0;
+    font-size: var(--studio-font);
+    line-height: 1.5;
+  }
+  .studio-form-sm {
+    --studio-control-height: var(--studio-control-sm);
+    --studio-form-gap: 0.625rem;
+    --studio-field-gap: 0.375rem;
+  }
+  .studio-fields-grid, .studio-fields-fill {
+    --studio-form-columns: var(--app-form-columns);
+    gap: var(--studio-form-gap);
+    min-width: 0;
+  }
+  .studio-fields-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--studio-form-columns), minmax(0, 1fr));
+  }
+  .studio-fields-fill {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .studio-fields-fill > .studio-field {
+    flex: 1 1 calc((100% - (var(--studio-form-columns) - 1) * var(--studio-form-gap)) / var(--studio-form-columns));
+  }
+  .studio-field {
+    --studio-form-span: var(--app-form-field-span);
+    grid-column: span var(--studio-form-span) / span var(--studio-form-span);
+  }
+  @container studio-form (min-width: 40rem) {
+    .studio-fields-grid, .studio-fields-fill { --studio-form-columns: var(--app-form-columns-sm); }
+    .studio-field { --studio-form-span: var(--app-form-field-span-sm); }
+  }
+  @container studio-form (min-width: 48rem) {
+    .studio-fields-grid, .studio-fields-fill { --studio-form-columns: var(--app-form-columns-md); }
+    .studio-field { --studio-form-span: var(--app-form-field-span-md); }
+  }
+  @container studio-form (min-width: 64rem) {
+    .studio-fields-grid, .studio-fields-fill { --studio-form-columns: var(--app-form-columns-lg); }
+    .studio-field { --studio-form-span: var(--app-form-field-span-lg); }
+  }
+  @container studio-form (min-width: 80rem) {
+    .studio-fields-grid, .studio-fields-fill { --studio-form-columns: var(--app-form-columns-xl); }
+    .studio-field { --studio-form-span: var(--app-form-field-span-xl); }
+  }
+  @container studio-form (min-width: 96rem) {
+    .studio-fields-grid, .studio-fields-fill { --studio-form-columns: var(--app-form-columns-2xl); }
+    .studio-field { --studio-form-span: var(--app-form-field-span-2xl); }
+  }
 }

@@ -1,3 +1,5 @@
+import { InstallPrompt } from './install-review'
+import { NativePrompt } from './native-trust'
 import { Discovery } from './settings'
 import { ShortcutHints } from './keys'
 import { BrandIcon } from './brand'
@@ -77,6 +79,8 @@ function Layout({ event }: { event?: ShellEvent }) {
         </div>
       </header>
       {askDiscovery && <Discovery prompt />}
+      <NativePrompt />
+      <InstallPrompt />
       <main>
         {active ? (
           pages.map((p) =>

@@ -10,7 +10,7 @@ test('Stable column IDs take precedence over conflicting labels and completion f
   }
   const result = JSON.parse(packBoard(input))
   assert.deepEqual(result.cards, input.cards)
-  assert.deepEqual(result.columns, template['.studio-board.json'].columns)
+  assert.deepEqual(result.columns, template['index.json'].board.columns)
 })
 
 test('Fixed board columns preserve attachments and custom metadata', () => {
@@ -33,7 +33,7 @@ test('Fixed board columns preserve attachments and custom metadata', () => {
   const fixed = JSON.parse(packBoard(parseBoard(board)))
   for (const key of ['workflow', 'status']) {
     assert(!Object.hasOwn(fixed, key))
-    assert(!Object.hasOwn(template['.studio-board.json'], key))
+    assert(!Object.hasOwn(template['index.json'].board, key))
   }
   assert.deepEqual(
     fixed.columns.map((c) => c.name),
@@ -45,7 +45,7 @@ test('Fixed board columns preserve attachments and custom metadata', () => {
   assert.equal(parseBoard(board).cards[0].column, 'done')
   assert.throws(() => parseBoard({ ...board, columns: [] }))
   assert.throws(() => parseBoard([{ title: 'Tasks', stage: 2 }]), /invalid board/i)
-  assert.equal(template['canvas.json'].nodes[0].component, 'Program')
+  assert.equal(template['index.json'].canvas.nodes[0].component, 'Program')
 })
 
 import { documentEntries } from '../../plugins/document/src/document-entry.ts'

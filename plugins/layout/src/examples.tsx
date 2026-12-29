@@ -17,6 +17,7 @@ import {
   Sidebar,
   SplitPane,
   FileTree,
+  WindowedItems,
   Tabs,
   MoreMenu,
   ViewerSwitcher,
@@ -259,9 +260,13 @@ export function Workbench() {
             </Sidebar>
           }
         >
-          <div className="flex items-center justify-center flex-col h-full gap-2 text-sm">
-            <FileText />
-            {active || t('Select a file')}
+          <div className="flex h-full min-h-0 flex-col gap-2 text-sm">
+            <div className="flex items-center gap-2"><FileText />{active || t('Select a file')}</div>
+            <div className="min-h-0 flex-1 overflow-auto">
+              <WindowedItems count={500}>
+                {index => <div className="flex h-8 items-center" key={index}>sample-{index+1}.md</div>}
+              </WindowedItems>
+            </div>
           </div>
         </SplitPane>
       </Tabs.Content>

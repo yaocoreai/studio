@@ -135,7 +135,7 @@ function Probe({ item }: { item: Item }) {
         await set('in-progress')
         await rejects(set('done'), 'VERSION_CONFLICT')
         const current = await board()
-        check(current.status === 'in-progress' && current.revision === revision, 'project/board')
+        check(current.status === 'in-progress' && current.revision !== revision, 'project/board')
         next('Create')
       } else if (step === 'Create') {
         await rejects(

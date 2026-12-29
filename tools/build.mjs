@@ -1,3 +1,4 @@
+import { hash } from '../packages/services/files.mjs'
 import { stageProvider } from '../packages/cli/product-build.mjs'
 import { cliText } from '../packages/services/language.mjs'
 import { cached, changes, inputs, plan, remember } from './build-plan.mjs'
@@ -19,9 +20,18 @@ const sources = (metafile) =>
   Object.keys(metafile.inputs).filter((path) => path.startsWith('packages/'))
 async function waitForPublish(restart) {
   if (!process.send) return
-  await new Promise((resolve) => {
-    process.once('message', resolve)
-    process.send({ ready: true, restart })
+  await new Promise((resolve, reject) => {
+    const canceled = () => reject(Error('Development launcher disconnected'))
+    if (!process.connected) return canceled()
+    process.once('disconnect', canceled)
+    process.once('message', (message) => {
+      process.off('disconnect', canceled)
+      if (message === 'publish' && process.connected) resolve()
+      else canceled()
+    })
+    process.send({ ready: true, restart }, (error) => {
+      if (error) canceled()
+    })
   })
 }
 const reload = process.argv.includes('--restart-server')
@@ -95,7 +105,8 @@ async function compileChanges(output) {
     const packages = JSON.parse(fs.readFileSync('package-lock.json')).packages
     const types = join(output, 'plugin-types')
     fs.mkdirSync(join(types,'contracts'),{recursive:true})
-    fs.copyFileSync('packages/contracts/uri.d.mts',join(types,'contracts/uri.d.mts'))
+    for (const file of ['uri.d.mts', 'mappings.d.mts'])
+      fs.copyFileSync(join('packages/contracts', file), join(types, 'contracts', file))
     fs.copyFileSync('packages/sdk/server.d.ts', join(types, 'sdk/server.d.ts'))
     const deps = new Set([
       'react',
@@ -189,6 +200,8 @@ async function compileChanges(output) {
     const { meta, metafile } = await compileArtifact(source, target, manifest(source, ids), { sdk })
     graph[id] = sources(metafile)
     index[id] = { ...meta, contributions: meta.contributes.slots }
+    if (meta.runtime === 'native')
+      index[id].hostDigest = hash(fs.readFileSync(join(target, meta.host)))
   }
   if (views) {
     fs.writeFileSync(output + '/catalog.json', JSON.stringify(index))
@@ -210,7 +223,10 @@ async function compileChanges(output) {
               (id) => index[id].server || index[id].provides?.some((s) => s.runtime === 'server'),
             ),
             verifier,
-            defaults: { viewGrants: JSON.parse(fs.readFileSync('presets/view-grants.json')) },
+            defaults: {
+              viewGrants: JSON.parse(fs.readFileSync('presets/view-grants.json')),
+              optionalNative: ids.filter(id => index[id].runtime === 'native'),
+            },
           },
           null,
           2,

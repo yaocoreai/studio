@@ -72,7 +72,8 @@ function Frame({
     ? props.item?.path : undefined
   const report = React.useContext(ViewRetention)
   const retention =
-    granted(plugin,'resource.links') && !props.item?.guarded && !props.item?.sourceBlob ? report : null
+    row.slot === 'resource.views' && plugin.active &&
+    !props.item?.guarded && !props.item?.blocked && !props.item?.sourceBlob ? report : null
   const ref = useRef<HTMLIFrameElement>(null)
   const [open, set] = useState(false)
   const settings = row.surface === 'settings'
@@ -96,6 +97,8 @@ function Frame({
       ? props.item?.path
       : undefined
   useEffect(sendProps, [JSON.stringify(props)])
+  // Rebinding clipboard or navigation handlers must not release a live veto.
+  useEffect(() => () => retention?.(true), [owner, plugin.origin, retention])
   useEffect(() => {
     const receive = (e: MessageEvent) => {
       if (e.origin !== plugin.origin || e.source !== ref.current?.contentWindow) return
@@ -143,7 +146,6 @@ function Frame({
     window.addEventListener('message', receive)
     return () => {
       window.removeEventListener('message', receive)
-      retention?.(false)
     }
   }, [owner, plugin.origin, settings, retention, copyPath, linkSource])
   useEffect(() => {

@@ -1,16 +1,17 @@
-import { useEffect, useState } from 'react'
-import { useData, useStudio, useTranslation, watchFiles, type Item } from '@studio/sdk'
+import { useQuery, useStudio, useTranslation, type Item } from '@studio/sdk'
 import { Badge, ProjectCover } from '@studio/ui'
 
 export async function projectInfo(s: ReturnType<typeof useStudio>, item: Item) {
-  const file = s.registry.get('project.types', { item })[0]?.cardFile
+  const { cardFile: file, cardSection } = s.registry.get('project.types', { item })[0] ?? {}
   if (!file || item.blocked || !/^[\w-]+\.json$/.test(file)) return null
   const path = item.path + '/' + file
   const entries: Item[] = await s.api('list', { path: item.path })
   const entry = entries.find((row) => row.path === path)
   if (!entry) return null
   if (entry.blocked || entry.dir || entry.guarded) throw Error("Cannot read project settings")
-  return JSON.parse((await s.api('read', { path })).text)
+  const data = JSON.parse((await s.api('read', { path })).text)
+  if (!cardSection) return data
+  return data && Object.hasOwn(data, cardSection) ? data[cardSection] : null
 }
 export function projectStatus(type: any, value: unknown) {
   const status = typeof value === 'string' ? value : undefined
@@ -22,14 +23,12 @@ export function ProjectCard({ item, compact = false }: { item: Item; compact?: b
   const type = s.registry.get('project.types', { item })[0]
   const file = type?.cardFile
   const path = item.path + '/' + file
-  const [version, refresh] = useState(0)
-  useEffect(() => {
-    if (!file) return
-    return watchFiles((events) => {
-      if (events.some((e) => e.type === 'reset' || e.path === path)) refresh((n) => n + 1)
-    })
-  }, [path, file])
-  const { data } = useData(() => projectInfo(s, item), [path, version])
+  const { data } = useQuery({
+    key: ['project-card', path],
+    query: () => projectInfo(s, item),
+    enabled: !!file && !item.blocked && !item.guarded,
+    files: [path],
+  })
   const title = (typeof data?.title === 'string' && data.title.trim()) || item.name
   const description = typeof data?.description === 'string' ? data.description : ''
   const status = projectStatus(type, data?.status)

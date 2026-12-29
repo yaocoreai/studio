@@ -7,6 +7,15 @@
   "contributes": {
     "keybindings": [
       {
+        "id": "explorer.selectAll",
+        "title": "Select All",
+        "titleEn": "Select All",
+        "keys": "Mod+A",
+        "secondary": "Leader I",
+        "scope": "view",
+        "when": "tree"
+      },
+      {
         "id": "explorer.quickOpen",
         "title": "Quick open file",
         "titleEn": "Quick open file",
@@ -357,5 +366,12 @@
     }
   ],
   "description": "Browse folders, manage files and switch between tabs.",
-  "viewBundle": "view.js"
+  "viewBundle": "view.js",
+  "skill": "skill/SKILL.md",
+  "resources": [
+    "skill/SKILL.de.md",
+    "skill/SKILL.ja.md",
+    "skill/SKILL.ko.md",
+    "skill/SKILL.zh.md"
+  ]
 }

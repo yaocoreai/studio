@@ -5,6 +5,12 @@ description: Studio プラグインの開発、デバッグ、パッケージ化
 
 # プラグイン開発
 
+確認後に `studio extension deploy ID --yes --json` を実行します。プレビューだけなら `studio extension dev ID --yes --json` を使います。信頼済みの通常のローカルビルドは自動実行されます。要求時のみ確認します。Mac アプリでは端末は不要です。パスワードを求めないでください。プレビューは置換、同じ ID のデプロイ、終了まで保持されます。接続済みのタブで `studio open PATH --verify --json` を使い、ビューが報告する表示状態を確認します。操作は別途テストします。
+
+既定はプロジェクト用です。承認前にソースと依存関係を確認してください。
+
+`studio extension list --skills --json` · `studio extension list --sources --json` · `studio extension create inspector` · `studio extension dev inspector --dry-run` · `studio extension deploy inspector --dry-run` · `studio extension create vendor --standalone`
+
 `@studio/sdk` · `@studio/sdk/server` · `parseResourceRange(uri)` · `formatResourceRange(uri, range)` · `readTextRange(text, range)` · `replaceTextRange(text, range, replacement)`
 
 `@studio/sdk` → `resourceAddress`, `fileSelection`, `aiInstructions`. `@studio/ui` → `ResourceStatus`, `ResourceProperties`, `resourceCopyActions`, `menuGroups`. Explorer → `file.menu`, `folder.menu`, `project.menu`, `resource.menu`, `resource.properties`. Files → `file.status`.
@@ -18,15 +24,17 @@ explorer.canvas と explorer.difference はそれぞれタブの下に単一の�
 
 ## 個人用とプロジェクト用の開発
 
-個人用は `--global` と `~/.studio/development/plugins/outline`、プロジェクト用は `--local` と `./.studio/development/plugins/outline` を使います。ワークスペースのルートから実行します。既存のソースは作成せず、dev と deploy にパスを渡せます。ソース、依存関係、権限、対象を確認してから `--yes` を使います。プレビューは実際のファイルにアクセスできるため架空のデータで確認します。依頼された場合のみデプロイします。
+個人用は `--global` と `~/.studio/plugins/outline`、プロジェクト用は `--local` と `./.studio/plugins/outline` を使います。ワークスペースのルートから実行します。既存のソースは作成せず、dev と deploy にパスを渡せます。ソース、依存関係、権限、対象を確認してから `--yes` を使います。プレビューは実際のファイルにアクセスできるため架空のデータで確認します。依頼された場合のみデプロイします。
+
+`studio extension store list` で容量と参照を確認し、`studio extension store prune --dry-run` で対象を確認してから `studio extension store prune` で手動削除します。
 
 ```sh
 studio extension create outline --local
-npm --prefix ./.studio/development/plugins/outline install
+npm --prefix ./.studio/plugins/outline install
 studio extension dev outline --local --dry-run
 studio extension dev outline --local --yes
 # Ctrl+C
-npm --prefix ./.studio/development/plugins/outline run typecheck
+npm --prefix ./.studio/plugins/outline run typecheck
 studio extension deploy outline --local --dry-run
 studio extension deploy outline --local --yes
 studio extension info outline --local
@@ -36,7 +44,7 @@ studio extension info outline --local
 
 ## 実装と配布
 
-1. スロットの提供元、登録 ID、入力、権限の検証箇所、依存関係が不足した場合の動作を確認します。`docs/runtime.ai/index.mdx`、公開 SDK、提供元のマニフェストを参照し、公式プリセットを変更せず独自の ID を使用してください。
+1. スロットの提供元、登録 ID、入力、権限の検証箇所、依存関係が不足した場合の動作を確認します。`docs/runtime.ax/index.mdx`、公開 SDK、提供元のマニフェストを参照し、公式プリセットを変更せず独自の ID を使用してください。
 2. [コマンド用テンプレート](templates/command-ja/plugin.json) のフォルダーをコピーして、パッケージ名、ID、タイトル、コマンドを変更します。`package.json` の `studio.manifest` を `plugin.json` に設定し、バージョンを一致させます。必要な権限とサービスだけを宣言します。
 3. ビューは `contributes.slots` に登録します。カードには `dashboard.widgets`、設定には `settings.content` を使います。公開ビューの置換には同じスロットと登録 ID を指定し、`render` を true にします。権限は個別に申請します。React は `@studio/ui` と `@studio/sdk` を使い、`entry` と `viewBundle` を宣言します。登録順をマニフェストと一致させ、開発依存関係をインストールして `studio extension build <dir>` を実行します。プロジェクト用プラグインは `studio extension create <id>` で作成します。
 4. ホストのファイルサービスとフィルターを使用します。検証失敗時はアクセスを拒否し、他のプラグインの DOM、内部コード、ディスクに直接アクセスしません。無効化時には購読、ビュー、タイマー、タスクを解放します。
@@ -98,9 +106,9 @@ studio docs ui ViewerSwitcher --json
 ]
 ```
 
-### .ai プロジェクトとタスクの状態
+### .ax プロジェクトとタスクの状態
 
-プロジェクトの状態は `studio.json` の `status` だけに保存し、作成画面、設定、カードで共有します。タスクの `column` は固定の3列から選びます。移動してもプロジェクトの状態は変わりません。
+プロジェクトの状態は `index.json` の `project.status` だけに保存し、作成画面、設定、カードで共有します。タスクの `column` は固定の3列から選びます。移動してもプロジェクトの状態は変わりません。
 
 `todo` · `in-progress` · `done`
 
@@ -281,7 +289,7 @@ const importMap = () => services.call('explorer.import-resource', {
 
 ## 多言語文書
 
-英語の既定文書 index.mdx と同じ場所に index-zh.mdx または index-zh-CN.mdx を追加します。プラグイン設定の「表示言語に合わせる」は既定でオンです。地域付き言語、基本言語、既定の順で選び、オフでは既定のみを使います。有効なプラグイン設定は studio.json の entry に優先します。docs/home.mdx には docs/home-ja.mdx を使います。MDX のみが対象で自動翻訳はありません。表示中のファイルを編集し、明示したパスとマニフェストを維持します。キャンバス、ボード、素材は共通で全言語をまとめて出力します。
+英語の既定文書 index.mdx と同じ場所に index-zh.mdx または index-zh-CN.mdx を追加します。プラグイン設定の「表示言語に合わせる」は既定でオンです。地域付き言語、基本言語、既定の順で選び、オフでは既定のみを使います。有効なプラグイン設定は index.json の entry に優先します。docs/home.mdx には docs/home-ja.mdx を使います。MDX のみが対象で自動翻訳はありません。表示中のファイルを編集し、明示したパスとマニフェストを維持します。キャンバス、ボード、素材は共通で全言語をまとめて出力します。
 
 `followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
 
@@ -294,7 +302,7 @@ const importMap = () => services.call('explorer.import-resource', {
 
 ```ts
 const api = useExtensionServices()
-const project = 'Demo.ai'
+const project = 'Demo.ax'
 const variants = await api.call('document.list-document-languages', { project })
 const { base, entry, language, matchedLanguage, following } =
   await api.call('document.resolve-document-entry', { project })
@@ -317,3 +325,7 @@ Plugin authorization · `studio docs sdk useAuthorization --json` · `useEncrypt
 macOS では依頼時のみ `studio app install` を実行します。初回や既定のフォルダがない場合は保存先を選択します。`studio` で追加し、サイドバーで手動で切り替えます。テストには `--no-open` を使います。
 
 `studio app start --window -w .` は WebKit、`--browser` はブラウザで開きます。`studio app status` の URL は独立したページを開きます。
+
+`studio status --all --json` で実行中のインスタンスを確認し、必要なら `-p PORT` で選択します。`studio open "docs/report.md" --no-open --json` の `resources[0].url` を Codex の内蔵ブラウザで開き、表示を確認します。既存のタブは切り替わりません。再起動後はリンクを再取得してください。
+
+表示中のビューでは `useViewLifecycle()` と `useQuery` を使い、機密情報を除く読み取り結果を再利用できます。提供側は宣言済みイベントを `useExtensionEvents().emit` で通知し、購読側は `consumes` に ID を宣言して `invalidateOn` を指定します。

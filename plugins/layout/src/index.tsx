@@ -3,12 +3,13 @@ import layout from './layout'
 import settings from './settings'
 import { lazy, Suspense } from 'react'
 import { Palette } from 'lucide-react'
-import { Spinner } from '@studio/ui'
+import { useLabels, Spinner } from '@studio/ui'
 
 const Explorer = lazy(() => import('./ui-explorer'))
 function Preview() {
+  const t = useLabels()
   return (
-    <Suspense fallback={<Spinner label="Loading" />}>
+    <Suspense fallback={<Spinner label={t('Loading')} />}>
       <Explorer />
     </Suspense>
   )

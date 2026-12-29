@@ -47,7 +47,7 @@
         "title": "Probe note",
         "match": {
           "dir": false,
-          "extensions": [".ai", ".md"]
+          "extensions": [".ax", ".md"]
         },
         "create": {
           "schema": {

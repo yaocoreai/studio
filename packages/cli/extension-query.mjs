@@ -3,9 +3,9 @@ import { queries } from './commands.mjs'
 import fs from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { check, idPattern } from "../contracts/index.mjs";
-import { resolveResource } from "../contracts/resources.mjs";
+import { discoverResource } from "../services/resource-discovery.mjs";
 import { serverProviders } from "../services/providers.mjs";
-import { filesystem, inside, json } from "../services/files.mjs";
+import { filesystem, inside } from "../services/files.mjs";
 import { userLanguage, matchSystemLanguage } from "../services/language.mjs";
 import { sourceFile } from "./plugin.mjs";
 
@@ -24,7 +24,7 @@ function studioGuide(name, language) {
   );
 }
 
-export function readGuide(row, relative = "", language = "en") {
+function guideFile(row, relative, language) {
   const entry = row?.meta?.skill;
   check(
     row?.active &&
@@ -56,7 +56,33 @@ export function readGuide(row, relative = "", language = "en") {
       fs.statSync(file).size <= 512 * 1024,
     "Invalid guide",
   );
-  return fs.readFileSync(file, "utf8");
+  return file
+}
+
+export function readGuide(row, relative = '', language = 'en') {
+  return fs.readFileSync(guideFile(row, relative, language), 'utf8')
+}
+
+const summaries = new Map()
+function guideSummary(row, language) {
+  const file = guideFile(row, '', language)
+  const stat = fs.statSync(file, { bigint: true })
+  const stamp = [row.hash, stat.ino, stat.size, stat.ctimeNs].join(':')
+  const cached = summaries.get(file)
+  if (cached?.stamp === stamp) return cached.description
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW)
+  try {
+    const buf = Buffer.allocUnsafe(Math.min(Number(stat.size), 8192))
+    const head = buf.toString('utf8', 0, fs.readSync(fd, buf))
+    const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(head)?.[1]
+    const line = /^description:[ \t]*(.+)$/m.exec(header ?? '')?.[1].trim()
+    const description = line && line.length <= 200 && !/[<>`\p{C}\p{Zl}\p{Zp}]/u.test(line) ? line : undefined
+    if (summaries.size >= 512) summaries.delete(summaries.keys().next().value)
+    summaries.set(file, { stamp, description })
+    return description
+  } finally {
+    fs.closeSync(fd)
+  }
 }
 
 export async function extensionQuery(
@@ -81,6 +107,7 @@ export async function extensionQuery(
         );
     if (returnText) return value;
     if (args[0] === "skill") reportText(value, opts.json);
+    else if (args[0] === 'list' && args[1] === '--skills' && !opts.json) report('Extension guides', value)
     else if (args[0] === "list" && !opts.json) {
       report("Extension list", value.map(row => ({
         extension: row.id + " " + (row.version ?? ""),
@@ -104,8 +131,9 @@ export async function queryRegistry(
   language = userLanguage(),
 ) {
   const [op, target] = args;
+  const compact = op === 'list' && target === '--skills'
   check(
-    args.length === (op === "list" ? 1 : 2) &&
+    args.length === (op === "list" && !compact ? 1 : 2) &&
       queries.includes(op),
     "Invalid extension query",
   );
@@ -123,6 +151,9 @@ export async function queryRegistry(
   const rows = runtime.inspect((r) => r.type === "plugin" && !r.removed);
   if (op === "list" || op === "info") {
     const state = runtime.load()
+    if (compact) return guideCatalog(rows.filter(row => !opts.localOnly || row.source !== 'builtin' ||
+      Object.hasOwn(state.productState ?? {}, row.id)), language)
+      .filter(row => row.id !== 'studio').map(({id, description}) => ({ id, description }))
     const list = rows
       .filter(row => !opts.localOnly || row.source !== "builtin" || Object.hasOwn(state.productState ?? {}, row.id))
       .filter((row) => op === "list" || row.id === target)
@@ -149,44 +180,8 @@ export async function queryRegistry(
     return op === "list" ? list : list[0];
   }
   check(typeof target === "string", "INVALID_INPUT");
-  if (op === "resolve" && target.startsWith("studio://")) {
-    const { owner, uri } = resolveResource(
-      rows.map((r) => ({ ...r.meta, active: r.active })),
-      target,
-      undefined,
-      opts.protocols,
-    );
-    return { id: owner?.id ?? null, uri };
-  }
-  if (op === "resolve") {
-    check(opts.root || target.startsWith("/"), "DIRECTORY_REQUIRED");
-    const path = resolve(opts.root, target);
-    const name = path.split("/").at(-1);
-    const item = files
-      .list(dirname(path))
-      .find((x) => x.name === name && x.dir && !x.guarded && !x.blocked);
-    check(item, "NOT_FOUND");
-    const { identifyProject } = await import("../services/project-types.mjs");
-    const choices = json(join(opts.home, "storage", "projects.json"), {});
-    const result = identifyProject(
-      rows
-        .filter((x) => x.active)
-        .map((x) => ({
-          ...x.meta,
-          active: true,
-          contributions: x.meta.contributes?.slots,
-        })),
-      files,
-      item,
-      Object.hasOwn(choices, path) ? choices[path] : undefined,
-    );
-    check(result.projectType, "NOT_FOUND");
-    return {
-      id: result.projectType.split(":")[0],
-      projectType: result.projectType,
-      path,
-    };
-  }
+  return discoverResource(target, rows, files, opts)
+
 }
 
 // Only declared Markdown below the entry is addressable. Localized siblings
@@ -202,11 +197,7 @@ export function guideCatalog(rows, language) {
     )
       continue;
     try {
-      const text = readGuide(row, "", language);
-      const header = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text)?.[1];
-      const description = /^description:[ \t]*(.+)$/m
-        .exec(header ?? "")?.[1]
-        .trim();
+      const description = guideSummary(row, language)
       const prefix = dirname(row.meta.skill) + "/";
       const paths = (row.meta.resources ?? [])
         .filter(

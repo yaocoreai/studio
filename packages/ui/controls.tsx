@@ -1,7 +1,7 @@
 import * as UI from './shadcn'
 import type { ComponentProps, ReactNode } from 'react'
 import { Checkbox as CheckRoot } from 'radix-ui'
-import { CircleCheck, CircleAlert, Info } from 'lucide-react'
+import { statusIcons, type StatusTone } from './status'
 import { clsx } from 'clsx'
 
 export function Checkbox({
@@ -64,19 +64,17 @@ export function Alert({
   tone = 'info',
   children,
 }: {
-  tone?: 'info' | 'success' | 'warning'
+  tone?: StatusTone
   children: ReactNode
 }) {
-  const Icon = { info: Info, success: CircleCheck, warning: CircleAlert }[tone]
+  const Icon = statusIcons[tone]
   return (
     <UI.Alert
-      role={tone === 'warning' ? 'alert' : 'status'}
-      className="flex gap-2 items-center"
+      role={tone === 'warning' || tone === 'error' ? 'alert' : 'status'}
+      className="ui-status flex gap-2 items-center"
       data-tone={tone}
     >
-      <Icon
-        className={tone === 'warning' ? 'text-amber-600' : tone === 'success' ? 'text-emerald-600' : ''}
-      />
+      <Icon aria-hidden size={16} />
       {children}
     </UI.Alert>
   )

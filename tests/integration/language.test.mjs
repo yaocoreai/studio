@@ -9,6 +9,7 @@ import { environment, directoryExtensions } from '../../packages/services/enviro
 import { serve } from '../../packages/server/index.mjs'
 import { execFileSync } from 'node:child_process'
 import {
+  cliText,
   userLanguage,
   saveLanguage,
   matchSystemLanguage,
@@ -134,6 +135,9 @@ test('System language on first run, Chinese across local and global workspaces, 
   assert.match(await first(instructions), new RegExp('# ' + chinese['Interactive documents']))
   assert(!fs.existsSync(join(local,'config.json')))
   assert.equal(userLanguage(), 'zh-CN')
+  const cacheMessage = 'Build cache valid, skipping build'
+  assert.equal(cliText(cacheMessage), cacheMessage)
+  assert.equal(cliText(cacheMessage, 'zh-CN'), chinese[cacheMessage])
   const second = await explorer('second', global)
   const disabled = (await second()).plugins.find((row) => row.id === 'document')
   assert(disabled.active && disabled.hasGuide)
@@ -257,7 +261,6 @@ test('language packs validate dictionaries and fall back to English for missing 
 
 test('Bundled translations use English keys and cover all official skills', async () => {
   const { valid } = await import('../../packages/contracts/index.mjs')
-  const { cliText } = await import('../../packages/services/language.mjs')
   for (const locale of ['ja', 'ko', 'de', 'zh-CN']) {
     const dictionary =
       locale === 'zh-CN'

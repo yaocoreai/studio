@@ -246,7 +246,7 @@ function CssValueInput({
   return (
     <div className="flex items-center gap-2">
       <div
-        className="h-8 w-10 shrink-0 rounded-md border border-input shadow-xs"
+        className="h-(--studio-control-height) w-10 shrink-0 rounded-md border border-input shadow-xs"
         style={{
           background: preview ? `${preview}, ${checkerboardBackground()}` : checkerboardBackground(),
         }}
@@ -254,7 +254,7 @@ function CssValueInput({
       <Input
         value={draft}
         placeholder={placeholder}
-        className="h-8 min-w-0 flex-1 font-mono text-xs"
+        className="h-(--studio-control-height) min-w-0 flex-1 font-mono text-xs"
         onChange={(event) => setDraft(event.target.value)}
         onBlur={() => {
           if (draft !== value) onCommit(draft.trim())

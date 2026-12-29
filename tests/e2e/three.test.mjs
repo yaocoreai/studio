@@ -27,8 +27,8 @@ async function render(t, signed) {
     fs.rmSync(temp, { recursive: true, force: true })
   })
   const root = join(temp, 'work'),
-    project = join(root, 'Three.ai')
-  fs.cpSync('examples/three.ai', project, { recursive: true })
+    project = join(root, 'Three.ax')
+  fs.cpSync('examples/three.ax', project, { recursive: true })
   fs.appendFileSync(
     join(project, 'index.mdx'),
     [
@@ -75,7 +75,7 @@ async function render(t, signed) {
   const ws = page
     .frameLocator('[data-plugin="layout"]')
     .frameLocator('[data-plugin="explorer"][data-surface="page"]')
-  await ws.getByRole('treeitem', { name: 'Three.ai', exact: true }).locator('.tree-name').click()
+  await ws.getByRole('treeitem', { name: 'Three.ax', exact: true }).locator('.tree-name').click()
   const frame = ws
     .frameLocator('[data-plugin="document"][data-surface="page"]:visible')
     .frameLocator('[data-note="0"] iframe[data-plugin="files"]:visible')
@@ -124,7 +124,7 @@ async function render(t, signed) {
     assert.equal(await frame.getByRole('alert').count(), 0)
     assert.equal(await frame.getByRole('status').count(), 0)
     await color(false)
-    assert(!fs.existsSync(join(project, 'canvas.json')))
+    assert(!fs.existsSync(join(project, 'index.json')))
     assert.deepEqual(errors, [])
   } catch (error) {
     console.log(

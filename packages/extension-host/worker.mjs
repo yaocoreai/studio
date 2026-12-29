@@ -16,6 +16,9 @@ const studioRequest = (() => {
         holds.set(token,reason)
         return ()=>{holds.delete(token)}
       },
+      project:Object.freeze({
+        list(base,folder=''){return ctx.services.call({projectList:true},{base,folder})}
+      }),
       services:Object.freeze({
       call(service,payload={},options={}) {
         if(!jobs.has(id)||++job.count>32)return Promise.reject(Error("UNAVAILABLE"))

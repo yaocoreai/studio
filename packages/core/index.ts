@@ -2,10 +2,8 @@ import { allowsViewReplacement, isProtectedSlot, isOwnerScoped } from '../contra
 import {
   matchContext,
   matchesResourceViewer,
-  genericMapping,
+  selectMapping,
   mappingKeys,
-  mappingToken,
-  mappingValues,
 } from '../contracts/mappings.mjs'
 import { currentText } from '../sdk/i18n'
 export const protectedOwner = Symbol('protectedOwner')
@@ -55,70 +53,16 @@ export class Registry {
   ) {
     const policy = this.policies.get(slot)
     const keys = mappingKeys(policy?.selectable ? policy.mapping : undefined)
-    const mapped = keys.length > 0
-    const values = mappingValues(keys, ctx)
-    const type = values.at(-1)
-    const token = mappingToken(slot, keys, values)
-    const saved = token ? preferences?.[token] : undefined
     const rows = this.get(slot, ctx).filter((r) => r.view || r.create || r.converter)
-    const original = (r: Contribution): Contribution => (r as any)[position] ?? r
-    const rank = (row: Contribution) => {
-      const r = original(row)
-      if (r.role === 'alternative') return 5
-      if (r.role === 'fallback') return 4
-      if (r.role === 'editor') return 3
-      return 1
-    }
-    const generic = (r: Contribution) => genericMapping(original(r), keys)
-    if (mapped) rows.sort((a, b) => Number(generic(a)) - Number(generic(b)) || rank(a) - rank(b))
-    const choices = rows.filter((r) => !mapped || !r.openWith || r.openWith.includes(type))
+    const choice = selectMapping(slot, keys, ctx, rows, preferences, request, r => (r as any)[position] ?? r)
+    const { choices } = choice
     const labels = new Map<string, number>()
     for (const r of choices) labels.set(r.title || r.id, (labels.get(r.title || r.id) ?? 0) + 1)
     const label = (r: Contribution) =>
       (labels.get(r.title || r.id) ?? 0) > 1
         ? (r.title || r.id) + ' · ' + r.owner + ' / ' + r.id
         : r.title || r.id
-    const automatic = rows.find((r) => !mapped || rank(r) < 5)
-    const exact = choices.find((r) => saved?.owner === r.owner && saved?.id === r.id)
-    const general =
-      !automatic || generic(automatic)
-        ? preferences?.[mappingToken(slot, keys, [values[0], '*'])]
-        : undefined
-    const preferred =
-      exact ??
-      (general
-        ? choices.find((r) => generic(r) && r.owner === general.owner && r.id === general.id)
-        : undefined)
-    const primary = rows.filter(
-      (r) =>
-        (!original(r).role || original(r).role === 'primary') &&
-        automatic &&
-        generic(r) === generic(automatic),
-    )
-    const explicit = choices.find(
-      (r) => request?.id === r.id && (!request.owner || request.owner === r.owner),
-    )
-    return {
-      token,
-      label,
-      saved,
-      preferred,
-      choices,
-      automatic,
-      reason: explicit
-        ? 'explicit'
-        : preferred
-          ? 'preference'
-          : !automatic
-            ? 'unavailable'
-            : original(automatic).role || 'primary',
-      diagnostics: [
-        ...(saved && !exact ? ['missingPreference'] : []),
-        ...(primary.length > 1 ? ['multiplePrimary'] : []),
-        ...(!choices.length ? ['noMatch'] : []),
-      ],
-      current: explicit ?? preferred ?? automatic,
-    }
+    return { ...choice, label }
   }
   changed = () => {}
   items: Contribution[] = []

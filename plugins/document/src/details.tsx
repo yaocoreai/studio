@@ -4,30 +4,38 @@ import { useState } from 'react'
 import { useStudio, useData, useCommand, type API, type Item } from '@studio/sdk'
 import { Modal, IconButton, ErrorState, LoadingState } from '@studio/ui'
 import { Settings2 } from 'lucide-react'
-import { projectForm, projectStatuses, template } from './model'
+import {
+  projectForm,
+  projectStatuses,
+  template,
+  readIndex,
+  newIndex,
+  packIndex,
+  saveIndex,
+  indexFile,
+} from './model'
 
 async function loadProject(s: API, item: Item) {
-  const path = item.path + '/studio.json'
+  const path = item.path + '/' + indexFile
   const files: Item[] = await s.api('list', { path: item.path })
   const raw = files.some((f) => f.path === path) ? await s.api('read', { path }) : undefined
-  const stored = raw ? JSON.parse(raw.text) : undefined
-  if (raw && (!stored || typeof stored !== 'object' || Array.isArray(stored)))
-    throw Error('Invalid project settings. Check studio.json.')
-  const info = {
-    ...template['studio.json'],
-    title: item.name.slice(0, -3),
-    id: crypto.randomUUID(),
-    ...stored,
-  }
-  if (info.version !== 1 || typeof info.title !== 'string')
-    throw Error('Invalid project settings. Check studio.json.')
+  const index = raw ? readIndex(raw.text) : newIndex(item.name)
+  const stored = index.project
+  const info = { ...template[indexFile].project, ...stored }
   const editable =
-    !s.readonly && !item.blocked && (raw?.editableText ?? item.path.split('/')[0] !== '.studio')
+    !s.readonly &&
+    !item.readOnly &&
+    !item.blocked &&
+    !item.guarded &&
+    (raw
+      ? raw.editableText && !!raw.revision && !raw.protectedFields
+      : item.path.split('/')[0] !== '.studio')
   return {
     path,
     info,
-    stored: stored ?? info,
-    revision: raw?.revision,
+    index,
+    stored,
+    revision: raw?.revision ?? '',
     editable,
   }
 }
@@ -39,18 +47,19 @@ export function useProjectStatus() {
       s.readonly ||
       item.blocked ||
       !item.dir ||
-      item.ext !== '.ai' ||
+      item.ext !== '.ax' ||
       !projectStatuses.includes(item.value)
     )
       return
     try {
-      const { path, stored, revision, editable } = await loadProject(s, item)
+      const { path, index, stored, revision, editable } = await loadProject(s, item)
       if (!editable) throw Error('Project settings are read-only.')
-      await s.api('save', {
+      await saveIndex(
+        s,
         path,
         revision,
-        text: JSON.stringify({ ...stored, status: item.value }, null, 2),
-      })
+        packIndex(index, 'project', { ...stored, status: item.value }),
+      )
       s.notice('Project status saved', 'success')
     } catch (error) {
       s.notice(error instanceof Error ? error.message : 'Could not save project status', 'error')
@@ -77,6 +86,7 @@ export function ProjectSettings({ item, close }: { item: Item; close: () => void
   const [busy, wait] = useState(false)
   const [cover, setCover] = useState<string>()
   const [draft, setDraft] = useState<Record<string, any>>()
+  // Keep the revision from dialog open. A later refresh must not authorize a stale form.
   const { data, error } = useData(() => loadProject(s, item), [item.path])
   if (error || !data)
     return (
@@ -113,11 +123,7 @@ export function ProjectSettings({ item, close }: { item: Item; close: () => void
             cover: cover ?? info.cover ?? '',
             views: Array.from(new Set([...(info.views || []), 'canvas', 'board'])),
           }
-          await s.api('save', {
-            path: data.path,
-            text: JSON.stringify(next, null, 2),
-            revision: data.revision,
-          })
+          await saveIndex(s, data.path, data.revision, packIndex(data.index, 'project', next))
           s.notice('Project settings saved', 'success')
           close()
         } catch (e: any) {
@@ -139,9 +145,15 @@ export function ProjectSettings({ item, close }: { item: Item; close: () => void
         <SchemaForm {...projectForm} value={values} onChange={setDraft} />
       </fieldset>
       {data.editable && needsStatus && (
-        <InlineMessage as="p" kind="status">Unrecognized project status. Select a status before saving.</InlineMessage>
+        <InlineMessage as="p" kind="status">
+          Unrecognized project status. Select a status before saving.
+        </InlineMessage>
       )}
-      {!data.editable && <InlineMessage as="p" kind="status">Project settings are read-only.</InlineMessage>}
+      {!data.editable && (
+        <InlineMessage as="p" kind="status">
+          Project settings are read-only.
+        </InlineMessage>
+      )}
     </DialogForm>
   )
 }

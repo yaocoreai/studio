@@ -9,21 +9,41 @@ import { environment, directoryExtensions } from '../../packages/services/enviro
 function fixture(t) {
   const home = fs.realpathSync(fs.mkdtempSync(join(tmpdir(), 'studio-private-')))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
+  const previous = process.env.HOME
+  process.env.HOME = home
+  t.after(() => {
+    process.env.HOME = previous
+  })
   const root = join(home, 'explorer')
   fs.mkdirSync(root)
   const local = join(root, '.studio'),
     global = join(home, '.studio')
   const cli = (...args) =>
-    execFileSync(process.execPath, ['--import', new URL('../fixtures/install-terminal.mjs',import.meta.url).href, resolve('packages/cli/index.mjs'), 'extension', ...args], {
-      cwd: root,
-      env: { ...process.env, HOME: home },
-      encoding: 'utf8',
-      stdio: 'pipe',
-    })
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        new URL('../fixtures/install-terminal.mjs', import.meta.url).href,
+        resolve('packages/cli/index.mjs'),
+        'extension',
+        ...args,
+      ],
+      {
+        cwd: root,
+        env: { ...process.env, HOME: home },
+        encoding: 'utf8',
+        stdio: 'pipe',
+      },
+    )
   return { cli, home, root, local, global }
 }
-const source = (home) => join(home, 'development/plugins/journal')
-const installation = (home) => join(home, 'plugins/journal')
+const source = (home) => join(home, 'plugins/journal')
+const installation = (home) =>
+  join(
+    process.env.HOME,
+    '.studio/store',
+    JSON.parse(read(home, 'extensions.lock.json')).entries['plugin:journal'].hash,
+  )
 const read = (dir, name) => fs.readFileSync(join(dir, name), 'utf8')
 
 test('Local plugin dry runs enforce source and build restrictions', (t) => {
@@ -45,24 +65,24 @@ test('Local plugin dry runs enforce source and build restrictions', (t) => {
   const dir = source(global)
   assert(fs.existsSync(join(dir, 'index.tsx')))
   assert.throws(() => cli('create', 'journal', '--global'))
-  assert(!fs.existsSync(join(global,'extensions.lock.json')))
+  assert(!fs.existsSync(join(global, 'extensions.lock.json')))
   for (const action of ['dev', 'deploy']) {
     const plan = JSON.parse(cli(action, 'journal', '--global', '--dry-run', '--json'))
     assert.deepEqual(plan.permissions, ['read', 'write'])
     assert.equal(plan.source, dir)
     assert.throws(() => cli(action, 'journal', '--global'), /--yes/)
   }
-  assert(!fs.existsSync(join(global,'extensions.lock.json')))
+  assert(!fs.existsSync(join(global, 'extensions.lock.json')))
   assert(!fs.existsSync(join(dir, 'view.js')))
   fs.symlinkSync(global, local)
   assert.throws(() => cli('deploy', 'journal', '--local', '--yes'))
   fs.unlinkSync(local)
   cli('create', 'journal', '--local')
-  fs.renameSync(join(local, 'development'), join(home, 'original'))
-  fs.symlinkSync(join(global, 'development'), join(local, 'development'))
+  fs.renameSync(join(local, 'plugins'), join(home, 'original'))
+  fs.symlinkSync(join(global, 'plugins'), join(local, 'plugins'))
   assert.throws(() => cli('dev', 'journal', '--local', '--yes'), /linked/)
   assert.throws(() => cli('create', 'another', '--local'))
-  assert(!fs.existsSync(join(global, 'development/plugins/another')))
+  assert(!fs.existsSync(join(global, 'plugins/another')))
 })
 
 test('Personal and project deployment respect disabled overrides', (t) => {
@@ -117,7 +137,8 @@ test('Personal and project deployment respect disabled overrides', (t) => {
   assert.equal(read(installation(local), 'host.js'), first)
   assert.match(read(dir, 'host.js'), /v2/)
   cli('uninstall', 'journal', '--local')
-  assert(!fs.existsSync(installation(local)))
+  assert(fs.existsSync(installation(local)))
+  assert(JSON.parse(read(local, 'extensions.lock.json')).entries['plugin:journal'].removed)
   assert(fs.existsSync(join(dir, 'index.tsx')))
   assert(fs.existsSync(installation(global)))
 })
@@ -184,4 +205,123 @@ test('Installed folders are invalid development sources', (t) => {
   const { cli, local } = commandSource(t)
   cli('deploy', 'journal', '--local', '--yes')
   assert.throws(() => cli('deploy', installation(local), '--local', '--dry-run'))
+})
+
+test('Shared packages deduplicate across environments without sharing activation or modifying source', (t) => {
+  const { cli, local, global, home, root, dir } = commandSource(t)
+  const other = join(home, 'second')
+  fs.mkdirSync(other)
+  const deploy = (target) => cli('deploy', dir, '--local', '--yes', '-w', target)
+  deploy(root)
+  const path = installation(local)
+  const original = read(dir, 'host.js')
+  const before = fs.statSync(path).ino
+  deploy(other)
+  const second = join(other, '.studio')
+  assert.equal(installation(second), path)
+  assert.equal(fs.statSync(path).ino, before)
+  assert.equal(fs.existsSync(join(second, 'plugins')), false)
+  assert.deepEqual(fs.readdirSync(join(global, 'store')), [path.split('/').at(-1)])
+  assert(!read(second, 'extensions.lock.json').includes(path))
+  const store = (...args) => JSON.parse(cli('store', ...args, '--json'))
+  assert.equal(store('list').entries[0].references.length, 2)
+  const firstEnv = environment({ home: local })
+  const secondEnv = environment({ home: second })
+  const installed = (env) => env.inspect().find((r) => r.id === 'journal')
+  assert(installed(firstEnv).active && installed(secondEnv).active)
+  assert.notEqual(installed(firstEnv).installationHome, installed(secondEnv).installationHome)
+  cli('disable', 'journal', '--local')
+  assert(!installed(firstEnv).active && installed(secondEnv).active)
+  fs.writeFileSync(join(dir, 'host.js'), 'function execute(){return 2}')
+  deploy(root)
+  assert.notEqual(installation(local), path)
+  assert.equal(installation(second), path)
+  cli('rollback', 'journal', '--local')
+  assert.equal(installation(local), path)
+  cli('uninstall', 'journal', '--local')
+  assert(installed(secondEnv).active)
+  const current = store('list').entries.find(item => path.endsWith(item.digest))
+  assert(current.references.some(ref => ref.home === local && ref.snapshot))
+  assert(current.references.some(ref => ref.home === second && ref.enabled))
+  const preview = store('prune', '--dry-run')
+  assert.equal(preview.entries.length, 1)
+  assert.equal(store('prune').removedBytes, preview.reclaimableBytes)
+  assert(installed(secondEnv).active)
+  assert.equal(read(dir, 'host.js'), 'function execute(){return 2}')
+  for (const folder of fs.readdirSync(join(local, 'backups'))) {
+    assert.deepEqual(fs.readdirSync(join(local, 'backups', folder)), ['snapshot.json'])
+  }
+  fs.appendFileSync(join(path, 'host.js'), ' ')
+  assert(!installed(secondEnv).active)
+  fs.writeFileSync(join(dir, 'host.js'), original)
+  assert.throws(() => deploy(root), /integrity failure/)
+  assert.equal(fs.statSync(path).ino, before)
+})
+
+test('An open folder follows its first local deployment, updates and lock removal', async t => {
+  const { cli, root, local, global } = fixture(t)
+  const { folderExtensions, base } = await import('../../packages/services/environment.mjs')
+  const { serve } = await import('../../packages/server/index.mjs')
+  const env = folderExtensions(root, environment({ home: global }), false)
+  const app = await serve({ root, home: global, base }, env, 0, true)
+  t.after(() => {
+    app.server.closeAllConnections()
+    app.server.close()
+  })
+  const token = (await (await fetch(app.url, { headers: { connection: 'close' } })).text()).match(/name="studio" content="([^"]+)"/)[1]
+  async function request(op) {
+    const response = await fetch(app.url + '/api', {
+      method: 'POST', headers: { connection: 'close', origin: app.url, 'x-studio': token },
+      body: JSON.stringify({ op, args: {} }),
+    })
+    return (await response.json()).value
+  }
+  const plugin = async () => (await request('bootstrap')).plugins.find(p => p.id === 'journal')
+  const initial = await request('poll')
+  assert(!fs.existsSync(local))
+  cli('create', 'journal', '--local')
+  assert.equal(await plugin(), undefined)
+  const manifest = join(source(local), 'plugin.json')
+  const deploy = title => {
+    fs.writeFileSync(manifest, JSON.stringify({
+      id: 'journal', type: 'plugin', version: '1.0.0', apiVersion: 1, title,
+    }))
+    cli('deploy', 'journal', '--local', '--yes')
+  }
+  deploy('First')
+  assert.notEqual((await request('poll')).revision, initial.revision)
+  const first = await plugin()
+  assert(first.active)
+  assert.equal(first.installationScope, 'local')
+  deploy('Second')
+  assert.equal((await plugin()).title, 'Second')
+  assert.notEqual((await plugin()).generation, first.generation)
+  const lock = join(local, 'extensions.lock.json')
+  const saved = fs.readFileSync(lock)
+  fs.unlinkSync(lock)
+  assert.equal(await plugin(), undefined)
+  fs.symlinkSync(join(global, 'extensions.lock.json'), lock)
+  assert.throws(() => env.load(), /Linked/)
+  fs.unlinkSync(lock)
+  fs.writeFileSync(lock, saved)
+  assert.equal((await plugin()).title, 'Second')
+  cli('uninstall', 'journal', '--local', '--yes')
+  assert(!(await plugin())?.active)
+})
+
+test('Unqualified development stays local and team inspection never builds a checkout', t => {
+  const {cli,local,global} = fixture(t)
+  cli('create','journal','--global')
+  assert.throws(()=>cli('dev','journal','--dry-run'))
+  assert.throws(()=>cli('deploy','journal','--dry-run'))
+  const created=JSON.parse(cli('create','journal','--json'))
+  assert.equal(created.source,source(local))
+  assert.match(read(source(local),'skill/SKILL.md'), /name: journal/)
+  assert.equal(JSON.parse(cli('dev','journal','--dry-run','--json')).source,source(local))
+  assert.equal(JSON.parse(cli('deploy','journal','--dry-run','--json')).environment,local)
+  assert.equal(JSON.parse(cli('list','--sources','--json'))[0].source,source(local))
+  assert.equal(JSON.parse(cli('list','--sources','--global','--json'))[0].source,source(global))
+  assert(!fs.existsSync(join(local,'extensions.lock.json')))
+  fs.symlinkSync(source(global),join(local,'plugins/alias'))
+  assert.equal(JSON.parse(cli('list','--sources','--json')).length,1)
 })

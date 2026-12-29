@@ -1,3 +1,6 @@
+import { newIndex as newUxIndex } from '../../plugins/ux/src/model.ts'
+import { newIndex } from '../../plugins/document/src/model.ts'
+import defaultPreset from '../../presets/default.json' with { type: 'json' }
 import {catalogModules} from '../../packages/services/providers.mjs'
 import { vault } from '../../plugins/privacy/server/vault.mjs'
 import test from 'node:test'
@@ -10,18 +13,17 @@ import { publicAPI } from '../../packages/services/public-api.mjs'
 import { filesystem, json } from '../../packages/services/files.mjs'
 import { identifyProject } from '../../packages/services/project-types.mjs'
 
-function fixture(t, readonly = false) {
+function fixture(t, readonly = false, filtered = false) {
   const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-contract-'))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
   const root = join(home, 'work'),
-    project = 'Demo.ai',
+    project = 'Demo.ax',
     folder = join(root, project)
   fs.mkdirSync(folder, { recursive: true })
-  fs.writeFileSync(
-    join(folder, 'studio.json'),
-    JSON.stringify({ id: 'demo', title: 'Demo', version: 1, status: 'todo' }),
-  )
-  fs.writeFileSync(join(folder, 'canvas.json'), JSON.stringify({ version: 1, nodes: [] }))
+  const index = newIndex(project)
+  index.project.id = 'demo'
+  index.canvas.nodes = []
+  fs.writeFileSync(join(folder, 'index.json'), JSON.stringify(index))
   fs.writeFileSync(join(folder, 'index.mdx'), '# Entry')
   fs.writeFileSync(join(folder, 'note.md'), '# Demo')
   const plugins = Object.values(json('dist/catalog.json')).map((p) => ({
@@ -31,15 +33,15 @@ function fixture(t, readonly = false) {
   }))
   const caller = { id: 'report', active: true, permissions: [], consumes: [] }
   for (const p of plugins)
-    for (const r of p.provides) {
+    for (const r of p.provides ?? []) {
       caller.consumes.push(p.id + '.' + r.id)
       caller.permissions.push(...(r.permissions || []))
     }
   plugins.push(caller)
   const state = { active: project, tabs: [{ path: project, dir: true }] }
-  const files = filesystem({ root, home: join(home, '.studio'), readonly })
-  const config = { language: 'en' }
   const provider = vault({ root, keyBase: home, readonly })
+  const files = filesystem({ root, home: join(home, '.studio'), readonly, filters: filtered ? provider.filters : [] })
+  const config = { language: 'en' }
   t.after(() => provider.lock())
   const modules = catalogModules(json('dist/catalog.json'))
   for(const mod of modules.values()) mod.active=true
@@ -131,7 +133,7 @@ test('Grid, navigation, format discovery, Markdown AST and stateless masking', a
   assert.equal(await call('layout.theme', {}, 'context'), 'light')
   assert((await call('layout.list-navigation')).length)
   assert((await call('dashboard.get-layout')).length)
-  assert.equal((await call('explorer.list-projects')).projects[0].path, 'Demo.ai')
+  assert.equal((await call('explorer.list-projects')).projects[0].path, 'Demo.ax')
   assert((await call('files.detect-format', { name: 'demo.MD' })).some((v) => v.id === 'markdown'))
   assert.deepEqual(await call('files.get-capabilities', { owner: 'files', id: 'mindmap' }), [
     'preview',
@@ -155,15 +157,18 @@ test('Grid, navigation, format discovery, Markdown AST and stateless masking', a
 })
 test('Project status is shared across metadata and board, independent of task completion', async (t) => {
   const { doc, caller, folder } = fixture(t)
-  const file = join(folder, 'studio.json')
-  fs.writeFileSync(file, JSON.stringify({ ...json(file), status: 'unknown', tags: ['kept'] }))
+  const file = join(folder, 'index.json')
+  fs.writeFileSync(file, JSON.stringify({ ...json(file), project: {...json(file).project, status:'unknown', tags:['kept']} }))
   const first = await doc('get-project-status')
   assert.equal(first.status, 'todo')
   await assert.rejects(
     doc('set-project-status', { expectedRevision: first.revision, status: 'custom' }),
     /INVALID_INPUT/,
   )
+  const stale = await doc('list-nodes')
   await doc('set-project-status', { expectedRevision: first.revision, status: 'in-progress' })
+  await assert.rejects(doc('create-node',{expectedRevision:stale.revision,x:2,y:3,text:'Stale'}),/VERSION_CONFLICT/)
+  assert.deepEqual(json(file).canvas.nodes,[])
   const board = await doc('get-board')
   assert.equal(board.status, 'in-progress')
   const created = await doc('create-task', {
@@ -174,8 +179,8 @@ test('Project status is shared across metadata and board, independent of task co
   await doc('complete-task', { expectedRevision: created.revision, id: created.id })
   assert.equal((await doc('get-board')).status, 'in-progress')
   assert.equal((await doc('get-project')).status, 'in-progress')
-  assert.deepEqual(json(file).tags, ['kept'])
-  const stored = json(join(folder, '.studio-board.json'))
+  assert.deepEqual(json(file).project.tags, ['kept'])
+  const stored = json(join(folder, 'index.json')).board
   assert(!Object.hasOwn(stored, 'status') && !Object.hasOwn(stored, 'workflow'))
   caller.permissions = ['project.tasks.read']
   await assert.rejects(doc('get-board'), /PERMISSION_DENIED/)
@@ -184,20 +189,21 @@ test('Project status is shared across metadata and board, independent of task co
 
 test('Task validation distinguishes invalid changes from malformed board data', async (t) => {
   const { doc, folder } = fixture(t)
-  const request = { title: 'Probe', columnId: 'todo', expectedRevision: 'new' }
+  const request = { title: 'Probe', columnId: 'todo', expectedRevision: (await doc('get-board')).revision }
   for (const invalid of [{ title: '  ' }, { columnId: 'other' }])
     await assert.rejects(doc('create-task', { ...request, ...invalid }), /INVALID_INPUT/)
-  const file = join(folder, '.studio-board.json')
-  assert(!fs.existsSync(file))
+  const file = join(folder, 'index.json')
+  assert.deepEqual(json(file).board.cards,[])
   const { id, revision } = await doc('create-task', request)
   const current = { id, expectedRevision: revision }
   await assert.rejects(doc('update-task', current), /INVALID_INPUT/)
   await assert.rejects(doc('update-task', { ...current, title: ' ' }), /INVALID_INPUT/)
   await assert.rejects(doc('move-task', { ...current, columnId: '9' }), /INVALID_INPUT/)
   assert.equal((await doc('list-tasks')).revision, revision)
-  fs.writeFileSync(file, '{')
+  const malformed=JSON.stringify({...json(file),board:{columns:[],cards:[]}})
+  fs.writeFileSync(file,malformed)
   await assert.rejects(doc('list-tasks'), /INVALID_BOARD/)
-  assert.equal(fs.readFileSync(file, 'utf8'), '{')
+  assert.equal(fs.readFileSync(file, 'utf8'), malformed)
 })
 
 test('Task versions, independent extension values, coalesced events, conflicts and canvas', async (t) => {
@@ -238,7 +244,7 @@ test('Task versions, independent extension values, coalesced events, conflicts a
   await assert.rejects(write('create-column', { name: 'QA', color: '#123456', done: false }))
   await assert.rejects(write('move-task', { id, columnId: 'custom' }))
   await write('move-task', { id, columnId: 'in-progress' })
-  assert.equal(json(join(folder, '.studio-board.json')).cards[0].extensions.other, 'second')
+  assert.equal(json(join(folder, 'index.json')).board.cards[0].extensions.other, 'second')
   revision = (await doc('list-nodes')).revision
   const node = await write('create-node', { x: 10, y: 20, text: 'Note' })
   await write('move-node', { id: node, x: 25, y: 20 })
@@ -250,7 +256,7 @@ test('No implicit caller, undeclared access, wrong API version, invalid inputs o
   assert.throws(() => api.resolve(null, args), /INACTIVE/)
   assert.throws(() => api.resolve(caller, { ...args, version: 2 }), /INCOMPATIBLE/)
   await assert.rejects(doc('list-tasks', { caller: 'trusted' }), /INVALID_INPUT/)
-  await assert.rejects(doc('list-tasks', { project: '../outside.ai' }), /INVALID_PROJECT/)
+  await assert.rejects(doc('list-tasks', { project: '../outside.ax' }), /INVALID_PROJECT/)
   caller.permissions = ['read', 'write']
   await assert.rejects(doc('list-tasks'), /PERMISSION_DENIED/)
   caller.permissions = ['project.tasks.read']
@@ -262,11 +268,12 @@ test('No implicit caller, undeclared access, wrong API version, invalid inputs o
 test('Read-only, symlinks and unchanged board on denied writes', async (t) => {
   const { doc, folder } = fixture(t, true)
   await assert.rejects(
-    doc('create-task', { columnId: 'todo', title: 'A', expectedRevision: 'new' }),
+    doc('create-task', { columnId: 'todo', title: 'A', expectedRevision: (await doc('get-board')).revision }),
     /READ_ONLY/,
   )
-  assert(!fs.existsSync(join(folder, '.studio-board.json')))
-  fs.symlinkSync('studio.json', join(folder, '.studio-board.json'))
+  assert.deepEqual(json(join(folder, 'index.json')).board.cards, [])
+  fs.renameSync(join(folder,'index.json'),join(folder,'source.json'))
+  fs.symlinkSync('source.json',join(folder,'index.json'))
   await assert.rejects(doc('get-board'))
 })
 test('CLI generated TypeScript and machine-readable catalog use the same schema', (t) => {
@@ -291,41 +298,46 @@ test('CLI generated TypeScript and machine-readable catalog use the same schema'
 
 test('A suffix, incomplete entry or conflicting project type never permits a board write', async (t) => {
   const { plugins, doc, folder } = fixture(t)
+  const {revision} = await doc('get-board')
   const create = () =>
-    doc('create-task', { expectedRevision: 'new', title: 'Blocked', columnId: 'todo' })
+    doc('create-task', { expectedRevision: revision, title: 'Blocked', columnId: 'todo' })
   fs.unlinkSync(join(folder, 'index.mdx'))
   await assert.rejects(create(), /INVALID_PROJECT/)
   fs.writeFileSync(join(folder, 'index.mdx'), '# Entry')
   plugins.push({
     id: 'different',
     active: true,
+    permissions: ['read'],
+    portable: plugins.find(p=>p.id==='document').portable,
     contributions: [
       {
         slot: 'project.types',
         id: 'different',
-        match: { dir: true, extensions: ['.ai'] },
+        match: { dir: true, extensions: ['.ax'] },
         identify: { allFiles: ['index.mdx'] },
       },
     ],
   })
   await assert.rejects(create(), /INVALID_PROJECT/)
-  assert(!fs.existsSync(join(folder, '.studio-board.json')))
+  assert.deepEqual(json(join(folder, 'index.json')).board.cards, [])
 })
 
 test('All official view contracts have registered handlers and match the generated reference', () => {
   const plugins = json('dist/capabilities.json')
-  assert.equal(plugins.length, 6)
+  assert.equal(plugins.length, defaultPreset.length)
   const types = fs.readFileSync('dist/plugin-types/services.d.ts', 'utf8')
   for (const p of plugins) {
-    assert(p.services.length)
-    const root = join('plugins', p.id, 'src')
-    const code = fs
-      .readdirSync(root, { recursive: true })
-      .filter((n) => n.endsWith('.tsx'))
-      .map((n) => fs.readFileSync(join(root, n), 'utf8'))
-      .join('\n')
-    for (const action of p.actions)
-      assert(code.includes("'" + p.id + '.' + action.id + "'"), action.id)
+    assert(p.services.length || p.contributions.length)
+    if (p.actions.length) {
+      const root = join('plugins', p.id, 'src')
+      const code = fs
+        .readdirSync(root, { recursive: true })
+        .filter((n) => n.endsWith('.tsx'))
+        .map((n) => fs.readFileSync(join(root, n), 'utf8'))
+        .join('\n')
+      for (const action of p.actions)
+        assert(code.includes("'" + p.id + '.' + action.id + "'"), action.id)
+    }
     for (const row of [...p.actions, ...p.services, ...p.contexts, ...p.events]) {
       assert(row.input && row.output)
       assert(types.includes('"' + p.id + '.' + row.id + '"'))
@@ -350,7 +362,7 @@ test('Execute every official service, event revision and context using its publi
   )
   const all = plugins
     .flatMap((p) => (p.provides || []).map((r) => ({ ...r, key: p.id + '.' + r.id })))
-    .filter((r) => r.kind !== 'action')
+    .filter((r) => r.kind !== 'action' && r.visibility !== 'private')
   const pending = new Set(all.map((r) => r.key))
   async function run(key, payload = {}) {
     const row = all.find((r) => r.key === key)
@@ -375,6 +387,41 @@ test('Execute every official service, event revision and context using its publi
   const sealed = await privacy('encrypt', { data: plain })
   await approve('decrypt')
   assert.equal(await privacy('decrypt', { data: sealed }), plain)
+  const base = 'https://api.example/v1/'
+  const transfer = await privacy('prepare-transfer', {base})
+  assert(provider.access.manage({ action: 'grantDecision', ticket:transfer, token, confirmed:true }))
+  assert.deepEqual(await privacy('request-transfer',{base,address:base+'object',method:'PUT',
+    body:JSON.stringify({upload:'sample',chunk:'YQ==',offset:0,last:false})}),{status:202,text:'{}'})
+  const ticket = await privacy('prepare-bearer', { base })
+  const credential = 'fictional-only-token'
+  assert(provider.access.manage({ action: 'grantDecision', ticket, token, confirmed: true, credential }))
+  const { syncBuiltinESMExports } = await import('node:module')
+  const { EventEmitter } = await import('node:events')
+  const dns = (await import('node:dns/promises')).default
+  const https = (await import('node:https')).default
+  const lookup = t.mock.method(dns, 'lookup', async () => ({ address: '93.184.216.34' }))
+  const request = t.mock.method(https, 'request', (url, options, respond) => {
+    assert.equal(url.href, base + 'list')
+    assert.equal(options.headers.authorization, 'Bearer ' + credential)
+    const req = new EventEmitter()
+    req.end = () => {
+      const res = new EventEmitter()
+      res.statusCode = 200
+      respond(res)
+      res.emit('data', Buffer.from('{"ok":true}'))
+      res.emit('end')
+    }
+    return req
+  })
+  try {
+    syncBuiltinESMExports()
+    assert.deepEqual(await privacy('request-bearer', {base, address: base + 'list', method:'GET', body:''}),
+      {status:200,text:'{"ok":true}'})
+  } finally {
+    lookup.mock.restore()
+    request.mock.restore()
+    syncBuiltinESMExports()
+  }
   await approve('secret-set')
   const key = 'credential'
   const version = await privacy('secret-set', { key, value: 'fictional', revision: '' })
@@ -466,29 +513,44 @@ test('Execute every official service, event revision and context using its publi
   assert(!old.stable)
   await f('upgrade-mindmap', { project: legacy, expectedRevision: old.revision, confirm: true })
   await w('create-resource', { type: 'files:text', path: 'demo.txt' })
-  const task = (key, fields = {}) => run('document.' + key, { project, ...fields })
-  const meta = await task('get-project')
-  await task('set-project-status', { expectedRevision: meta.revision, status: 'in-progress' })
-  const board = await task('get-board')
-  let revision = board.revision
-  async function write(key, fields) {
-    const r = await task(key, { ...fields, expectedRevision: revision })
-    revision = r.revision
-    return r.id
+  async function exerciseProject(owner, project) {
+    const task = (key, fields = {}) => run(owner + '.' + key, { project, ...fields })
+    await task('create-project',{project:'New' + project.slice(-3),body:'# Report'})
+    const docFresh=await task('get-project')
+    await task('update-project',{title:docFresh.title,description:'Demo',expectedRevision:docFresh.revision})
+    const meta = await task('get-project')
+    await task('set-project-status', { expectedRevision: meta.revision, status: 'in-progress' })
+    const board = await task('get-board')
+    let revision = board.revision
+    async function write(key, fields) {
+      const r = await task(key, { ...fields, expectedRevision: revision })
+      revision = r.revision
+      return r.id
+    }
+    await write('create-tasks',{tasks:[{title:'Batch',columnId:'todo'}]})
+    const id = await write('create-task', { title: 'Draft', columnId: 'todo' })
+    await write('update-task', { id, title: 'Published' })
+    await write('set-task-extension', { id, value: 'owned' })
+    await write('remove-task-extension', { id })
+    await write('attach-resource', { id, file: 'note.md' })
+    await write('detach-resource', { id, file: 'note.md' })
+    await write('move-task', { id, columnId: 'in-progress' })
+    await write('complete-task', { id })
+    revision = (await task('list-nodes')).revision
+    const node = await write('create-node', { x: 1, y: 2, text: 'Initial' })
+    await write('move-node', { id: node, x: 3, y: 4 })
+    await write('update-node', { id: node, text: 'Changed' })
+    await task('get-node', { id: node })
+    return id
   }
-  const id = await write('create-task', { title: 'Draft', columnId: 'todo' })
-  await write('update-task', { id, title: 'Published' })
-  await write('set-task-extension', { id, value: 'owned' })
-  await write('remove-task-extension', { id })
-  await write('attach-resource', { id, file: 'note.md' })
-  await write('detach-resource', { id, file: 'note.md' })
-  await write('move-task', { id, columnId: 'in-progress' })
-  await write('complete-task', { id })
-  revision = (await task('list-nodes')).revision
-  const node = await write('create-node', { x: 1, y: 2, text: 'Initial' })
-  await write('move-node', { id: node, x: 3, y: 4 })
-  await write('update-node', { id: node, text: 'Changed' })
-  await task('get-node', { id: node })
+  const uxRoot = join(workRoot, 'Demo.ux')
+  fs.mkdirSync(uxRoot)
+  fs.writeFileSync(join(uxRoot, 'index.json'), JSON.stringify(newUxIndex('Demo.ux')))
+  fs.writeFileSync(join(uxRoot, 'theme.mdx'), '# Design brief')
+  fs.writeFileSync(join(uxRoot,'index.mdx'),(await import('../../plugins/ux/src/page.ts')).blankPage('index'))
+  fs.writeFileSync(join(uxRoot, 'note.md'), '# Demo')
+  const id = await exerciseProject('document', project)
+  const uxId = await exerciseProject('ux', 'Demo.ux')
   const [widget] = await run('dashboard.list-widgets')
   const sample = { path: project + '/note.md', name: 'note.md', text: '{"demo":true}', project, id }
   for (const r of all) {
@@ -497,7 +559,9 @@ test('Execute every official service, event revision and context using its publi
       ? widget
       : r.key === 'files.get-capabilities'
         ? { id: 'markdown', owner: 'files' }
-        : sample
+        : r.key.startsWith('ux.')
+          ? { ...sample, project: 'Demo.ux', path: 'Demo.ux/note.md', id: uxId }
+          : sample
     const input =
       r.input.type === 'string'
         ? 'Demo'
@@ -607,7 +671,7 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
       {
         slot: 'resource.types',
         id: 'notes',
-        match: { dir: false, extensions: ['.ai'] },
+        match: { dir: false, extensions: ['.ax'] },
         create: {
           schema: {
             type: 'object',
@@ -625,8 +689,8 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
     ],
   }
   plugins.push(sample)
-  await create({ path: 'Note.ai', dir: false })
-  assert.equal(fs.readFileSync(join(root, 'Note.ai'), 'utf8'), 'Note')
+  await create({ path: 'Note.ax', dir: false })
+  assert.equal(fs.readFileSync(join(root, 'Note.ax'), 'utf8'), 'Note')
   const custom = { type, path: 'Report.v2.CuStOm', dir: false, useFileName: true }
   await assert.rejects(create({ ...custom, useFileName: false }))
   await assert.rejects(create({ ...custom, dir: true }))
@@ -639,20 +703,20 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
     const { schema } = JSON.parse(await call('explorer.get-create-schema', { type }))
     assert.deepEqual(schema.properties, {})
   }
-  await create({ path: 'Board.ai', dir: true })
-  assert.equal(JSON.parse(fs.readFileSync(join(root, 'Board.ai/studio.json'))).title, 'Board')
+  await create({ path: 'Board.ax', dir: true })
+  assert.equal(JSON.parse(fs.readFileSync(join(root, 'Board.ax/index.json'))).project.title, 'Board')
   await assert.rejects(
-    create({ type, path: 'Bad.ai', values: '{"note":"hidden"}' }),
+    create({ type, path: 'Bad.ax', values: '{"note":"hidden"}' }),
     /INVALID_INPUT/,
   )
   await assert.rejects(
-    create({ type, path: 'Bad.ai', values: '{"__proto__":{}}' }),
+    create({ type, path: 'Bad.ax', values: '{"__proto__":{}}' }),
     /INVALID_INPUT/,
   )
-  await assert.rejects(create({ type, path: '../Bad.ai' }), /INVALID_INPUT/)
+  await assert.rejects(create({ type, path: '../Bad.ax' }), /INVALID_INPUT/)
   sample.active = false
-  await assert.rejects(create({ type, path: 'Bad.ai' }), /NOT_FOUND/)
-  assert(!fs.existsSync(join(root, 'Bad.ai')))
+  await assert.rejects(create({ type, path: 'Bad.ax' }), /NOT_FOUND/)
+  assert(!fs.existsSync(join(root, 'Bad.ax')))
   const project = 'Draft.mindmap'
   await create({ path: project, dir: true })
   const map = await call('files.get-mindmap', { project })
@@ -728,14 +792,14 @@ test('Folder browsing stays local to the tab and resource discovery respects pro
   const { call, plugins, root, state, config } = fixture(t)
   assert.equal(await call('explorer.get-current-folder'), '')
   state.tabs[0].browseFolder = true
-  assert.equal(await call('explorer.get-current-folder'), 'Demo.ai')
-  assert.deepEqual(await call('explorer.list-tabs'), [{ path: 'Demo.ai', dir: true }])
+  assert.equal(await call('explorer.get-current-folder'), 'Demo.ax')
+  assert.deepEqual(await call('explorer.list-tabs'), [{ path: 'Demo.ax', dir: true }])
   delete state.tabs[0].browseFolder
   config.slotAssociations = {
-    '["resource.views",true,".ai"]': { owner: 'explorer', id: 'folder-browser' },
+    '["resource.views",true,".ax"]': { owner: 'explorer', id: 'folder-browser' },
   }
-  assert.equal(await call('explorer.get-current-folder'), 'Demo.ai')
-  const match = { dir: true, extensions: ['.ai'] }
+  assert.equal(await call('explorer.get-current-folder'), 'Demo.ax')
+  const match = { dir: true, extensions: ['.ax'] }
   const plugin = {
     active: true,
     id: 'extra',
@@ -746,7 +810,7 @@ test('Folder browsing stays local to the tab and resource discovery respects pro
       {
         slot: 'resource.views',
         id: 'other',
-        condition: { 'item.dir': true, 'item.name': 'Other.ai' },
+        condition: { 'item.dir': true, 'item.name': 'Other.ax' },
       },
     ],
   }
@@ -755,11 +819,11 @@ test('Folder browsing stays local to the tab and resource discovery respects pro
     (await call('explorer.resolve-resource', { path }))
       .map((r) => r.type)
       .filter((id) => id.startsWith('extra:'))
-  assert.deepEqual(await candidates('Demo.ai'), ['extra:reader'])
-  fs.mkdirSync(join(root, 'Empty.ai'))
-  assert.deepEqual(await candidates('Empty.ai'), [])
+  assert.deepEqual(await candidates('Demo.ax'), ['extra:reader'])
+  fs.mkdirSync(join(root, 'Empty.ax'))
+  assert.deepEqual(await candidates('Empty.ax'), [])
   plugin.active = false
-  assert.deepEqual(await candidates('Demo.ai'), [])
+  assert.deepEqual(await candidates('Demo.ax'), [])
 })
 
 test('Resource discovery distinguishes creation extensions and examples grant only the selected conversion route', async (t) => {
@@ -771,7 +835,7 @@ test('Resource discovery distinguishes creation extensions and examples grant on
     fallback.map((r) => r.type),
     ['explorer:basic-file'],
   )
-  const bundle = await call('explorer.resolve-resource', { path: 'Demo.ai' })
+  const bundle = await call('explorer.resolve-resource', { path: 'Demo.ax' })
   assert(bundle.some((r) => r.type === 'explorer:folder-browser'))
   assert(bundle.some((r) => r.type === 'document:ai'))
   const md = await call('explorer.get-resource-type', { type: 'files:markdown' })
@@ -880,4 +944,96 @@ test('Private services reject untrusted scope, caller, version, permissions and 
     ro.call('privacy.secret-set', { key: 'key', value: 'fake', revision: '' }),
     /READ_ONLY/,
   )
+})
+
+import { resourceBridge } from '../../packages/services/resource-bridge.mjs'
+import { developmentTrust, ordinaryBuild } from '../../packages/services/development-trust.mjs'
+
+test('Physical directory trust, revocation, overrides and execution boundaries', t => {
+  const {root,home,folder}=fixture(t)
+  const policy=developmentTrust(folder,join(home,'policy'))
+  const other=developmentTrust(root,join(home,'policy'))
+  assert.equal(policy.current().mode,'ask')
+  policy.set('parent','develop')
+  assert.equal(other.current().mode,'develop')
+  other.set('folder','ask')
+  assert.equal(policy.current().mode,'ask')
+  policy.set('folder','develop')
+  fs.renameSync(folder,folder+'.old')
+  fs.mkdirSync(folder)
+  assert.equal(policy.current().mode,'ask')
+  assert(ordinaryBuild({permissions:['read','write'],services:['save','watch']}))
+  for(const high of [{permissions:['manage']},{runtime:'native'},{consumes:['other.read']},{services:['execute']}])
+    assert(!ordinaryBuild(high))
+})
+
+test('A trusted channel creates, edits and diagnoses documents with live scope checks',async t=>{
+  const {root,api,plugins,state}=fixture(t)
+  let allowed=false
+  const bridge=resourceBridge({snapshot:()=>plugins,external:api.external.bind(api),allowed:()=>allowed})
+  const project='Battle.ax'
+  const run=(name,fields={},channel='cli')=>bridge({channel,id:'document.'+name,payload:{project,...fields}})
+  await assert.rejects(run('create-project',{body:'# Test'}),/PERMISSION_DENIED/)
+  allowed=true
+  await assert.rejects(run('create-project',{project:'../Battle.ax',body:'# Test'}),/INVALID_PROJECT/)
+  await run('create-project',{body:'# Test'})
+  const {revision}=await run('get-board',{},'mcp')
+  const batch={expectedRevision:revision,tasks:[{title:'Test',columnId:'todo'},{title:'Ship',columnId:'done'}]}
+  state['dirty:'+project]=true
+  await assert.rejects(run('create-tasks',batch),/VERSION_CONFLICT/)
+  delete state['dirty:'+project]
+  await run('create-tasks',batch)
+  await assert.rejects(run('create-tasks',batch),/VERSION_CONFLICT/)
+  const report=await run('verify-resource')
+  assert.deepEqual([report.valid,report.compiled,report.tasks,report.nodes,report.errors],[true,true,2,1,[]])
+  fs.writeFileSync(join(root,project,'index.mdx'),'# {')
+  assert.equal((await run('verify-resource')).valid,false)
+  allowed=false
+  await assert.rejects(run('get-board'),/PERMISSION_DENIED/)
+})
+
+test('Project reminders bind one channel and exact request without granting trust',async t=>{
+ const {api,plugins,project}=fixture(t)
+ const opts={snapshot:()=>plugins,external:api.external.bind(api),canConfirm:()=>true}
+ const bridge=resourceBridge(opts)
+ const data={id:'document.create-project',channel:'cli',payload:{project:'One.ax',body:'# Test'}}
+ const confirmed={...data,confirmed:true}
+ await assert.rejects(bridge(confirmed),/CONFIRMATION_EXPIRED/)
+ await assert.rejects(bridge(data),/PROJECT_CONFIRMATION_REQUIRED/)
+ await assert.rejects(bridge({...confirmed,channel:'mcp'}),/CONFIRMATION_EXPIRED/)
+ await assert.rejects(bridge({...confirmed,payload:{...data.payload,body:'changed'}}),/CONFIRMATION_EXPIRED/)
+ assert((await bridge(confirmed)).revision)
+ await assert.rejects(bridge(confirmed),/CONFIRMATION_EXPIRED/)
+ await assert.rejects(bridge({channel:'cli',id:'document.get-board',payload:{project}}),/PROJECT_CONFIRMATION_REQUIRED/)
+ await assert.rejects(bridge({channel:'cli',id:'document.get-task-extension',payload:{project,id:'x'}}),/PERMISSION_DENIED/)
+ await assert.rejects(resourceBridge({...opts,readonly:true})(data),/READ_ONLY/)
+})
+
+test('Generated resource IDs survive phone filtering without exempting user content', async t => {
+  const { call, provider, root } = fixture(t, false, true)
+  provider.run({ action: 'create', password: 'fictional-only', local: true })
+  const original = crypto.randomUUID.bind(crypto)
+  const collision = 'abcdefab-abcd-4abc-abcd-a13900000000'
+  let inject = true
+  t.mock.method(crypto, 'randomUUID', () => {
+    if (!inject) return original()
+    inject = false
+    return collision
+  })
+  const project = 'Filtered.mindmap'
+  await call('explorer.create-resource', { path: project, dir: true })
+  const map = await call('files.get-mindmap', { project })
+  assert.notEqual(map.topics[0].id, collision)
+  inject = true
+  const args = { project, expectedRevision: map.revision, parentId: map.topics[0].id }
+  const added = await call('files.create-topic', { ...args, title: 'Fictional topic' })
+  assert.notEqual(added.ids[0], collision)
+  assert.equal(inject, false)
+  const path = join(root, project, 'map.json')
+  const before = fs.readFileSync(path, 'utf8')
+  assert.equal(JSON.parse(before).children[0].id, added.ids[0])
+  await assert.rejects(call('files.create-topic', {
+    ...args, expectedRevision: added.revision, title: '13900000000',
+  }), /^Error: PROTECTED_RESOURCE$/)
+  assert.equal(fs.readFileSync(path, 'utf8'), before)
 })

@@ -31,7 +31,7 @@ function setup(t) {
 }
 test('Public CLI builds static extensions without a UI or node_modules, validates links and rejects tampering', (t) => {
   const { run, root } = setup(t)
-  run('extension', 'create', 'atlas')
+  run('extension', 'create', 'atlas', '--standalone')
   const dir = join(root, 'atlas')
   const meta = JSON.parse(fs.readFileSync(join(dir, 'plugin.json')))
   assert(!meta.permissions && !meta.host && !meta.viewBundle)
@@ -465,7 +465,7 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
   const { once } = await import('node:events')
   const { createInterface } = await import('node:readline')
   const { setTimeout: wait } = await import('node:timers/promises')
-  run('extension', 'create', 'sample')
+  run('extension', 'create', 'sample', '--standalone')
   const file = join(root, 'sample/plugin.json')
   const meta = JSON.parse(fs.readFileSync(file))
   meta.host = 'backend.js'
@@ -486,7 +486,7 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
     )
   change('one')
   const cli = resolve('packages/cli/index.mjs')
-  const child = spawn(process.execPath, [cli, 'extension', 'dev', 'sample', '--no-open'], {
+  const child = spawn(process.execPath, [cli, 'extension', 'dev', 'sample', '--standalone', '--no-open'], {
     cwd: root,
     env: { ...process.env, HOME: root },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -503,21 +503,25 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
     assert.fail('Preview did not update: ' + error)
   }
   try {
-    let port
+    let port, reloads = 0
     const lines = createInterface({ input: child.stdout })
     lines.on('line', (line) => {
+      if (line === 'Reloaded sample') reloads++
       if (line.startsWith('http://')) port = new URL(line).port
     })
     await until(() => port)
     const read = () => JSON.parse(run('extension', 'call', 'sample', 'status', '-p', port, '--json'))
     assert.equal(read(), 'one')
     change('two')
-    await until(() => read() === 'two')
+    // A call spanning a generation change is deliberately revoked by the host.
+    await until(() => reloads === 1)
+    assert.equal(read(), 'two')
     change(null)
     await until(() => error.includes('Preview unchanged'))
     assert.equal(read(), 'two')
     change('three')
-    await until(() => read() === 'three')
+    await until(() => reloads === 2)
+    assert.equal(read(), 'three')
     fs.writeFileSync(file, JSON.stringify({ ...meta, permissions: ['write'] }))
     await until(() => error.includes('Restart dev'))
     assert.equal(read(), 'three')
@@ -538,7 +542,7 @@ test('Release checks compare structured grants by contract identity and require 
   )
   assert(!matchesGrants({ consumes: [dependency] }, { consumes: [{ ...dependency, version: 2 }] }))
   const { root, run } = setup(t)
-  for (const name of ['consumer', 'provider']) run('extension', 'create', name)
+  for (const name of ['consumer', 'provider']) run('extension', 'create', name, '--standalone')
   const change = (id, data) => {
     const path = join(root, id, 'plugin.json')
     fs.writeFileSync(path, JSON.stringify({ ...JSON.parse(fs.readFileSync(path)), ...data }))
@@ -570,7 +574,7 @@ test('Release checks compare structured grants by contract identity and require 
 test('Installation validates declared resources before accepting third-party archives', async (t) => {
   const { create } = await import('tar')
   const { root, run } = setup(t)
-  run('extension', 'create', 'incomplete')
+  run('extension', 'create', 'incomplete', '--standalone')
   const dir = join(root, 'incomplete')
   const meta = join(dir, 'plugin.json')
   fs.writeFileSync(
@@ -657,8 +661,8 @@ test(
 
 test('Product verifier runs only from the signed product CLI and the server bundle is sealed', (t) => {
   const { root, run } = setup(t)
-  run('extension', 'create', 'gate')
-  run('extension', 'create', 'addon')
+  run('extension', 'create', 'gate', '--standalone')
+  run('extension', 'create', 'addon', '--standalone')
   run('extension', 'build', 'addon')
   run('extension', 'pack', 'addon')
   const keys = generateKeyPairSync('ed25519')

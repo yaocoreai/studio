@@ -1,0 +1,27 @@
+`AppForm` 也可以用 `Form` 导入。字段路径对应 `defaultValues` 中的值。用 `fields` 定义控件，用 `actions` 定义操作。
+
+## 容器宽度与密度
+
+AppForm 按表单自身宽度排版，默认在 40rem 以下显示一列，达到 40rem 后显示两列。layout.columns 和 columnSpan 的 sm 至 2xl 断点依次为 40、48、64、80、96rem。显式指定数字时列数固定。标准控件默认高 32px、字号 14px，紧凑模式下高 28px、字号 13px。 下方分组示例使用小号控件。点击顶部的窄屏预览和密度按钮可以比较布局。
+
+## 字段联动与校验
+
+清空名称再保存可以触发校验。关闭启用开关会隐藏角色选择。提交结果仅在示例中显示。
+
+<Preview />
+
+用 `visibleWhen` 控制可见性。`onValidate` 可以返回错误路径和提示，也可以传入 Zod schema 或 resolver。用 `onSubmitError` 映射服务端错误。写入数据的服务仍需独立校验。
+
+## 分组与嵌套数组
+
+<Additional />
+
+切换到成员页编辑数组。每个表单只使用一个分组控件。字段和操作通过 `group` 指定所属组。数组、对象和树通过 `props.fields` 定义子字段。
+
+## 控件扩展
+
+内置字段支持文本、数值、区间、选项、日期、时间、颜色和本地文件。用 `controls` 或 `FormControlLayer` 注册编辑器。代码、Markdown 和 HTML 使用源码输入。结构化富文本请注册自定义控件。选择文件不会自动上传或保存。
+
+<Source />
+
+<Api />

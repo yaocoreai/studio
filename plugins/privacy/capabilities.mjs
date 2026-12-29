@@ -36,6 +36,12 @@ export default function ({ service, action }) {
     undefined,
     'pure',
   )
+  service('prepare-bearer','Authorize HTTPS API',{base:'string'},'string','privacy.bearer.run','write')
+  service('request-bearer','Send authorized JSON',{base:'string',address:'string',method:'string',body:'string'},
+    {status:'integer',text:'string'},'privacy.bearer.run','write')
+  service('prepare-transfer','Authorize uploads',{base:'string'},'string','privacy.bearer.run','write')
+  service('request-transfer','Send upload data',{base:'string',address:'string',method:'string',body:'string'},
+    {status:'integer',text:'string'},'privacy.bearer.run','write')
   const permission = 'privacy.authorize.run'
   service(
     'prepare-grant',

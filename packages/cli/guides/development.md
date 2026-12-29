@@ -5,7 +5,19 @@ description: Develop, debug and package Studio plugins, register slot contributi
 
 # Plugin development
 
+For a project plugin, review the dry run and run `studio extension deploy ID --yes --json`. For preview only, use `studio extension dev ID --yes --json`. Use the plugin ID from the same installation as the open writable folder. Trusted ordinary local builds run automatically. Only request review if the workbench prompts. Wait for the command to finish. Never request passwords or codes in chat. A Mac app window works without a terminal. One preview lasts until replacement, deployment of that ID or shutdown. Open its URL and select its port with `-p PORT`. Use `studio open PATH --verify --json` for one resource at a time. Compare verification.viewer with `studio extension resolve PATH --json`. Test interactions separately.
+
+Run `studio extension list --sources --json` to find existing project plugins before creating one. The commands `studio extension create inspector`, `studio extension dev inspector` and `studio extension deploy inspector` default to the project. Use `--global` for personal plugins or `--standalone` with create and dev for independent packages. Edit the generated skill/SKILL.md. Review source and dependencies before installing them in the returned source directory. Share source and the package lock with teammates. Use `npm ci` in a reviewed checkout. Preview or deploy with `--dry-run` first. Interactive approval trusts the build. Automation requires explicit `--yes` after review. The open folder picks up deployed changes. Check `studio extension info inspector --local --json` and `studio extension skill inspector`.
+
+Build and development logs default to English. Start with `npm run dev` or `studio .` and open `.git` in Explorer. The bundled extension opens directly in a writable folder. Revoke or restore access in **Settings → Git**.
+
+An open folder follows local installs, updates and removals without restarting, including creation or removal of `.studio/extensions.lock.json`. Window settings and storage stay in their original location. The app loads installed packages only. In `npm run dev`, adding a source under `.studio/plugins/` prompts for trust. Removing its directory ends the preview. Save pending edits to let the view refresh.
+
+`npm run dev` prints the local URL without opening a browser. Press Ctrl+C to stop the server. Closing a browser tab leaves the terminal session running. If npm exits unexpectedly, the launcher stops its build and server children. Source changes use filesystem notifications with a 30-second reconciliation scan. When notifications are unavailable the launcher falls back to polling.
+
 `@studio/sdk` · `@studio/sdk/server` · `parseResourceRange(uri)` · `formatResourceRange(uri, range)` · `readTextRange(text, range)` · `replaceTextRange(text, range, replacement)`
+
+Pass a separate `useTreeSelection(scope, drop)` controller to each `FileTree.selection`. The SDK helpers `dragFiles` and `droppedFiles` exchange paths and source scope only. Revalidate at the destination. Declare consumed actions. `explorer.request-file-operation` accepts paths, operation (copy, move, delete) and optional target. It requires explorer.dialogs.run, read and write and succeeds only after confirmation and completion. `explorer.add-favorites` requires explorer.favorites.write and read. Both accept 1–32 paths.
 
 `@studio/sdk` → `resourceAddress`, `fileSelection`, `aiInstructions`. `@studio/ui` → `ResourceStatus`, `ResourceProperties`, `resourceCopyActions`, `menuGroups`. Explorer → `file.menu`, `folder.menu`, `project.menu`, `resource.menu`, `resource.properties`. Files → `file.status`.
 
@@ -24,20 +36,28 @@ explorer.canvas and explorer.difference each host one view beneath the tabs. Nei
 
 Use `item.fragment` for a heading and `item.navigationId` to detect repeat visits. Keep both transient. The link relay requires resource.links.
 
+## Advanced components
+
+Open Components and select a card title for its MDX detail page. Advanced components includes `AppTable` (alias `DataTable`), `AppForm` (`Form`) and `AppDataView` (`DataView`) from `@studio/ui`. The examples use local records. Extensions supply their own permissions, requests, persistence and validation. Supply stable getRowId values. Control filters with filterForm.query or pass navigation.search and navigation.replace for query synchronization. Trusted registration builds compile imported MDX using the extension’s declared @mdx-js/mdx dependency. Never import user documents as component code.
+
+AppForm uses one column below 40rem of available form width and two from 40rem. Explicit layout.columns and columnSpan follow the form container at 40, 48, 64, 80 and 96rem (sm through 2xl). A numeric column count stays fixed. Standard controls are 32px high with 14px text and 28px high with 13px text in compact mode.
+
 ## Choose the development and delivery scope
 
 - Studio resolves the user home directory to its real path before locating `~/.studio`. The environment directory itself must be a real directory.
-- Use `--global` for personal plugins in `~/.studio/development/plugins/<id>/` and `--local` for project plugins in `./.studio/development/plugins/<id>/` at the current directory. Respect the requested scope even when an ID exists in another environment.
-- Run this example at the current directory. For a personal plugin replace every `--local` with `--global` and use `~/.studio/development/plugins/outline` as the npm prefix. For existing sources skip creation and pass an explicit directory such as `./outline` to dev and deploy.
+- Use `--global` for personal plugins in `~/.studio/plugins/<id>/` and `--local` for project plugins in `./.studio/plugins/<id>/` at the current directory. Respect the requested scope even when an ID exists in another environment.
+- Run this example at the current directory. For a personal plugin replace every `--local` with `--global` and use `~/.studio/plugins/outline` as the npm prefix. For existing sources skip creation and pass an explicit directory such as `./outline` to dev and deploy.
 - Review the source, dependencies, permissions, services and target. A dry run checks manifests, required plugins and entry paths without building. Keep source separate from installed files. Use `--yes` only for trusted builds. Preview uses actual explorer permissions, so test with synthetic files. Do not deploy when only development or preview was requested.
+
+Run `studio extension store list` to see package sizes in bytes, installation and rollback references, and reclaimable space. Preview with `studio extension store prune --dry-run`, then run `studio extension store prune` to remove unused packages. All three commands support `--json`. Cleanup is manual. Disabled installations and available rollback snapshots retain packages, including after uninstall.
 
 ```sh
 studio extension create outline --local
-npm --prefix ./.studio/development/plugins/outline install
+npm --prefix ./.studio/plugins/outline install
 studio extension dev outline --local --dry-run
 studio extension dev outline --local --yes
 # Ctrl+C
-npm --prefix ./.studio/development/plugins/outline run typecheck
+npm --prefix ./.studio/plugins/outline run typecheck
 studio extension deploy outline --local --dry-run
 studio extension deploy outline --local --yes
 studio extension info outline --local
@@ -47,7 +67,7 @@ Verify saves, conflicts, recovery after a broken build, unsaved edits and narrow
 
 ## Implementation and distribution
 
-1. Identify the slot provider, contribution ID, input context, permission checks and behavior when dependencies are missing. Check the current `docs/runtime.ai/index.mdx`, public SDK and provider manifest. Use a unique plugin ID and leave the official preset intact.
+1. Identify the slot provider, contribution ID, input context, permission checks and behavior when dependencies are missing. Check the current `docs/runtime.ax/index.mdx`, public SDK and provider manifest. Use a unique plugin ID and leave the official preset intact.
 2. Copy the [command plugin template](templates/command/plugin.json) directory into a new folder. Replace the package name, ID, title and command. The template responds only to an explicit command. Set `studio.manifest` in `package.json` to `plugin.json` and keep both versions in sync. Declare only the permissions and services you need.
 3. Register views in `contributes.slots`. Use `dashboard.widgets` for home cards and `settings.content` for settings. To replace a public view, match its slot and contribution ID, set `render` to true and request permissions separately. React views use `@studio/ui` and `@studio/sdk`. Declare `entry` and `viewBundle`, and keep contribution order consistent with the manifest. Start a project plugin with `studio extension create <id>`. Install its development dependencies and run `studio extension build <dir>`. Use project.types, project.templates, resource.views and projectFiles.
 4. Use host file services and filters. Deny access when checks fail. Do not read another plugin’s DOM, import internal sources or access the disk directly. Release subscriptions, views, timers and background tasks on deactivation.
@@ -120,9 +140,9 @@ Declare a directory extension and `identify` in `project.types`. `allFiles`, `an
 ]
 ```
 
-### .ai project and task status
+### .ax project and task status
 
-Store project status only in `studio.json` as `status`. Creation, settings and cards use this value. Each task has its own `column` in the fixed three-column board. Moving a task leaves project status unchanged.
+Store project status only in `index.json` as `project.status`. Creation, settings and cards use this value. Each task has its own `column` in the fixed three-column board. Moving a task leaves project status unchanged.
 
 `todo` · `in-progress` · `done`
 
@@ -310,7 +330,7 @@ Private actions need no `consumes` or `layout.prompts.run` in the same plugin. O
 
 Use English keys with `useTranslation()` from `@studio/sdk`. Register translations through `ui.languages` and keep placeholders unchanged. Store `todo`, `in-progress` and `done` in project and board data. Translate them only when rendering. The framework supplies locale, file access and service dispatch. The Interactive Documents plugin owns MDX selection, its preference and the resolved save path.
 
-The Interactive Documents plugin uses index.mdx as the English default. Add index-zh.mdx or index-zh-CN.mdx beside it. Settings → Extensions → Documents → Project settings → Follow interface language defaults to on. Try the full locale, language, then base. Turning it off selects the base. A valid plugin entry overrides studio.json entry. For docs/home.mdx use docs/home-en.mdx. Only MDX is matched. Supply translations yourself. Edit the displayed file and respect explicitly opened paths. Versions share canvas, board and assets and travel together in exports. Never write the match back to the manifest.
+The Interactive Documents plugin uses index.mdx as the English default. Add index-zh.mdx or index-zh-CN.mdx beside it. Settings → Extensions → Documents → Project settings → Follow interface language defaults to on. Try the full locale, language, then base. Turning it off selects the base. A valid plugin entry overrides index.json project.entry. For docs/home.mdx use docs/home-en.mdx. Only MDX is matched. Supply translations yourself. Edit the displayed file and respect explicitly opened paths. Versions share canvas, board and assets and travel together in exports. Never write the match back to the manifest.
 
 `followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
 
@@ -323,7 +343,7 @@ The Interactive Documents plugin uses index.mdx as the English default. Add inde
 
 ```ts
 const api = useExtensionServices()
-const project = 'Demo.ai'
+const project = 'Demo.ax'
 const variants = await api.call('document.list-document-languages', { project })
 const { base, entry, language, matchedLanguage, following } =
   await api.call('document.resolve-document-entry', { project })
@@ -375,7 +395,7 @@ Use the registered privacy services with explicit grants for encrypted settings.
 
 ## Independent extensions and distributions
 
-Run `studio extension create vendor` for the two manifests. Add `--ui` for a root layout, public declarations and development dependencies. Static packages support `studio extension build vendor`, `studio extension verify vendor` and `studio extension pack vendor` without installing dependencies. Install dependencies inside the extension before building a view. List relative source directories in the extensions array of distribution.json. Run `studio distribution dev distribution.json` in a temporary sandbox. From the source tree, `npm run build:core` generates a standalone kit with studio-core/README.md. Verify signed releases using an independent trusted public key. Signed releases open without a directory by default. Use `-w DIR` to open a explorer, `--readonly` to limit writes and `--uri studio://vendor/add` to target a view with acceptsUri. Product state is scoped to the signer and product ID.
+Run `studio extension create vendor --standalone` for the two manifests. Add `--ui` for a root layout, public declarations and development dependencies. Static packages support `studio extension build vendor`, `studio extension verify vendor` and `studio extension pack vendor` without installing dependencies. Install dependencies inside the extension before building a view. List relative source directories in the extensions array of distribution.json. Run `studio distribution dev distribution.json` in a temporary sandbox. From the source tree, `npm run build:core` generates a standalone kit with studio-core/README.md. Verify signed releases using an independent trusted public key. Signed releases open without a directory by default. Use `-w DIR` to open a explorer, `--readonly` to limit writes and `--uri studio://vendor/add` to target a view with acceptsUri. Product state is scoped to the signer and product ID.
 
 Use `studio extension resolve TARGET --json` for discovery. Set skill to skill/SKILL.md and list linked guides in resources. With the extension enabled, read `studio extension skill vendor` or `studio extension skill vendor/theme.md` on demand. Keep guide bodies out of project instructions.
 
@@ -395,15 +415,15 @@ Extensions can list their exposed ordinary slots in `viewDefaults.page` and `vie
 
 ## Installation approval and host access
 
-The six default extensions support disable, uninstall and re-enable. Dependency checks apply. Settings keeps the active layout. Removing the last layout requires explicit headless confirmation in the CLI. Mandatory file checks remain active when the protection view is disabled.
+The eight default extensions support disable, uninstall and re-enable. Dependency checks apply. Settings keeps the active layout. Removing the last layout requires explicit headless confirmation in the CLI. Mandatory file checks remain active when the protection view is disabled.
 
-Review the source, permissions, digest and environment in a local terminal before installing, updating or restoring third-party packages. Enter the master password to authorize the displayed plan. The verifier requests a code only if configured. CLI commands display readable English output by default, including dry runs. Add `--json` for one JSON result on stdout. Interactive approval and background progress use stderr. Guide bodies and file content retain their original language. MCP always uses JSON-RPC. Credential input is hidden. First use prompts for personal vault creation. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and an existing local vault, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
+Review the source, permissions, digest and environment in the workbench for connected single-package installs. Use the local terminal for offline installation, updates and restoration. Enter the master password to authorize the displayed plan. The verifier requests a code only if configured. CLI commands display readable English output by default, including dry runs. Add `--json` for one JSON result on stdout. Interactive approval and background progress use stderr. Guide bodies and file content retain their original language. MCP always uses JSON-RPC. Credential input is hidden. First use prompts for personal vault creation. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and an existing local vault, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
 
-Hosts run isolated by default. A host.mjs entry with `runtime` set to `native` and the `system.native.run` permission can access files, processes and network with the OS account’s privileges. Approve only trusted code. Native mode is unavailable in read-only sessions or on Windows. Development and distribution runs require interactive native consent each session. Changed code requires fresh consent.
+Hosts run isolated by default. A host.mjs entry with `runtime` set to `native` and the `system.native.run` permission can access files, processes and network with the OS account’s privileges. Approve only trusted code. Native mode is unavailable in read-only sessions or on Windows. Built-in hosts use the build catalog digest. Signed product installations and signed optional hosts use verified artifacts. Installed packages reuse installation approval. Extra source previews and required native hosts in uninstalled independent releases retain terminal approval.
 
 Set `replaces` to the original provider ID for an ordinary view with the same slot and contribution ID. Set a host service’s `visibility` to `private` to restrict it to the owner. Private services cannot be exposed to CLI, MCP or other extensions.
 
-On macOS run `studio distribution app release --output Product.app --public-key public.pem` with an independent trusted public key to create a locally signed app including its runtime. Set `product.icon` to an icns file alongside the manifest. Native compositions require terminal approval and are rejected for app packaging. Public distribution requires platform signing and notarization.
+On macOS run `studio distribution app release --output Product.app --public-key public.pem` with an independent trusted public key to create a locally signed app including its runtime. Set `product.icon` to an icns file alongside the manifest. App packaging rejects required native extensions. A signed distribution can list optional native extension IDs in `defaults.optionalNative`. Verified optional hosts run directly in writable folders unless revoked. Public distribution requires platform signing and notarization.
 
 ## Signed product services
 
@@ -453,7 +473,7 @@ studio open
 studio status
 studio doctor
 studio update
-studio extension list | info | skill | resolve | call | run | install | update | enable | disable | uninstall | rollback | create | dev | build | verify | pack | deploy
+studio extension store | list | info | skill | resolve | call | run | install | update | enable | disable | uninstall | rollback | create | dev | build | verify | pack | deploy
 studio file stat | list | read | write
 studio docs sdk | ui | interfaces | slots | services | actions | events | contexts | commands | keybindings | settings | service | action | event | context | types
 studio app install | start | status | uninstall
@@ -462,3 +482,11 @@ studio mcp
 ```
 
 Use `studio --help` for groups and `studio extension --help`, `studio docs --help` or `studio distribution --help` for details. Install a collection with `studio extension install collection.json`. Other operations recognize its ID. Individual extensions, collections and distributions have separate rollback records. Use `studio extension run ID COMMAND` for publisher-bound offline commands and `studio extension call ID SERVICE` for live services. Enable AI discovery after previewing the change in the UI.
+
+Repeat `studio .` or `npm run dev` to reuse a compatible folder service. The second command prints its URL and exits. Development and regular launches stay separate. Use `studio status --all --json` to list instances and `-p PORT` to select one. Use `-w DIR` to choose the workspace. Read-only mode, explicit environments and port choices constrain reuse. A single-file launch stays independent.
+
+For Codex, run `studio open "docs/report.md" --no-open --json`. Open `resources[0].url` in the built-in browser and check the rendered document. The top-level `url` points to the workspace. This starts a missing service without launching the system browser or changing existing tabs. A ready link confirms path validation only. Links are local to the running instance, expire on restart or eviction and recheck access when visited. Request a fresh link if necessary. Omit `--no-open` to open or focus a tab in the existing workbench.
+
+Use `useViewLifecycle()` to suspend view work while hidden. `useQuery({ key, query, files, invalidateOn })` shares concurrent reads and reuses results in the same isolated view. Include all input parameters in the key and pass the supplied AbortSignal to the read. Cache only non-sensitive results. Use `useQueryClient().invalidate(prefix)` for manual refresh and `diagnostics()` for aggregate counters.
+
+Declare an event in `provides` with `kind: "event"`, `runtime: "view"`, a command name, an object input schema and string output. The command is a declaration and needs no executable host. The owning view can call `useExtensionEvents().emit('demo.changed', { project })` after a successful write or `invalidateContext(id)` for a declared context. Declare the qualified ID in the consumer's `consumes` and request its permissions. The host checks both installations and the input, then sends an opaque change marker only to matching subscribers. Multiple changes can coalesce. Read the initial value separately with `useExtensionEvent`, or use `invalidateOn: [{ id: 'demo.changed', input: { project } }]` with a query. The event stream does not start a native host.

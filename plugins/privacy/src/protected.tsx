@@ -62,7 +62,7 @@ export function Protected({ item, requestedViewer }: { item: Item; requestedView
   useEffect(
     () =>
       watchFiles((events) => {
-        if (events.some((e) => e.path === item.path && e.type !== 'reset')) bump((v) => v + 1)
+        if (events.some((e) => e.path === item.path || e.type === 'reset')) bump((v) => v + 1)
       }),
     [item.path],
   )

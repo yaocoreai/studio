@@ -2,7 +2,7 @@ import { atomic, streamRevision as revision } from './files.mjs'
 import fs from 'node:fs'
 import { pipeline } from 'node:stream/promises'
 import { createHash, randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { check } from '../contracts/index.mjs'
 
 const flags = fs.constants
@@ -110,17 +110,20 @@ export function transport(files, singleFile) {
       }
       prior = next
       for (const client of clients) {
-        if (client.res.writableNeedDrain) {
+        if (client.res?.writableNeedDrain) {
           client.reset = true
           continue
         }
         if (client.reset || events.length) {
-          client.res.write(
-            JSON.stringify(
-              client.reset || events.length > 2048 ? [{ path: '', type: 'reset' }] : events,
-            ) + '\n',
-          )
-          client.reset = false
+          const batch = client.reset || events.length > 2048 ? [{ path: '', type: 'reset' }] : events
+          try {
+            client.receive(batch)
+            client.reset = false
+          } catch {
+            // A disconnected consumer must not interrupt delivery to other views.
+            clients.delete(client)
+            client.res?.destroy()
+          }
         }
       }
     } finally {
@@ -129,9 +132,106 @@ export function transport(files, singleFile) {
       else clear()
     }
   }
-  return Object.assign(handle, { schedule })
+  // Explicit subscriptions invalidate a view without indexing a directory or
+  // disclosing child names. Each stream owns and releases its OS watchers.
+  const subscriptions = new Set()
+  function subscribe(directories, res, verifySite, recursive) {
+    // Only native subtree notifications. Avoid a per-directory walk on other platforms.
+    if (recursive) {
+      check(['darwin', 'win32'].includes(process.platform), 'Subtree notifications unavailable')
+      check(directories.length === 1 && !isAbsolute(directories[0]), 'Invalid subtree')
+    }
+    check(!singleFile && directories.length <= 16, 'Invalid directory subscription')
+    verifySite()
+    function directory(path) {
+      check(path && !path.split('/').includes('..'), 'Invalid directory')
+      const { p, managed } = files.locate(path)
+      check(!managed && fs.lstatSync(p).isDirectory(), 'Invalid directory')
+      return p
+    }
+    const paths = new Map([...new Set(directories)].map(path => [path, directory(path)]))
+    const handles = []
+    let timer, startup
+    function close() {
+      clearTimeout(timer)
+      clearTimeout(startup)
+      for (const handle of handles) handle.close()
+      subscriptions.delete(res)
+    }
+    function notify() {
+      clearTimeout(startup)
+      if (timer || res.destroyed) return
+      timer = setTimeout(() => {
+        timer = undefined
+        if (res.destroyed) return
+        try {
+          verifySite()
+          for (const [path, p] of paths) check(directory(path) === p, 'Directory changed')
+          if (!res.writableNeedDrain) res.write('[{"path":"","type":"reset"}]\n')
+          else res.end()
+        } catch {
+          res.end()
+        }
+      }, 90)
+    }
+    try {
+      // Native watchers can miss the first rename while attaching. Compare
+      // only directory metadata once, without walking trees or idle polling.
+      const stamp = (p) => {
+        const stat = fs.lstatSync(p, { bigint: true })
+        return [stat.dev, stat.ino, stat.mtimeNs, stat.ctimeNs].join(':')
+      }
+      const baseline = new Map()
+      for (const p of paths.values()) {
+        baseline.set(p, stamp(p))
+        const handle = fs.watch(p, { persistent: false, recursive }, notify)
+        handles.push(handle)
+        handle.on('error', () => res.end())
+      }
+      startup = setTimeout(() => {
+        if (res.destroyed) return
+        try {
+          verifySite()
+          for (const [path, p] of paths) {
+            check(directory(path) === p, 'Directory changed')
+            if (stamp(p) !== baseline.get(p)) return notify()
+          }
+        } catch {
+          res.end()
+        }
+      }, 1000).unref()
+      subscriptions.add(res)
+      res.once('close', close)
+      res.writeHead(200, { 'Content-Type': 'application/x-ndjson', 'Cache-Control': 'no-store' })
+      res.flushHeaders()
+    } catch (error) {
+      close()
+      throw error
+    }
+  }
+  function closeWatches() {
+    for (const res of subscriptions) res.end()
+    for (const { res } of clients) res?.end()
+    clients.clear()
+    clear()
+  }
+  function observeChanges(receive) {
+    check(typeof receive === 'function', 'INVALID_INPUT')
+    const client = { receive, reset: true }
+    clients.add(client)
+    if (clients.size === 1) void scan()
+    else schedule()
+    return () => {
+      clients.delete(client)
+      if (!clients.size) clear()
+    }
+  }
+  return Object.assign(handle, { schedule, closeWatches, observeChanges })
   async function handle(path, req, res, reply, verifySite) {
     if (path === '/watch') {
+      const params = new URL(req.url, 'http://localhost').searchParams
+      const directories = params.getAll('directory')
+      if (directories.length) return subscribe(directories, res, verifySite, params.has('recursive'))
       res.writeHead(200, {
         'Content-Type': 'application/x-ndjson',
         'Cache-Control': 'no-store',
@@ -139,8 +239,9 @@ export function transport(files, singleFile) {
       res.flushHeaders()
       // An existing snapshot already covers subsequent changes. Do not make
       // late subscribers wait for another complete directory scan.
-      const client = { res, reset: !prior }
-      if (prior) res.write(JSON.stringify([{ path: '', type: 'reset' }]) + '\n')
+      const receive = (batch) => res.write(JSON.stringify(batch) + '\n')
+      const client = { res, receive, reset: !prior }
+      if (prior) receive([{ path: '', type: 'reset' }])
       clients.add(client)
       res.on('close', () => {
         clients.delete(client)

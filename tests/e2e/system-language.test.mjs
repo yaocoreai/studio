@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
-import { environment, base } from '../../packages/services/environment.mjs'
+import { environment, base, defaults } from '../../packages/services/environment.mjs'
 import { serve } from '../../packages/server/index.mjs'
 import { hash } from '../../packages/services/files.mjs'
 
@@ -64,7 +64,7 @@ test('Language selection returns to the host language on narrow screens', async 
   await layout.getByRole('button', { name: labels['About us'], exact: true }).click()
   await layout.locator('a[data-slot=button][target=_blank]').first().waitFor()
   const menu = layout.locator('.settings-menu button[aria-description]')
-  assert.equal(await menu.count(), 6)
+  assert.equal(await menu.count(), defaults.length)
   await layout.getByRole('button', { name: labels.Workbench, exact: true }).click()
   await layout.getByRole('heading', { name: labels.Workbench, exact: true }).waitFor()
   assert.equal(await prompt.count(), 0)
@@ -82,13 +82,16 @@ test('Language selection returns to the host language on narrow screens', async 
     await page.setViewportSize({width,height:780})
     for (let index = 0; index < 6; index++) {
       await menu.nth(index).click()
-      const frame = layout.locator('.extension-preferences iframe[data-surface=settings]')
+      await layout.locator('.settings-menu button[aria-description][aria-pressed="true"]')
+        .and(menu.nth(index)).waitFor()
+      const id = await layout.locator('.extension-settings [data-developer]').getAttribute('data-developer')
       const content = layout.locator('.extension-preferences')
       await content.waitFor()
-      const group = (await frame.count() ? frame.contentFrame() : content).locator('.preference-group').first()
+      // Layout renders locally. Other plugins mount their own isolated settings frame.
+      const view = id === 'layout' ? content :
+        content.frameLocator('iframe[data-surface=settings][data-plugin="' + id + '"]')
+      const group = view.locator('.preference-group').first()
       await group.waitFor()
-      const id = await layout.locator('.extension-settings [data-developer]').getAttribute('data-developer')
-      await layout.locator('[data-developer="'+id+'"]').waitFor()
       await group.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
       await capture(id + width)
       const footer = layout.locator('[data-developer="'+id+'"]')
@@ -143,7 +146,8 @@ test('Language selection returns to the host language on narrow screens', async 
   assert(!actual.includes('studio extension resolve'))
   await layout.getByText(labels['Current instructions'],{exact:true}).click()
   await layout.locator('pre').filter({hasText:actual}).waitFor()
-  await layout.getByRole('button',{name:labels['AI guide'],exact:true}).last().click()
+  await toggle(labels.Documents).locator('xpath=ancestor::div[@class="guide-entry"]')
+    .getByRole('button', { name: labels['AI guide'], exact: true }).click()
   await layout.getByText('studio extension skill document/references/views.md',{exact:true}).click()
   await layout.locator('.guide-entry pre code').waitFor()
   await apply(labels.Documents)

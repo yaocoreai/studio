@@ -1,0 +1,75 @@
+# Receipt
+
+```json ux-page
+{
+  "id": "receipt",
+  "versions": [
+    {
+      "id": "v1",
+      "image": "asset/confirmed.png",
+      "description": "## Payment accepted\nShow the order reference and charged amount. Return to the featured lamp or verify the bag is now empty.",
+      "prompt": "A precise UI sprite sheet, LANDSCAPE 2:1 wide. Eight complete mobile ecommerce app screens, exactly 4 columns by 2 rows. Each screen is a narrow 1:2 portrait rectangle. Absolutely regular full bleed grid from edge to edge. Each column exactly 25% width, each row exactly 50% height. NO GUTTERS. No margins outside the grid, no phone hardware, no rounded corners around screens, no floating cards, no status bars, no annotations, no screen numbers, no presentation background. Only a fine gray hairline separates screens. All 8 screens have an identical warm ivory background and their own app header. Each has its own big vermilion rectangular button with white text near the bottom, inside its cell. English. Premium design store FORMA selling a glossy orange mushroom table lamp (low wide hemispherical orange shade and stout cylindrical orange base) named Loop Lamp for $128. Gorgeous art direction, photorealistic still-life photography, warm sunlight, angled shadows, limestone, tactile. Confident minimalist Swiss black sans typography, generous spacing, tiny orange details. Legibility, consistent product appearance and typography are crucial. No filler text. No bottom nav.\nTOP ROW, left to right:\n1. Home page. FORMA wordmark at top, small line bag icon top right. Big hero photo of orange lamp with design books in sun. Small NEW ARRIVAL, large Loop Lamp, $128. Button \"Shop the lamp\".\n2. Product detail. Header back arrow and FORMA. Large studio photo of orange lamp. Loop Lamp $128. Finish: Tangerine. Two round swatches orange and ivory, ring around orange. In stock. Button \"Add to bag\".\n3. Shopping cart. Header back arrow and FORMA. Heading Your bag. Single orange lamp thumbnail with Loop Lamp, Tangerine, Qty 1, $128 and text link Remove. Subtotal $128, Shipping Free, Total $128. Button \"Checkout\".\n4. Checkout. Header back arrow and FORMA. Heading Checkout. Tiny thumbnail of orange lamp and Loop Lamp $128. Delivery: Avery Reed, 24 Meadow Lane, Portland OR. Payment: Card •••• 4242. Total $128. Button \"Place order\".\nBOTTOM ROW, left to right:\n1. Alternate home design. Header FORMA. Large title Lighting. Two equal columns photos of orange and white mushroom lamps side by side, each labeled Loop Lamp $128. Short caption \"One shape, two finishes.\" Button \"View collection\".\n2. Product variant. Same as cell directly above but photo of a CHALK WHITE mushroom lamp, Loop Lamp $128. Finish: Chalk. Two round swatches orange and ivory, ring around ivory. Sold out. Button \"View Tangerine\".\n3. Empty cart. Header back arrow and FORMA. Heading Your bag. Centered simple orange shopping bag illustration, \"Your bag is empty\". Button \"Explore lighting\".\n4. Purchase success. Header FORMA. Photo orange lamp beside kraft parcel with ribbon. Orange checkmark. \"Order confirmed\" and \"Thank you, Avery.\" Order #FM-1048, Total $128. Button \"Back to shop\".\nMake sure all 8 red-orange action buttons are fully visible and aligned, 4 at bottom of top row and 4 at bottom of bottom row.",
+      "terms": [
+        "order",
+        "total",
+        "bag"
+      ],
+      "hotspots": [
+        {
+          "id": "open-bag",
+          "name": "Open empty bag",
+          "x": 0.8522727272727273,
+          "y": 0,
+          "width": 0.14772727272727273,
+          "height": 0.10681818181818181,
+          "target": "empty.mdx"
+        },
+        {
+          "id": "again",
+          "name": "Back to shop",
+          "x": 0.04318181818181818,
+          "y": 0.8772727272727273,
+          "width": 0.9159090909090909,
+          "height": 0.10909090909090909,
+          "target": "index.mdx"
+        }
+      ]
+    },
+    {
+      "id": "v2",
+      "image": "asset/receipt-v2.png",
+      "prompt": "Generate ONE high resolution wide landscape 5:2 composite image of FIVE equally wide full-height portrait mobile UI screenshots side by side in one row, forming the end-to-end FORMA shopping experience. Precisely five contiguous panels with subtle single thin grey vertical separators at 20%, 40%, 60%, 80%. Edge to edge, flat front facing digital UI. No phone mockups, no outer margins, no surrounding background, no captions or arrows between panels. Every panel is a complete usable page, same height and baseline. Premium Swiss furniture design store. Warm ivory backgrounds, crisp black Helvetica Neue, bold tight FORMA wordmark at top of each screen, minimal black outline bag icon top right. Large legible text, refined whitespace, elegant hairline rules, carefully aligned. Each screen ends with one wide vivid vermilion orange button, white bold centered label, small corner radius, same bottom margin. Product is consistently a glossy tangerine-orange mushroom desk lamp called Loop Lamp with a perfect domed shade and thick cylinder base, $128. Beautiful realistic editorial photography, tactile materials, long raking afternoon sunlight.\n1 Home. FORMA header. Tall hero photo of that glowing orange lamp on stacked art books on a walnut sideboard against a limewashed wall. Below small uppercase \"NEW ARRIVAL\", oversized \"Loop Lamp\", \"$128\". Button \"Shop the lamp\".\n2 Product. FORMA header, same orange lamp large isolated studio photograph on cream with soft shadow. Small carousel dots. \"Loop Lamp\" and \"$128\". \"Finish: Tangerine\" orange selected and white color swatches. \"In stock\". Button \"Add to bag\".\n3 Cart. FORMA header, large \"Your bag\". Product thumbnail showing same lamp on ivory, \"Loop Lamp\", \"Tangerine\", \"− 1 +\" and \"Remove\". Clean summary rows \"Subtotal $128\", \"Shipping Free\", bold \"Total $128\". Button \"Checkout\".\n4 FORMA header, large \"Checkout\". Minimal elegant order review with thumbnail of same lamp, \"Loop Lamp   $128\", ruled sections \"Delivery\" \"Avery Reed\" \"24 Meadow Lane\" \"Portland, OR\", \"Payment\" \"Visa •••• 4242\", \"Total $128\". Button \"Place order\".\n5 FORMA header, beautiful still life photo of identical lamp beside a kraft shipping box sealed with orange tape on a warm neutral surface. Orange checkmark, bold \"Order confirmed\", \"Thank you, Avery.\" \"Order #FM-1048\" and \"Total $128\". Button \"Back to shop\".\nRender exact labels. No extra marketing text, no screen numbers, no hotspot overlays.",
+      "description": "Order FM-1048 confirmed. Return to the storefront.",
+      "hotspots": [
+        {
+          "id": "home",
+          "name": "FORMA home",
+          "target": "index.mdx",
+          "x": 0.020202020202020204,
+          "y": 0.0050568900126422255,
+          "width": 0.4671717171717172,
+          "height": 0.07332490518331226
+        },
+        {
+          "id": "bag",
+          "name": "Open empty bag",
+          "target": "empty.mdx",
+          "x": 0.8409090909090909,
+          "y": 0.0037926675094816687,
+          "width": 0.15151515151515152,
+          "height": 0.07838179519595449
+        },
+        {
+          "id": "primary",
+          "name": "Back to shop",
+          "target": "index.mdx",
+          "x": 0.047979797979797977,
+          "y": 0.9013906447534766,
+          "width": 0.9040404040404041,
+          "height": 0.07838179519595449
+        }
+      ]
+    }
+  ]
+}
+```

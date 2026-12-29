@@ -8,11 +8,13 @@ import { pluginSource } from './plugin-storage.mjs'
 import { independentUpdates, references, reconcileOwnership, assertCompatible, memberKey } from './toolkit-members.mjs'
 import fs from 'node:fs'
 import { join, resolve, dirname } from 'node:path'
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+const runPackageTool = promisify(execFile)
 import { tmpdir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import { check, idPattern, valid } from '../contracts/index.mjs'
-import { json, mkdir, atomic, exists, hash, inside, userStudioHome } from './files.mjs'
+import { managedProjectEnvironment, json, mkdir, atomic, exists, hash, inside, userStudioHome } from './files.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
 function checkInstalledView(meta, path) {
   if(meta.runtime==='native')check(process.platform!=='win32','Managed process groups unavailable')
@@ -26,33 +28,8 @@ export const version = json(join(base, 'package.json')).version
 export const defaults = json(join(base, 'presets/default.json'), [])
 const metadata = (t) => t + '.json'
 const key = (t, id) => t + ':' + id
-export function digest(dir, { npmTree = false } = {}) {
-  const h = []
-  function visit(path) {
-    for (const n of fs.readdirSync(join(dir, path)).sort()) {
-      const name = join(path, n),
-        file = join(dir, name),
-        s = fs.lstatSync(file)
-      // npm may link dependency binaries. Hash the link text, never its target.
-      if (npmTree && s.isSymbolicLink()) {
-        h.push([name, 'link', fs.readlinkSync(file)])
-        continue
-      }
-      check(
-        !s.isSymbolicLink() && (s.isDirectory() || (s.isFile() && s.nlink === 1)),
-        "Extension contains links",
-      )
-      if (s.isDirectory()) visit(name)
-      else h.push([name, hash(fs.readFileSync(file))])
-    }
-  }
-  visit('')
-  return hash(JSON.stringify(h))
-}
-function copy(src, dst) {
-  mkdir(dirname(dst))
-  fs.cpSync(src, dst, { recursive: true, errorOnExist: true, force: false })
-}
+import { digest, storePath, verifyStored, publishStored, withStoreRegistration } from './extension-store.mjs'
+export { digest, storePath, verifyStored }
 export function environment(options) {
   const { home, readonly } = options
   // A project lock alone cannot authorize npm code on a different machine or in a copied folder.
@@ -81,10 +58,6 @@ export function environment(options) {
     check(!protectedPlugin(type, id), "Extension ID reserved by the distribution")
   }
   const builtin = id => join(base, 'dist/plugins', id)
-  function dir(t, id) {
-    check(t === 'plugin' && idPattern.test(id), "Invalid extension ID")
-    return join(home, 'plugins', id)
-  }
   function load() {
     const state = json(lock, { format: 1, entries: {} })
     check(state.format === 1 && state.entries && typeof state.entries === 'object', "Invalid environment manifest")
@@ -135,6 +108,12 @@ export function environment(options) {
       if (!accept(row)) return []
       try {
         const manifest = readInstalled(path, row, catalog)
+        if (manifest.runtime === 'native' || meta.runtime === 'native') {
+          check(meta.runtime === manifest.runtime && meta.host === manifest.host &&
+            JSON.stringify(meta.permissions) === JSON.stringify(manifest.permissions) &&
+            meta.hostDigest === hash(fs.readFileSync(join(path, manifest.host))), 'GRANT_MISMATCH')
+          row.hostDigest = meta.hostDigest
+        }
         return [{ ...row, meta: manifest, active: row.enabled, changed: false }]
       } catch {
         return [{ ...row, active: false, changed: true, meta: null }]
@@ -143,14 +122,14 @@ export function environment(options) {
     const installed = Object.values(state.entries)
       .filter(accept)
       .map((row) => {
-        const path = dir(row.type, row.id)
+        let path
         let changed = true,
           validationIssue,
           meta = null
         try {
-          check(fs.realpathSync(path) === resolve(path))
-          changed = digest(path) !== row.hash
-          if (!changed) meta = readInstalled(path, row, catalog)
+          path = verifyStored(row.hash)
+          changed = false
+          meta = readInstalled(path, row, catalog)
         } catch (error) {
           if (['SOURCE_CONFLICT', 'GRANT_MISMATCH'].includes(error.message))
             validationIssue = error.message
@@ -166,6 +145,7 @@ export function environment(options) {
             fs.readFileSync(receipt, 'utf8') !== 'approved')
         return {
           ...row,
+          installationHome: home,
           pending,
           validationIssue,
           path,
@@ -181,14 +161,11 @@ export function environment(options) {
       })
     return [...bundled, ...installed]
   }
-  function verifyBackup(snapshot, row, catalog) {
-    const path = join(snapshot, row.type + '-' + row.id)
-    check(
-      row.source === 'npm' && fs.realpathSync(path) === path &&
-        digest(path) === row.hash,
-      'Snapshot mismatch',
-    )
+  function verifyBackup(row, catalog) {
+    check(row.source === 'npm', 'Snapshot mismatch')
+    const path = verifyStored(row.hash)
     readInstalled(path, row, catalog)
+    return path
   }
   function diagnose(row, catalog, locale) {
     let previous
@@ -207,7 +184,7 @@ export function environment(options) {
             matchesGrants(installed, row.meta) && old?.type === 'plugin' && old.id === row.id &&
             old.source === 'npm' && !old.removed && old.packageName === row.packageName,
         )
-        verifyBackup(snapshot, old, catalog)
+        verifyBackup(old, catalog)
         previous = old
       } catch {
         // Missing or inconsistent backups cannot establish a permission delta.
@@ -229,23 +206,16 @@ export function environment(options) {
   function restoreInterrupted() {
     const journal = json(journalFile, null)
     if (!journal) return
-    check(/^[a-zA-Z0-9-]+$/.test(journal.group) && Array.isArray(journal.records), "Invalid transaction record")
-    const current = load()
-    if (current.lastTransaction === journal.group) return
-    for (const record of [...journal.records].reverse()) {
-      check(idPattern.test(record.id) && record.type === 'plugin', "Invalid recovery record")
-      const destination = dir(record.type, record.id)
-      const backup = join(home, 'backups', journal.group, record.type + '-' + record.id)
-      if (exists(backup)) {
-        check(
-          fs.lstatSync(backup).isDirectory(),
-          "Invalid recovery snapshot",
-        )
-        if (exists(destination)) fs.rmSync(destination, { recursive: true, force: true })
-        fs.renameSync(backup, destination)
-      } else if (!record.existed && exists(destination)) {
-        fs.rmSync(destination, { recursive: true, force: true })
-      }
+    check(journal.references === true && /^[a-zA-Z0-9-]+$/.test(journal.group),
+      'Unrecognized transaction. Preserve the environment and recover with the original version.')
+    if (load().lastTransaction === journal.group) return
+    // An unpublished snapshot has no live reference. Never touch plugin sources or store contents.
+    const snapshot = join(home, 'backups', journal.group)
+    if (exists(snapshot)) {
+      check(fs.realpathSync(snapshot) === snapshot && fs.lstatSync(snapshot).isDirectory())
+      const file = join(snapshot, 'snapshot.json')
+      if (exists(file)) fs.unlinkSync(file)
+      fs.rmdirSync(snapshot)
     }
   }
   function write(fn, recoverRelease) {
@@ -253,7 +223,6 @@ export function environment(options) {
     mkdir(home)
     check(fs.realpathSync(home) === resolve(home), "Unverified link in environment path")
     for (const sub of [
-      'plugins',
       'backups',
       'storage',
       'cache',
@@ -288,80 +257,50 @@ export function environment(options) {
   function apply(changes, group, mutate = () => {}) {
     for (const { row, remove } of changes)
       if (!remove) requireMutable(row.type, row.id)
-    return write((state) => {
-      const undo = [],
-        snapshot = join(home, 'backups', group)
-      check(!exists(snapshot), "Snapshot folder conflict. Try again.")
+    return write((state) => withStoreRegistration(options, changes, () => {
+      check(/^[a-zA-Z0-9-]+$/.test(group), 'Invalid transaction ID')
+      const snapshot = join(home, 'backups', group)
+      check(!exists(snapshot), 'Snapshot folder conflict. Try again.')
       const records = []
-      check(/^[a-zA-Z0-9-]+$/.test(group), "Invalid transaction ID")
-      const journal = { group, records: [] }
-      atomic(journalFile, journal)
-      try {
-        for (const { row, from, remove, reviewedHash, previousHash } of changes) {
-          const { type, id, source } = row,
-            k = key(type, id),
-            old = state.entries[k],
-            dest = dir(type, id)
-          if (reviewedHash) check(old?.hash === previousHash, 'Package changed after preview. Review again.')
-          const save = join(snapshot, type + '-' + id)
-          if (exists(dest)) {
-            check(
-              old &&
-                (old.source === source || (type === 'plugin' && Object.hasOwn(productCatalog(), id))) &&
-                !fs.lstatSync(dest).isSymbolicLink() && digest(dest) === old.hash,
-              "Local changes preserved " + id,
-            )
-            journal.records.push({ type, id, source, existed: true })
-            atomic(journalFile, journal)
-            mkdir(dirname(save))
-            fs.renameSync(dest, save)
-            undo.push(() => fs.renameSync(save, dest))
-          }
-          if (!journal.records.some((record) => record.type === type && record.id === id)) {
-            journal.records.push({ type, id, source, existed: false })
-            atomic(journalFile, journal)
-          }
-          records.push({ k, old, row })
-          if (remove) {
-            state.entries[k] = { ...row, enabled: false, removed: true }
-            continue
-          }
-          mkdir(dirname(dest))
-          undo.push(() => fs.rmSync(dest, { recursive: true, force: true }))
-          copy(from, dest)
-          state.entries[k] = {
-            ...row,
-            removed: false,
-            hash: digest(dest),
-          }
-          if (reviewedHash) {
-            check(state.entries[k].hash === reviewedHash, 'Package changed after preview. Review again.')
-            if (old && !old.removed) state.entries[k].grantSnapshot = group
-          }
-          // A snapshot can come from a copied folder. Restoration must never confer trust.
-          if (group.startsWith('undo-'))
-            check(state.entries[k].hash === row.hash, 'Snapshot mismatch')
-          else if (source === 'npm') approve(state.entries[k])
+      for (const { row, from, remove, reviewedHash, previousHash } of changes) {
+        const k = key(row.type, row.id)
+        const old = state.entries[k]
+        if (reviewedHash) check(old?.hash === previousHash, 'Package changed after preview. Review again.')
+        if (old && !old.removed) {
+          const previous = storePath(old.hash)
+          if (exists(previous)) verifyStored(old.hash)
         }
-        atomic(join(snapshot, 'snapshot.json'), {
-          records,
-          version: state.version,
-          toolkits: state.toolkits || {},
-        })
-        mutate(state)
-        reconcileOwnership(state)
-        state.lastTransaction = group
+        if (remove) {
+          state.entries[k] = { ...row, enabled: false, removed: true }
+        } else {
+          check(reviewedHash && (!group.startsWith('undo-') || reviewedHash === row.hash), 'Snapshot mismatch')
+          const path = publishStored(from, reviewedHash)
+          const installed = { ...row, removed: false, hash: reviewedHash }
+          readInstalled(path, installed, productCatalog())
+          if (old && !old.removed) installed.grantSnapshot = group
+          if (!group.startsWith('undo-')) approve(installed)
+          state.entries[k] = installed
+        }
+        records.push({ k, old, row: state.entries[k] })
+      }
+      const log = { records, version: state.version, toolkits: state.toolkits || {} }
+      mutate(state)
+      reconcileOwnership(state)
+      state.lastTransaction = group
+      atomic(journalFile, { group, references: true })
+      try {
+        atomic(join(snapshot, 'snapshot.json'), log)
         atomic(lock, state)
-      } catch (e) {
+      } catch (error) {
         try {
-          for (const f of undo.reverse()) f()
+          restoreInterrupted()
         } catch (recoveryError) {
           atomic(join(mutex, 'recovery-required'), String(recoveryError))
-          throw new AggregateError([e, recoveryError], "Update failed. Recovery record kept.")
+          throw new AggregateError([error, recoveryError], 'Update failed. Recovery record kept.')
         }
-        throw e
+        throw error
       }
-    })
+    }))
   }
   function setProductState(id, value) {
     check(idPattern.test(id))
@@ -384,7 +323,10 @@ export function environment(options) {
     if(!members.length)return
     const verifier=Object.values(productCatalog()).find(p=>p.server?.verifier)
     check(!verifier || inspect(r=>r.type==='plugin' && r.id===verifier.id).some(r=>r.active && r.source==='builtin'),'Verifier unavailable')
-    const consume=await authorizeInstall(productCatalog(), {action,home,root:options.root||process.cwd(),members})
+    const consume=await authorizeInstall(productCatalog(), {action,home,root:options.root||process.cwd(),members}, options.installReview)
+    if (options.installReview && verifier) {
+      check(inspect(r=>r.type==='plugin' && r.id===verifier.id).some(r=>r.active && r.source==='builtin'),'Verifier unavailable')
+    }
     consume()
   }
   async function rollback(prefix, dry) {
@@ -405,8 +347,7 @@ export function environment(options) {
           (prefix.startsWith('toolkit-') || prefix === row.type + '-' + row.id),
         'Snapshot mismatch',
       )
-      const from = join(snapshot, row.type + '-' + row.id)
-      if (old && !old.removed) verifyBackup(snapshot, old, productCatalog())
+      const from = old && !old.removed ? verifyBackup(old, productCatalog()) : undefined
       return { row: old || row, from, remove: !old || old.removed }
     })
     if (!dry) {
@@ -665,7 +606,7 @@ export function environment(options) {
         return { uninstall: id, path: old.path }
       }
       if (!dry) apply([{ row: old, remove: true }], type + '-' + id + '-' + Date.now())
-      return { uninstall: id, path: dir(type, id) }
+      return { uninstall: id, path: storePath(old.hash) }
     }
     check(
       action === 'install' || (action === 'update' && old?.source === 'npm' && !old.removed),
@@ -689,29 +630,38 @@ export function environment(options) {
       const url = new URL(registry)
       check(!url.username && !url.password && !url.search && !url.hash, "Registry URL cannot include credentials")
       if (old?.registry && action === 'update') check(old.registry === registry, "Registry source changed")
-      const data = JSON.parse(
-        execFileSync(
+      if (options.installReview) check(local && action === 'install', 'INVALID_PACKAGE')
+      // A local archive is already packed. Stage and bound it without launching npm.
+      const staging = local && await import('./review-archive.mjs')
+      const data = local
+        ? await (options.installReview ? staging.stageReviewArchive : staging.stageLocalArchive)(resolve(spec), tmp, options.installReview)
+        : JSON.parse(
+        (await runPackageTool(
           'npm',
           [
             'pack',
-            local ? resolve(spec) : spec,
+            spec,
             '--ignore-scripts',
             '--json',
             '--registry',
             registry,
           ],
-          { cwd: tmp, encoding: 'utf8', timeout: 60000 },
-        ),
+          { cwd: tmp, encoding: 'utf8', timeout: 60000, signal:options.installReview?.signal },
+        )).stdout,
       )[0]
+      check(typeof data.filename === 'string' && !/[\\/]/.test(data.filename) && data.filename.endsWith('.tgz'), 'Invalid package file')
       const tar = await import('tar')
-      check(data.unpackedSize <= 64 * 1024 * 1024, "Package too large")
+      const maxSize = 64 * 1024 * 1024
+      check(local || data.unpackedSize <= maxSize, "Package too large")
+      let expanded = 0, count = 0
       let unsafeEntry = false
       await tar.x({
         file: join(tmp, data.filename),
         cwd: tmp,
         strict: true,
         filter: (name, e) => {
-          const allowed = /^package\//.test(name) && !name.split(/[\\/]/).includes('..') &&
+          expanded += e.size
+          const allowed = expanded <= maxSize && ++count <= 65536 && /^package\//.test(name) && !name.split(/[\\/]/).includes('..') &&
             ['File', 'Directory'].includes(e.type)
           if (!allowed && !(name === 'package' && e.type === 'Directory')) unsafeEntry = true
           return allowed
@@ -722,6 +672,10 @@ export function environment(options) {
         pkg = json(join(src, 'package.json'))
       check(pkg.studio?.type === type && pkg.studio.manifest === metadata(type), "Missing Studio declaration")
       const m = valid(json(join(src, metadata(type))), type)
+      if(local && !options.installReview){
+        check(typeof pkg.name==='string' && /^(?:@[a-z0-9_.-]+\/)?[a-z0-9][a-z0-9_.-]*$/i.test(pkg.name),'Invalid package name')
+        data.name=pkg.name
+      }
       check(m.version === pkg.version && pkg.name === data.name, "Version mismatch")
       check(validGrantRecord(m), 'Invalid grants')
       checkInstalledView(m, src)
@@ -801,7 +755,16 @@ export function environment(options) {
           "Permissions or major version changed. Review with --dry-run and confirm with --yes.",
         )
         const change={ row: { ...row, toolkit: undefined }, from: src, ...review }
-        await authorize(action,[change])
+        if (options.submitPackage && action==='install') {
+          if(data.filename!=='review.tgz') fs.renameSync(join(tmp,data.filename),join(tmp,'review.tgz'))
+          return await options.submitPackage({id:m.id, packageName:pkg.name, stage:tmp.slice(-6), integrity:data.integrity, registry:hash(registry)})
+        }
+        const delegated = action==='install' && row.localBuild && options.inherited &&
+          (options.installReview?.localBuild ? options.installReview.allowLocal?.(m) : options.localApproval?.(m))
+        if (delegated) {
+          change.reviewedHash = digest(src)
+          change.previousHash = prev?.hash
+        } else await authorize(action,[change])
         apply(
           [change],
           type + '-' + m.id + '-' + Date.now(),
@@ -831,6 +794,28 @@ export function environment(options) {
     recover: () => {
       if (exists(mutex)) write(() => {})
     },
+  }
+}
+
+// Keep the window's settings and storage fixed while the project lock appears or disappears.
+export function folderExtensions(root, globalEnv, readonly) {
+  const home = join(root, '.studio')
+  if (home === dirname(globalEnv.lock)) return globalEnv
+  const local = environment({
+    root, home, readonly, inherited: true,
+    trustDir: join(dirname(userStudioHome()), '.studio-trust'),
+  })
+  const layered = directoryExtensions(local, globalEnv)
+  const selected = () => managedProjectEnvironment(home) ? layered : globalEnv
+  return {
+    ...layered,
+    load() {
+      const current = selected()
+      return { ...current.load(), projectOverlay: current === layered }
+    },
+    inspect: (accept) => selected().inspect(accept),
+    toggle: (...args) => selected().toggle(...args),
+    manage: (...args) => selected().manage(...args),
   }
 }
 

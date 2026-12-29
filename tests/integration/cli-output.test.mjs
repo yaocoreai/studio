@@ -34,7 +34,7 @@ test('CLI defaults to human-readable English and explicit JSON remains machine-r
   assert.equal(json('docs','types'),run('docs','types'))
   assert.equal(json('--version').version,run('--version').trim())
   assert.match(json('--help'), /--json/)
-  assert.match(run('extension','create','vendor'), /^Studio · Extension created/)
+  assert.match(run('extension','create','vendor', '--standalone'), /^Studio · Extension created/)
   const built=json('extension','build','vendor')
   assert.equal(built.id,'vendor')
   assert.equal(json('extension','verify','vendor').hash,built.hash)

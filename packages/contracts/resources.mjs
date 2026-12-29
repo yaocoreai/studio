@@ -43,8 +43,10 @@ export function validateResources(m) {
         s.input &&
           s.output &&
           (s.kind ?? 'service') === 'service' &&
-          (s.runtime ?? 'host') === 'host' &&
-          !s.permissions?.length &&
+          (((s.runtime ?? 'host') === 'host' && !s.permissions?.length) ||
+           (s.runtime==='server' && !s.protocol && !s.resourceOperation &&
+            s.input.properties?.project?.type==='string' && s.input.required?.includes('project') &&
+            ['read','write'].includes(s.effect))) &&
           s.effect !== 'interactive',
         'Exposed operations require an isolated service with public schemas',
       )

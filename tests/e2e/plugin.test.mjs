@@ -1,3 +1,5 @@
+import { newIndex } from '../../plugins/document/src/model.ts'
+import { submitResource } from '../fixtures/submit-resource.mjs'
 import { execFileSync } from 'node:child_process'
 import { isolateStorage } from '../fixtures/storage-env.mjs'
 import test from 'node:test'
@@ -22,13 +24,13 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
   const { hash } = await import('../../packages/services/files.mjs')
   const root = join(temp, 'work')
   fs.mkdirSync(root)
-  fs.mkdirSync(join(root, 'Probe.ai/docs'), { recursive: true })
+  fs.mkdirSync(join(root, 'Probe.ax/docs'), { recursive: true })
   fs.writeFileSync(
-    join(root, 'Probe.ai/studio.json'),
-    JSON.stringify({ version: 1, id: 'probe', title: 'Probe', entry: './docs/home.mdx' }),
+    join(root, 'Probe.ax/index.json'),
+    JSON.stringify({ ...newIndex('Probe.ax'), project:{ id:'probe',title:'Probe',entry:'./docs/home.mdx'} }),
   )
   for (const suffix of ['', '-zh', '-en'])
-    fs.writeFileSync(join(root, 'Probe.ai/docs/home' + suffix + '.mdx'), '# Probe')
+    fs.writeFileSync(join(root, 'Probe.ax/docs/home' + suffix + '.mdx'), '# Probe')
   const opts = { base: process.cwd(), root, home: join(root, '.studio') }
   const env = environment(opts)
   const cli = (...args) =>
@@ -38,7 +40,7 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
       { cwd: root, env: { ...process.env, NODE_PATH: join(opts.base, 'node_modules') } },
     )
   cli('create', 'resource-probe')
-  const dir = join(opts.home, 'development/plugins/resource-probe')
+  const dir = join(opts.home, 'plugins/resource-probe')
   fs.cpSync(join(opts.base, 'tests/fixtures/resource-probe'), dir, { recursive: true })
   execFileSync(process.execPath, [
     join(opts.base, 'node_modules/typescript/bin/tsc'),
@@ -55,7 +57,7 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
       process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
     )
     try {
-      const page = await browser.newPage()
+      const page = await browser.newPage({locale:'en-US'})
       page.setDefaultTimeout(10000)
       const errors = []
       page.on('pageerror', (e) => {
@@ -85,6 +87,28 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
       await privacy.getByRole('button', { name: 'Lock', exact: true }).waitFor()
       await page.reload()
       const overlay = layout.frameLocator('[data-plugin="privacy"][data-surface="overlay"]')
+      // A ready third-party frame receives only its own state, even on a partial update.
+      const grant = probe.getByText('Grant probe')
+      await grant.waitFor()
+      await grant.evaluate(() => {
+        window.scopedUpdates = []
+        window.addEventListener('message', event => {
+          if (event.source !== window.top || event.data?.type !== 'state-update') return
+          window.scopedUpdates.push(Object.keys(event.data.state))
+        })
+      })
+      await layout.locator('body').evaluate(() => {
+        window.top.postMessage({ type: 'persist', kind: 'state', key: 'layout.example', value: true },
+          'http://127.0.0.1:' + location.port)
+      })
+      await grant.evaluate(() => {
+        window.top.postMessage({ type: 'persist', kind: 'state', key: 'resource-probe.example', value: true },
+          'http://127.0.0.1:' + location.port)
+      })
+      const probeFrame = await (await grant.elementHandle()).ownerFrame()
+      await probeFrame.waitForFunction(() => window.scopedUpdates.some(keys => keys.includes('resource-probe.example')))
+      const keys = await grant.evaluate(() => window.scopedUpdates.flat())
+      assert.ok(keys.every(key => key === 'keybindings' || key.startsWith('resource-probe.')))
       await probe.getByText('Grant probe').click()
       await overlay.getByRole('button', { name: 'Cancel', exact: true }).click()
       await probe.getByText('Cancelled').waitFor()
@@ -130,29 +154,38 @@ test('Standalone SDK consumer creates, edits and converts through the real brows
         await toggle.click()
         assert((await saved).ok())
         await page.reload()
-        await probe.getByText('Inspect entry').click()
+        // A parent frame may still scroll during reload. Activate the focused
+        // button directly so a layout shift cannot redirect a pointer click.
+        await probe.getByRole('textbox', {name:/Subject/}).waitFor()
+        await status.filter({hasText:'Ready'}).waitFor()
+        await probe.getByRole('button', { name: 'Inspect entry', exact: true }).press('Enter')
         const expected = following
           ? ['docs/home-en.mdx', true, 'en', 2]
           : ['docs/home.mdx', false, '', 2]
-        await status.filter({ hasText: JSON.stringify(expected) }).waitFor()
+        await status.filter({ hasNotText: /^(Ready|Inspecting)$/ }).waitFor()
+        assert.equal(await status.innerText(), JSON.stringify(expected))
       }
-      assert.equal(fs.readFileSync(join(root, 'Note.ai'), 'utf8'), '# Test\nMessage body')
+      assert.equal(fs.readFileSync(join(root, 'Note.ax'), 'utf8'), '# Test\nMessage body')
       assert.equal(fs.readFileSync(join(root, 'ByDefault.md'), 'utf8'), '# Test\nMessage body')
       await page.goto(app.url + '/#explorer')
       const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
-      await ws.getByRole('button', { name: 'Folder actions', exact: true }).click()
+      // Wait for the new Explorer surface to finish its first file listing before opening a menu.
+      await ws.getByRole('treeitem', {name: 'ByDefault.md', exact: true}).waitFor()
+      await ws.getByRole('button', { name: 'Folder actions', exact: true }).press('Enter')
       await ws.getByText('New file', { exact: true }).click()
       const dialog = ws.getByRole('dialog')
       assert.equal(await dialog.locator('form[data-dialog-form]').count(), 1)
       await dialog.getByRole('combobox').first().click()
       await ws.getByRole('option', { name: /Probe note.*\.md.*Default creator/ }).click()
-      await dialog.getByRole('textbox', { name: /Name/ }).fill('ViaForm.Custom.MD2')
+      const filename = dialog.getByRole('textbox', { name: /Name/ })
+      await filename.fill('Invalid:Name')
+      assert(await dialog.getByRole('button', { name: 'Create', exact: true }).isDisabled())
+      await filename.fill('ViaForm.Custom.MD2')
       await dialog.getByRole('textbox', { name: /Subject/ }).fill('From Workspace')
       await dialog.getByRole('switch', { name: 'Details' }).click()
       await dialog.getByRole('textbox', { name: /Message/ }).fill('Preserved')
       await dialog.getByRole('switch', { name: 'Open after creation' }).click()
-      await dialog.getByRole('button', { name: 'Create', exact: true }).click()
-      await dialog.waitFor({ state: 'hidden' })
+      await submitResource(page, dialog, 'ViaForm.Custom.MD2')
       assert.equal(
         fs.readFileSync(join(root, 'ViaForm.Custom.MD2'), 'utf8'),
         '# From Workspace\nPreserved',

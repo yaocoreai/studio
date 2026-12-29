@@ -1,0 +1,5 @@
+# UX
+
+UX and AX are independent plugins. Use Folder actions (⋯) in Project files to create a page, import files or paste. AX also copies a source page into a language variant such as `index-zh.mdx`. Translate the copy separately. Both plugins keep imported attachments in `asset/` and MDX files in the project root.
+
+UX opens the canvas by default. Use `index.mdx` as the homepage. Keep the brief in `theme.mdx`. The Play tab starts at the latest home version. Play from here starts at the selected version of the current page. Hotspots are hidden until toggled. Test forward navigation, Back and restart. Keep playback history out of project files. Each root MDX except the brief is one page with a fenced `json ux-page` block. The latest image is shown at its natural aspect ratio. Choose a version in the window header or import a new one. Draw a hotspot and select its destination. Clicking it focuses the page. Images live in `asset/`. Each page stores its own versions and normalized hotspots. The project, canvas layout, manual lines and board share one revision in `index.json`. Preserve other sections when saving.

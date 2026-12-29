@@ -1,12 +1,59 @@
 {
-  "consumes": ["explorer.open-resource"],
+  "consumes": ["explorer.open-resource", "explorer.request-file-operation", "explorer.add-favorites", "explorer.remove-favorite"],
   "permissions": [
     "explorer.tabs.run",
+    "explorer.dialogs.run",
+    "explorer.favorites.write",
     "read",
     "write"
   ],
   "contributes": {
     "keybindings": [
+      {
+        "id": "document.selectAll",
+        "title": "Select All",
+        "titleEn": "Select All",
+        "keys": "Mod+A",
+        "secondary": "Leader I",
+        "scope": "view",
+        "when": "tree"
+      },
+      {
+        "id": "document.copy",
+        "title": "Copy",
+        "titleEn": "Copy",
+        "keys": "Mod+C",
+        "secondary": "Leader Y",
+        "scope": "view",
+        "when": "tree"
+      },
+      {
+        "id": "document.cut",
+        "title": "Cut",
+        "titleEn": "Cut",
+        "keys": "Mod+X",
+        "secondary": "Leader X",
+        "scope": "view",
+        "when": "tree"
+      },
+      {
+        "id": "document.paste",
+        "title": "Paste",
+        "titleEn": "Paste",
+        "keys": "Mod+V",
+        "secondary": "Leader U",
+        "scope": "view",
+        "when": "tree"
+      },
+      {
+        "id": "document.delete",
+        "title": "Delete",
+        "titleEn": "Delete",
+        "keys": "Delete",
+        "secondary": "Leader Backspace",
+        "scope": "view",
+        "when": "tree"
+      },
       {
         "id": "document.fit",
         "title": "Fit canvas",
@@ -107,17 +154,15 @@
   "entry": "src/index.tsx",
   "portable": {
     "metadata": {
-      "file": "studio.json",
+      "file": "index.json",
+      "section": "project",
       "entryField": "entry",
       "idField": "id",
       "required": {
         "version": 1
       }
     },
-    "includeHidden": [
-      ".studio-board.json"
-    ],
-    "extension": ".ai",
+    "extension": ".ax",
     "entry": "index.mdx",
     "entryExtensions": [
       ".mdx"
@@ -125,6 +170,8 @@
     "plugin": "document"
   },
   "services": [
+    "upload",
+    "rename",
     "resource",
     "pack",
     "unpack",
@@ -134,7 +181,7 @@
     "read",
     "save"
   ],
-  "description": "Open .ai projects and organize notes and tasks on the canvas and board.",
+  "description": "Open .ax projects and organize notes and tasks on the canvas and board.",
   "viewBundle": "view.js",
   "skill": "skill/SKILL.md",
   "resources": [

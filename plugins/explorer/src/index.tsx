@@ -7,13 +7,12 @@ import { InlineMessage, ResourceLinks, SidebarBackdrop, pickFiles, downloadFile 
 import { QuickOpen } from './quick-open'
 import { useKeybinding } from '@studio/sdk'
 import { CreateResource, creatorKey } from './create'
-import { Picker } from './picker'
+import { Picker, Browser } from './picker'
 import { usePublicAction } from '@studio/sdk'
 import { ProjectCard, projectInfo, projectStatus } from './project-card'
 import { Recent, Favorites, Projects } from './widgets'
 import Preferences from './preferences'
 import {
-  dragFile,
   ViewRetention,
   resolveViewer,
   ResourceView,
@@ -43,7 +42,8 @@ import {
   MoreMenu,
   Modal,
   GlobalPrompt,
-  FileTree,
+  FileTree, useTreeSelection,
+  WindowedItems,
   FileIcon,
   Splitter,
   EmptyState,
@@ -86,8 +86,7 @@ type Prompt = {
 const labels = { tabs: 'Tab mode', difference: 'Difference mode', canvas: 'Canvas mode' }
 type Mode = keyof typeof labels
 type Desk = {
-  picked: Map<string, Item>
-  pick: (item: Item, multi: boolean) => void
+  selection: ReturnType<typeof useTreeSelection>
   chooseProject: (i: Item, id: string | null) => Promise<void>
   mode: Mode
   modes: Mode[]
@@ -103,7 +102,7 @@ type Desk = {
   isDirty: (tab: Item) => boolean
   close: (p: string) => void
   toggle: (i: Item) => void
-  actions: (i: Item) => Action[]
+  actions: (i: Item, inTree?: boolean) => Action[]
   upload: (files: File[], folder: string) => Promise<void>
   folder: string
   side: boolean
@@ -120,33 +119,38 @@ function Pane({
   item,
   active,
   dirty,
-  retained,
-  report,
   visible,
 }: {
   item: Item
   active: boolean
   dirty: boolean
-  retained: boolean
   visible: boolean
-  report: (path: string, keep: boolean) => void
 }) {
-  const notify = useCallback((keep: boolean) => report(item.path, keep), [report, item.path])
-  const eligible = !item.dir && !item.guarded && !item.blocked && !item.sourceBlob
+  // Pane is keyed by the open tab. Restored, unvisited tabs stay lazy.
+  const shown = active || visible
+  const eligible = !item.guarded && !item.blocked && !item.sourceBlob
+  const [visited, visit] = useState(shown)
+  const [allowed, retain] = useState(true)
   useEffect(() => {
-    // Never age out a visible canvas pane, a draft or its in-flight save.
-    if (active || visible || dirty || !retained) return
-    const timer = setTimeout(() => notify(false), 12000)
-    return () => clearTimeout(timer)
-  }, [active, visible, dirty, retained, notify])
+    if (shown) visit(true)
+    else if (!eligible || !allowed) visit(false)
+  }, [shown, eligible, allowed])
+  useEffect(() => {
+    if (!visited || shown || dirty || item.dir) return
+    // Discard a changed background preview even if its plugin has no watcher.
+    return watchFiles(events => {
+      if (events.some(e => e.type === 'reset' || e.path === item.path || item.path.startsWith(e.path + '/')))
+        visit(false)
+    })
+  }, [visited, shown, dirty, item.path, item.dir])
   return (
     <div
       className="pane"
       data-inline-toolbar={item.toolbarInsets ? true : undefined}
       hidden={!active && !visible}
     >
-      {(active || visible || dirty || (eligible && retained)) && (
-        <ViewRetention.Provider value={eligible ? notify : null}>
+      {(shown || dirty || (visited && eligible && allowed)) && (
+        <ViewRetention.Provider value={eligible ? retain : null}>
           <Slot name="explorer.content" item={item} first />
         </ViewRetention.Provider>
       )}
@@ -170,15 +174,6 @@ function ResourceGuide({item}:{item:Item}) {
 function Explorer() {
   const [desktop, setDesktop] = useState(false)
   const [properties, inspect] = useState<Item>()
-  const [picked, setPicked] = useState(new Map<string, Item>())
-  function pickTreeItem(item: Item, multi: boolean) {
-    setPicked(previous => {
-      const next = new Map(multi ? previous : [])
-      if (multi && next.has(item.path)) next.delete(item.path)
-      else if (!item.blocked && !item.guarded && !item.sourceBlob) next.set(item.path,item)
-      return next
-    })
-  }
   const s = useStudio()
   useEffect(() => {
     let active = true
@@ -288,11 +283,25 @@ function Explorer() {
     }),
     [s.registry],
   )
+  // Index only the listings used for tab lookup. Replacing a listing invalidates its index.
+  const tabEntries = useRef(new WeakMap<Item[], Map<string, Item>>())
+  function findTab(item: Item) {
+    const entries = tree.get(parent(item.path))
+    if (!entries) return
+    if (entries.length < 256 || savedTabs.length < 4)
+      return entries.find(entry => entry.path === item.path)
+    let index = tabEntries.current.get(entries)
+    if (!index) {
+      index = new Map(entries.map(entry => [entry.path, entry]))
+      tabEntries.current.set(entries, index)
+    }
+    return index.get(item.path)
+  }
   // A restored tab or favorite can outlive the permissions of its old session.
   // Closed branches have no listing until activated. Never inherit a folder lock
   // from a previous explorer just because it contained its own .studio.
   function restore(item: Item) {
-    const current = tree.get(parent(item.path))?.find((entry) => entry.path === item.path)
+    const current = findTab(item)
     if (current) {
       if (item.dir !== current.dir || item.projectType !== current.projectType)
         return detect(current)
@@ -324,20 +333,6 @@ function Explorer() {
   // Keep paths only, never copy content into shared or persisted state.
   const activePath = useRef(active.path)
   activePath.current = active.path
-  const [warm, setWarm] = useState<string[]>([])
-  const report = useCallback((path: string, keep: boolean) => {
-    setWarm((old) => {
-      if (!keep && !old.includes(path)) return old
-      const rest = old.filter((p) => p !== path)
-      return keep ? [path, ...rest].slice(0, 3) : rest
-    })
-  }, [])
-  useEffect(() => {
-    setWarm((old) =>
-      old.includes(active.path) ? [active.path, ...old.filter((p) => p !== active.path)] : old,
-    )
-  }, [active.path])
-  const background = warm.filter((p) => p !== active.path).slice(0, 2)
   function browsingFolder(item: Item) {
     if (!item.dir) return false
     if (directory(item)) return true
@@ -356,71 +351,93 @@ function Explorer() {
       ...tabs.filter((i) => i.dir && isDirty(i.path)).map((i) => parent(i.path)),
     ]),
   ])
+  const updateTree = useRef<(paths: string[], folder: string) => void>(() => {})
+  const requestBranch = useRef<(path: string) => void>(() => {})
+  const ruleKey = JSON.stringify([rules?.directories, rules?.files])
   useEffect(() => {
-    let live = true,
-      running = false,
-      queued = false
-    async function fetchTree() {
-      if (!live || document.hidden) return
-      if (running) {
-        queued = true
-        return
+    const controller = new AbortController()
+    const pending = new Set<string>()
+    const running = new Set<string>()
+    let visible = new Set<string>()
+    let foreground = ''
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    function pump() {
+      if (controller.signal.aborted || document.hidden) return
+      const candidates = [foreground, ...pending]
+      for (const path of candidates) {
+        if (running.size >= 3) break
+        if (!pending.has(path) || running.has(path)) continue
+        pending.delete(path)
+        running.add(path)
+        void fetchBranch(path)
       }
-      running = true
-      const requested = [...requestedRefresh.current]
-      const paths = new Set<string>([...JSON.parse(branches), ...requested])
-      const entries = await Promise.all(
-        [...paths].map(async (p): Promise<[string, Item[] | null]> => {
-          try {
-            const items: Item[] = await s.api('list', { path: p })
-            return [p, items.map(detect)]
-          } catch {
-            return [p, null]
-          }
-        }),
-      )
-      if (live) {
-        const next = new Map(entries)
-        load(next)
-        for (const path of requested) {
-          if (!requestedRefresh.current.delete(path)) continue
-          if (next.get(path)) s.notice("Refresh successful", 'success')
+    }
+    async function fetchBranch(path: string) {
+      let rows: Item[] | null = null
+      try {
+        const items: Item[] = await s.api('list', { path }, controller.signal)
+        rows = items.map(detect)
+      } catch {
+        // A denied or missing branch must replace its previous listing.
+      }
+      running.delete(path)
+      if (controller.signal.aborted) return
+      if (!pending.has(path)) {
+        if (visible.has(path)) {
+          const publish = () => load(old => new Map(old).set(path, rows))
+          if (path === activePath.current || !rows) publish()
+          else React.startTransition(publish)
+        }
+        if (requestedRefresh.current.delete(path)) {
+          if (rows) s.notice("Refresh successful", 'success')
           else s.notice("Refresh failed", 'error')
         }
       }
-      running = false
-      if (queued) {
-        queued = false
-        void fetchTree()
-      }
+      pump()
     }
-    fetchTree()
+    updateTree.current = (paths, folder) => {
+      foreground = folder
+      const next = new Set(paths)
+      for (const path of next) if (!visible.has(path)) pending.add(path)
+      for (const path of pending)
+        if (!next.has(path) && !requestedRefresh.current.has(path)) pending.delete(path)
+      visible = next
+      load(old => [...old.keys()].some(path => !next.has(path))
+        ? new Map([...old].filter(([path]) => next.has(path))) : old)
+      for (const path of requestedRefresh.current) pending.add(path)
+      pump()
+    }
+    requestBranch.current = path => {
+      pending.add(path)
+      pump()
+    }
     const unwatch = watchFiles((events) => {
-      setWarm((old) => {
-        const next = old.filter(
-          (p) =>
-            p === activePath.current ||
-            !events.some((e) => e.type === 'reset' || e.path === p || p.startsWith(e.path + '/')),
-        )
-        return next.length === old.length ? old : next
-      })
-      if (
-        events.some(
-          (e) =>
-            e.type === 'reset' ||
-            JSON.parse(branches).includes(parent(e.path)) ||
-            JSON.parse(branches).includes(parent(parent(e.path))),
-        )
-      )
-        void fetchTree()
+      for (const e of events) {
+        const dir = parent(e.path)
+        for (const path of visible) {
+          if (e.type === 'reset' || path === dir || path === parent(dir) ||
+              path === e.path || path.startsWith(e.path + '/')) pending.add(path)
+        }
+      }
+      if (!timer) timer = setTimeout(() => { timer = undefined; pump() }, 40)
     })
-    document.addEventListener('visibilitychange', fetchTree)
-    return () => {
-      live = false
-      unwatch()
-      document.removeEventListener('visibilitychange', fetchTree)
+    function resume() {
+      if (document.hidden) return
+      for (const path of visible) pending.add(path)
+      pump()
     }
-  }, [branches, epoch, detect, rules?.directories, rules?.files])
+    document.addEventListener('visibilitychange', resume)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      unwatch()
+      document.removeEventListener('visibilitychange', resume)
+    }
+  }, [epoch, detect, ruleKey, s.revision])
+  useEffect(() => {
+    updateTree.current(JSON.parse(branches), folder)
+  }, [branches, folder, epoch, detect, ruleKey, s.revision])
   const [destination, navigate] = useState<{ path: string; fragment: string; navigationId: string }>()
   function focus({ fragment, navigationId, toolbarInsets, ...i }: Item, source?: 'tab') {
     // Activating an existing tab does not request a change of viewer.
@@ -437,11 +454,6 @@ function Explorer() {
     if (i.dir || i.guarded || i.sourceBlob || fragment || (mode !== 'canvas' && changeViewer))
       switchMode('tabs')
     navigate(typeof fragment === 'string' && fragment.length <= 512 ? { path: i.path, fragment, navigationId: crypto.randomUUID() } : undefined)
-    if (i.path) {
-      const recent: Item[] = s.state.recent || []
-      const { viewer, viewerOwner, browseFolder, ...resource } = i
-      s.set('recent', [resource, ...recent.filter((r) => r.path !== i.path)].slice(0, 12))
-    }
     if (!tabs.some((t) => t.path === i.path)) s.set('tabs', [...tabs, i])
     else if (changeViewer)
       s.set(
@@ -449,19 +461,18 @@ function Explorer() {
         tabs.map((t) => (t.path === i.path ? i : t)),
       )
     s.set('active', i.path)
-    if (i.path)
-      s.set(
-        'expanded',
-        Array.from(
-          new Set([
-            ...opened,
-            ...i.path
-              .split('/')
-              .map((_, n, a) => a.slice(0, n + 1).join('/'))
-              .slice(0, i.dir && !i.project ? undefined : -1),
-          ]),
-        ),
-      )
+    if (i.path) {
+      const recent: Item[] = s.state.recent || []
+      const { viewer, viewerOwner, browseFolder, ...resource } = i
+      s.set('recent', [resource, ...recent.filter((r) => r.path !== i.path)].slice(0, 12))
+    }
+    if (i.path) {
+      const expanded = new Set(opened)
+      const parts = i.path.split('/')
+      const count = i.dir && !i.project ? parts.length : parts.length - 1
+      for (let n = 1; n <= count; n++) expanded.add(parts.slice(0, n).join('/'))
+      if (expanded.size !== opened.length) s.set('expanded', [...expanded])
+    }
     if (innerWidth <= 720) show(false)
   }
   useEffect(() => {
@@ -478,9 +489,9 @@ function Explorer() {
   // Keep recursive checks for destructive operations, but a folder tab owns no child drafts.
   function tabDrafts(tab: Item) {
     const key = 'dirty:' + tab.path
-    const nested = tab.dir && !browsingFolder(tab)
+    if (!tab.dir || browsingFolder(tab)) return s.state[key] ? [key] : []
     return Object.keys(s.state).filter(
-      (k) => s.state[k] && (k === key || (nested && k.startsWith(key + '/'))),
+      (k) => s.state[k] && (k === key || k.startsWith(key + '/')),
     )
   }
   const [discard, confirmClose] = useState<string | null>(null)
@@ -508,12 +519,192 @@ function Explorer() {
   }
   function refreshFolder(path: string) {
     requestedRefresh.current.add(path)
-    refresh()
+    requestBranch.current(path)
   }
   function refresh() {
     refreshNow((n) => n + 1)
   }
   const [clipboard, copy] = useState<{ item: Item; move: boolean } | null>(null)
+  type Batch = { mode: 'delete' | 'move' | 'copy'; items: Item[]; dir?: string }
+  const [batchRequest, request] = useState<Batch>()
+  const batchLock = useRef<AbortController | null>(null)
+  const [batchClipboard, stage] = useState<Batch>()
+  const selection = useTreeSelection(
+    '',
+    s.readonly
+      ? undefined
+      : async (paths, target, copyOnly) => {
+          try {
+            const items = await resolvePaths(paths)
+            prepare(items, copyOnly || items.some((i) => i.readOnly) ? 'copy' : 'move', target)
+          } catch (e) {
+            s.notice((e as Error).message, 'error')
+          }
+        },
+  )
+  async function resolvePaths(paths: string[], signal?: AbortSignal) {
+    const result: Item[] = []
+    for (const dir of new Set(paths.map(parent))) {
+      const listing: Item[] = await s.api('list', { path: dir, metadata: true }, signal)
+      const rows = new Map(listing.map((i) => [i.path, i]))
+      for (const path of paths.filter((p) => parent(p) === dir)) {
+        const i = rows.get(path)
+        if (!i || !selection.eligible(i)) throw Error(t('Operation failed'))
+        result.push(i)
+      }
+    }
+    return result
+  }
+  function prepare(entries: Item[], mode: Batch['mode'], dir?: string) {
+    if (batchLock.current || busy || batchRequest || prompt || s.readonly || !entries.length)
+      return false
+    const unique = new Map(entries.map((i) => [i.path, i]))
+    const items = [...unique.values()].filter((i) => {
+      for (let p = parent(i.path); p && p !== parent(p); p = parent(p))
+        if (unique.get(p)?.dir) return false
+      return true
+    })
+    if (
+      items.some(
+        (i) =>
+          !selection.eligible(i) ||
+          i.path.split('/')[0] === '.studio' ||
+          (mode !== 'copy' && i.readOnly) ||
+          (dir !== undefined && (dir === i.path || dir.startsWith(i.path + '/'))),
+      )
+    ) {
+      s.notice(t('Invalid or existing destination'), 'warning')
+      return false
+    }
+    const controller = new AbortController()
+    batchLock.current = controller
+    // Capture file metadata before showing the confirmation, including on pasted paths.
+    resolvePaths(
+      items.map((i) => i.path),
+      controller.signal,
+    )
+      .then((snapshot) => {
+        if (controller.signal.aborted) return
+        const original = new Map(items.map((i) => [i.path, i]))
+        if (snapshot.some((i) => original.get(i.path)?.dir !== i.dir))
+          throw Error(t('Operation failed'))
+        request({ items: snapshot, mode, dir })
+      })
+      .catch((e) => {
+        if (controller.signal.aborted) return
+        finishBatch(false)
+        s.notice(e.message, 'error')
+      })
+    return true
+  }
+  const pendingBatch = useRef<((ok: boolean) => void) | null>(null)
+  function finishBatch(ok: boolean) {
+    batchLock.current?.abort()
+    batchLock.current = null
+    pendingBatch.current?.(ok)
+    pendingBatch.current = null
+    request(undefined)
+  }
+  useEffect(
+    () => () => {
+      batchLock.current?.abort()
+      pendingBatch.current?.(false)
+    },
+    [],
+  )
+  usePublicAction(
+    'explorer.request-file-operation',
+    ({ items, operation, target }, _caller, signal) => {
+      if (!items || !['delete', 'move', 'copy'].includes(operation)) return false
+      if (signal.aborted || pendingBatch.current || !prepare(items, operation, target)) return false
+      return new Promise<boolean>((resolve) => {
+        const abort = () => finishBatch(false)
+        signal.addEventListener('abort', abort, { once: true })
+        pendingBatch.current = (ok) => {
+          signal.removeEventListener('abort', abort)
+          resolve(ok)
+        }
+      })
+    },
+  )
+  async function applyBatch({ items, mode, dir = '' }: Batch) {
+    if (busy || s.readonly || !batchLock.current) return
+    const signal = batchLock.current.signal
+    wait(true)
+    const done = new Map<string, string>()
+    try {
+      const sources = await resolvePaths(
+        items.map((i) => i.path),
+        batchLock.current?.signal,
+      )
+      const original = new Map(items.map((i) => [i.path, i]))
+      const names = new Set(
+        mode === 'delete' ? [] : (await fileSystem(s).list(dir)).map((i) => i.name),
+      )
+      for (const i of sources) {
+        if (isDirty(i.path)) throw Error(t('Save changes first'))
+        if (
+          mode !== 'delete' &&
+          (names.has(i.name) || dir === i.path || dir.startsWith(i.path + '/'))
+        )
+          throw Error(i.name + ' · ' + t('Invalid or existing destination'))
+        if (mode !== 'delete') names.add(i.name)
+        const before = original.get(i.path)
+        if (
+          !before ||
+          i.dir !== before.dir ||
+          i.created !== before.created ||
+          i.modified !== before.modified ||
+          i.size !== before.size ||
+          (mode !== 'copy' && i.readOnly)
+        )
+          throw Error(i.path + ' · ' + t('Operation failed'))
+      }
+      for (const i of sources) {
+        signal.throwIfAborted()
+        const target = pathJoin(dir, i.name)
+        if (mode === 'delete') await s.api('remove', { path: i.path, directory: !!i.dir })
+        else await fileSystem(s).transfer(i.path, target, mode === 'move')
+        done.set(i.path, target)
+      }
+    } catch (e) {
+      s.notice(done.size + '/' + items.length + ' · ' + (e as Error).message, 'error')
+    } finally {
+      if (done.size && mode !== 'copy') {
+        function update(path: string) {
+          for (const [from, to] of done)
+            if (path === from || path.startsWith(from + '/'))
+              return mode === 'delete' ? null : to + path.slice(from.length)
+          return path
+        }
+        const remap = (entries: Item[]) =>
+          entries.flatMap((i) => {
+            const path = update(i.path)
+            return path === null ? [] : [{ ...i, path }]
+          })
+        if (mode === 'delete') keepRemainingTabs(remap(tabs))
+        else {
+          s.set('tabs', remap(tabs))
+          s.set('active', update(active.path))
+        }
+        for (const key of ['recent', 'favorites']) s.set(key, remap(s.state[key] || []))
+        s.set(
+          'expanded',
+          opened.map(update).filter((p) => p !== null),
+        )
+        stage(undefined)
+        copy(null)
+      }
+      selection.clear()
+      refresh()
+      finishBatch(done.size === items.length)
+      wait(false)
+    }
+  }
+  function stageBatch(items: Item[], move: boolean) {
+    copy(null)
+    stage({ items, mode: move ? 'move' : 'copy' })
+  }
   async function upload(files: File[], folder: string) {
     if (s.readonly || !files.length) return
     let done = 0
@@ -551,6 +742,7 @@ function Explorer() {
     }
   }
   function paste(dir: string) {
+    if (batchClipboard) return prepare(batchClipboard.items,batchClipboard.mode,dir)
     if (clipboard)
       ask({
         mode: clipboard.move ? 'move' : 'copy',
@@ -573,7 +765,8 @@ function Explorer() {
           .map((p) => ({ ...p, ext: p.suffix, match: { dir: true }, showDefault: false })),
       ]
     : []
-  function actions(i: Item) {
+  function actions(i: Item, inTree = false) {
+    const picked = selection.selected
     const managed = i.path.split('/')[0] === '.studio'
     const target = managed ? { ...i, readOnly: true } : i
     const list: Action[] = []
@@ -598,7 +791,7 @@ function Explorer() {
     if (directory(i) && !i.blocked)
       list.unshift({ title: "Refresh folder", run: () => refreshFolder(i.path) })
     if (directory(i) && !managed && !i.blocked) {
-      if (clipboard && !i.readOnly && !s.readonly)
+      if ((clipboard || batchClipboard) && !i.readOnly && !s.readonly)
         list.push({ title: "Paste here", run: () => paste(i.path) })
     }
     const opening: Action[] = [{ title: "Open", run: () => focus(i), disabled: i.blocked }]
@@ -612,12 +805,61 @@ function Explorer() {
     }
     if (directory(i) && !target.readOnly && !i.blocked && !s.readonly && projectTypes(i).length)
       list.unshift({title:'New project',run:()=>newFile(i.path,true,i)})
-    const batch = picked.size > 1 && picked.has(i.path)
+    const batch = inTree && picked.size > 1 && picked.has(i.path)
       ? [...picked.values()].flatMap(entry => resourceAddress(entry, s.root)?.uri ?? [])
       : undefined
     const copyActions = resourceCopyActions(i,s.root,value=>copyText(value).then(
       ()=>s.notice(t('Copied'),'success'),e=>s.notice(e.message,'error')),batch)
-    if (batch) return copyActions
+    if (batch) {
+      const items = [...picked.values()]
+      const files = items.filter(eligibleFile)
+      const disabled =
+        s.readonly || items.some((row) => row.readOnly || row.path.split('/')[0] === '.studio')
+      const open = async (canvas: boolean) => {
+        const rows = canvas ? files : items
+        if (rows.some((row) => isDirty(row.path)))
+          return s.notice(t('Save changes first'), 'warning')
+        if (receipt.current || !rows.length) return
+        selection.clear()
+        // Canvas mode requires at least one tab in the acknowledged host state.
+        if (!canvas) switchMode('tabs')
+        const answers = await s.run('explorer.openBatch', rows)
+        if (canvas && Array.isArray(answers)) switchMode('canvas')
+      }
+      return menuGroups(
+        [
+          { title: t('Selected') + ' · ' + items.length, disabled: true, run() {} },
+          { title: 'Open', run: () => open(false) },
+          { title: 'Add to canvas', disabled: !files.length, run: () => open(true) },
+        ],
+        [
+          { title: 'Cut', disabled, run: () => stageBatch(items, true) },
+          { title: 'Copy', disabled: s.readonly, run: () => stageBatch(items, false) },
+          {
+            title: 'Copy relative path',
+            run: () =>
+              copyText(items.map((i) => i.path).join('\n')).catch((e) =>
+                s.notice(e.message, 'error'),
+              ),
+          },
+          ...copyActions,
+        ],
+        [
+          { title: 'Move to', disabled, run: () => prepare(items, 'move') },
+          { title: 'Copy to', disabled: s.readonly, run: () => prepare(items, 'copy') },
+          {
+            title: 'Favorites',
+            disabled: s.readonly,
+            run: () =>
+              s.set('favorites', [
+                ...items,
+                ...(s.state.favorites || []).filter((f: Item) => !picked.has(f.path)),
+              ]),
+          },
+        ],
+        [{ title: 'Delete', disabled, run: () => prepare(items, 'delete') }],
+      )
+    }
     if (i.path && !i.blocked && !i.guarded) {
       if (i.project && i.dir && !i.sourceBlob)
         opening.push({
@@ -650,8 +892,8 @@ function Explorer() {
     if (!target.readOnly && !s.readonly) {
       if (i.path)
         list.push(
-          { title: "Copy", run: () => copy({ item: i, move: false }) },
-          { title: "Cut", run: () => copy({ item: i, move: true }) },
+          { title: "Copy", run: () => {stage(undefined); copy({ item: i, move: false })} },
+          { title: "Cut", run: () => {stage(undefined); copy({ item: i, move: true })} },
         )
       if (i.path) destructive.push(
           {
@@ -659,7 +901,7 @@ function Explorer() {
             run: () => ask({ mode: 'delete', item: i, dir: parent(i.path) }),
           },
         )
-      if (i.project && clipboard) list.push({ title: "Paste here", run: () => paste(i.path) })
+      if (i.project && (clipboard || batchClipboard)) list.push({ title: "Paste here", run: () => paste(i.path) })
     }
     return menuGroups(opening, copyActions, list, contributed,
       !i.blocked && !i.sourceBlob ? [{title:'Properties',run:()=>inspect(i)}] : [],
@@ -709,6 +951,14 @@ function Explorer() {
     if (!tabs.some((i) => i.path === path)) return false
     close(path)
   })
+  usePublicAction('explorer.add-favorites', ({ items }) => {
+    if (s.readonly || !items?.length) return false
+    const paths = new Set(items.map((i: Item) => i.path))
+    s.set('favorites', [
+      ...items,
+      ...(s.state.favorites || []).filter((i: Item) => !paths.has(i.path)),
+    ])
+  })
   usePublicAction('explorer.add-favorite', ({ item }) => {
     if (s.readonly || !item) return false
     if (!s.state.favorites?.some((f: Item) => f.path === item.path)) toggleFavorite(item)
@@ -743,11 +993,19 @@ function Explorer() {
     const path = document.activeElement?.getAttribute('data-tree-path')
     if (!path || s.readonly || path.split('/')[0] === '.studio') return
     const item = tree.get(parent(path))?.find((i) => i.path === path)
-    if (!item || item.blocked || item.readOnly) return
+    if (!item || item.blocked || (item.readOnly && action !== 'copy')) return
     if (action === 'paste') return paste(directory(item) ? item.path : parent(item.path))
+    const items = selection.targets(item)
+    if (items.length > 1) {
+      if (action === 'delete') return prepare(items, 'delete')
+      if (action === 'cut' || action === 'copy') stageBatch(items, action === 'cut')
+      return
+    }
+    stage(undefined)
     if (action === 'copy' || action === 'cut') return copy({ item, move: action === 'cut' })
     ask({ mode: action, item, dir: parent(path) })
   }
+  useKeybinding('explorer.selectAll', selection.selectAll)
   useKeybinding('explorer.rename', () => treeAction('rename'))
   useKeybinding('explorer.delete', () => treeAction('delete'))
   useKeybinding('explorer.cut', () => treeAction('cut'))
@@ -977,7 +1235,7 @@ function Explorer() {
     }
   }
   const desk = {
-    picked, pick:pickTreeItem, mode, modes, canEnter, switchMode,
+    selection, mode, modes, canEnter, switchMode,
     selectedPath: mode === 'tabs' ? active.path : null,
     tabs,
     active,
@@ -1143,11 +1401,20 @@ function Explorer() {
               tabs={tabs}
               active={active.path}
               reveal={reveal}
-              openDropped={(path) => {
-                const file = tree.get(parent(path))?.find((row) => row.path === path)
-                if (!file || file.dir || file.blocked || file.guarded || file.sourceBlob) return false
-                focus(file)
-                return true
+              openDropped={(paths) => {
+                const files = paths.flatMap(path=>{
+                  const file = tree.get(parent(path))?.find(row=>row.path === path)
+                  return file && eligibleFile(file) ? [file] : []
+                })
+                if (!files.length) return []
+                if (files.length === 1) focus(files[0])
+                else {
+                  const openedPaths = new Set(tabs.map(tab=>tab.path))
+                  s.set('tabs',[...tabs,...files.filter(file=>!openedPaths.has(file.path))])
+                  s.set('active',files.at(-1)!.path)
+                  locate(v=>v+1)
+                }
+                return files.map(file=>file.path)
               }}
               close={close}
               canvas={mode === 'canvas' && !customCanvas}
@@ -1166,8 +1433,6 @@ function Explorer() {
                   active={t.path === active.path}
                   visible={visible}
                   dirty={tabDrafts(t).length > 0}
-                  retained={!active.dir && !active.guarded && background.includes(t.path)}
-                  report={report}
                 />
               )}
             />
@@ -1182,6 +1447,29 @@ function Explorer() {
               onCancel={() => confirmClose(null)}
               onConfirm={() => close(discard, true)}
             />
+          )}
+          {batchRequest && (
+            batchRequest.dir === undefined && batchRequest.mode !== 'delete' ? (
+              <Browser choice={{
+                folder: true,
+                caller: t(batchRequest.mode === 'move' ? 'Move to' : 'Copy to'),
+                finish: dir => dir === undefined ? finishBatch(false) : request({...batchRequest, dir}),
+              }} />
+            ) : (
+              <GlobalPrompt
+                title={t(batchRequest.mode === 'delete' ? 'Delete permanently?' :
+                  batchRequest.mode === 'move' ? 'Move to' : 'Copy to') + ' · ' + batchRequest.items.length}
+                message={batchRequest.mode === 'delete'
+                  ? t('Permanently delete “{path}” and all its contents? This cannot be undone.')
+                      .replace('{path}', () => batchRequest.items.map(i => i.path).join(', '))
+                  : batchRequest.items.map(i => i.path).join(', ') + ' → ' + (batchRequest.dir || '/')}
+                destructive={batchRequest.mode === 'delete'}
+                confirm={batchRequest.mode === 'delete' ? 'Delete permanently' : 'Confirm'}
+                busy={busy}
+                onCancel={() => finishBatch(false)}
+                onConfirm={() => applyBatch(batchRequest)}
+              />
+            )
           )}
           {prompt && (typeof error !== 'string' ? (
             <GlobalPrompt
@@ -1311,33 +1599,122 @@ function Sidebar() {
 }
 function Tree() {
   const d = useDesk()
-  const [virtual,setVirtual]=useState<string[]>([])
-  const studio=useStudio()
+  const [virtual, setVirtual] = useState<string[]>([])
+  const studio = useStudio()
+  const filtered = React.useMemo(() => {
+    const cache = new WeakMap<Item[], Item[]>()
+    return (items: Item[]) => {
+      const previous = cache.get(items)
+      if (previous) return previous
+      const next = items.filter(d.visible)
+      cache.set(items, next)
+      return next
+    }
+  }, [d.visible])
   const items = d.tree.get('')
   if (!items) return <DirectoryStatus rows={items} compact />
   return (
     <FileTree
-      items={items.filter(d.visible)}
-      renderBranch={(item,depth)=><HostedTree key={JSON.stringify([item.path,item.projectType,studio.revision,d.epoch])} target={{project:item.path}} depth={depth} select={d.select}/>}
-      expanded={Object.fromEntries([...d.opened,...virtual].map((path) => [path, d.tree.get(path)?.filter(d.visible) || []]))}
+      items={filtered(items)}
+      renderBranch={(item, depth) => (
+        <HostedTree
+          key={JSON.stringify([item.path, item.projectType, studio.revision, d.epoch])}
+          target={{ project: item.path }}
+          projectLeaves={studio.registry.get('project.types', { item }).some(row =>
+            row.owner + ':' + row.id === item.projectType && row.treeLeaves === 'project'
+          )}
+          project={studio.registry.get('project.types', { item }).some(row =>
+            row.owner + ':' + row.id === item.projectType && row.treeFolders === 'project'
+          ) ? item : undefined}
+          depth={depth}
+          select={d.select}
+        />
+      )}
+      expanded={Object.fromEntries(
+        [...d.opened, ...virtual].map((path) => {
+          const rows = d.tree.get(path)
+          return [path, rows ? filtered(rows) : []]
+        }),
+      )}
       active={d.selectedPath ?? ''}
       select={(item) => {
         if ((directory(item) || item.presentation === 'folder') && item.path === d.selectedPath)
           d.toggle(item)
         else d.select(item)
       }}
-      dragFile={d.mode === 'canvas' ? (file, transfer) => dragFile(transfer, file.path) : undefined}
-      toggle={item=>item.hostedTree?setVirtual(paths=>paths.includes(item.path)?paths.filter(p=>p!==item.path):[...paths,item.path]):d.toggle(item)}
-      selected={d.picked.size > 1 ? new Set(d.picked.keys()) : undefined}
-      onPick={d.pick}
-      actions={d.actions}
+      selection={d.selection}
+      toggle={(item) =>
+        item.hostedTree
+          ? setVirtual((paths) =>
+              paths.includes(item.path)
+                ? paths.filter((p) => p !== item.path)
+                : [...paths, item.path],
+            )
+          : d.toggle(item)
+      }
+      actions={(item) => () => d.actions(item,true)}
     />
   )
 }
+// State messages clone item objects. Compare their fields and keep callbacks current
+// without rebuilding the tooltip and close control for every inactive tab.
+function createTabLabel() {
+  return React.memo(
+    function TabLabel({
+      item,
+      selected,
+      dirty,
+      activeRef,
+      events,
+    }: {
+      item: Item
+      selected: boolean
+      dirty: boolean
+      activeRef?: React.RefObject<HTMLDivElement | null>
+      events: React.RefObject<Pick<Desk, 'select' | 'close'>>
+    }) {
+      const t = useLabels()
+      const name = item.path ? item.name : t('Explorer')
+      return (
+        <div ref={activeRef} data-active={selected} className="tab">
+          <Button
+            variant="unstyled"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => events.current.select(item, 'tab')}
+            tooltip={item.path || 'Explorer'}
+          >
+            <FileIcon item={item} size={14} />
+            <span className="truncate">{name}</span>
+            {dirty ? ' •' : ''}
+          </Button>
+          <IconButton label={t('Close ') + name} onClick={() => events.current.close(item.path)}>
+            <X size={14} />
+          </IconButton>
+        </div>
+      )
+    },
+    (a, b) =>
+      a.selected === b.selected &&
+      a.dirty === b.dirty &&
+      a.activeRef === b.activeRef &&
+      a.events === b.events &&
+      Object.keys(a.item).length === Object.keys(b.item).length &&
+      Object.entries(a.item).every(
+        ([key, value]) => Object.hasOwn(b.item, key) && b.item[key as keyof Item] === value,
+      ),
+  )
+}
+
 function TabBar() {
+  const [TabLabel] = useState(createTabLabel)
   const d = useDesk(),
     s = useStudio()
   const current = useRef<HTMLDivElement>(null)
+  const events = useRef({ select: d.select, close: d.close })
+  React.useLayoutEffect(() => {
+    events.current = { select: d.select, close: d.close }
+  })
   useEffect(() => {
     const tab = current.current
     const list = tab?.parentElement
@@ -1384,31 +1761,15 @@ function TabBar() {
         className="tabs"
         style={{ '--tab-count': d.tabs.length } as React.CSSProperties}
       >
-        {d.tabs.map((i) => (
-          <div
-            key={i.path}
-            ref={i.path === d.active.path ? current : undefined}
-            data-active={i.path === d.selectedPath}
-            className="tab"
-          >
-            <Button
-              variant="unstyled"
-              role="tab"
-              aria-selected={i.path === d.selectedPath}
-              onClick={() => d.select(i, 'tab')}
-              tooltip={i.path || 'Explorer'}
-            >
-              <FileIcon item={i} size={14} />
-              <span className="truncate">{i.path ? i.name : currentText('Explorer')}</span>
-              {d.isDirty(i) ? ' •' : ''}
-            </Button>
-            <IconButton
-              label={currentText('Close ') + (i.path ? i.name : currentText('Explorer'))}
-              onClick={() => d.close(i.path)}
-            >
-              <X size={14} />
-            </IconButton>
-          </div>
+        {d.tabs.map((item) => (
+          <TabLabel
+            key={item.path}
+            item={item}
+            events={events}
+            selected={item.path === d.selectedPath}
+            dirty={d.isDirty(item)}
+            activeRef={item.path === d.active.path ? current : undefined}
+          />
         ))}
       </div>
       <MoreMenu
@@ -1514,15 +1875,19 @@ function Gallery({ item }: { item: Item }) {
         ))}
       </div>
       {item.projectState && !['directory', 'resolved'].includes(item.projectState) && (
-        <InlineMessage className="flex flex-wrap items-center gap-2 p-2 text-sm" as="div" kind="status">
+        <InlineMessage
+          className="flex flex-wrap items-center gap-2 p-2 text-sm"
+          as="div"
+          kind="status"
+        >
           {currentText(
             (
               {
-                denied: "Project entry restricted",
-                unsupported: "Unsupported project manifest",
-                incomplete: "Incomplete project structure",
-                conflict: "Choose a project type",
-                unavailable: "Project type unavailable",
+                denied: 'Project entry restricted',
+                unsupported: 'Unsupported project manifest',
+                incomplete: 'Incomplete project structure',
+                conflict: 'Choose a project type',
+                unavailable: 'Project type unavailable',
               } as Record<string, string>
             )[item.projectState],
           )}
@@ -1535,13 +1900,13 @@ function Gallery({ item }: { item: Item }) {
             ))}
           {!s.readonly && item.projectPreference && (
             <Button onClick={() => d.chooseProject(item, null)}>
-              {currentText("Reset project type")}
+              {currentText('Reset project type')}
             </Button>
           )}
         </InlineMessage>
       )}
       <div className="heading">
-        <h1>{item.path ? item.name : currentText("Explorer")}</h1>
+        <h1>{item.path ? item.name : currentText('Explorer')}</h1>
         <div className="grow" />
         <Toolbar>
           {item.project && item.browseFolder && !item.guarded && !item.blocked && (
@@ -1558,7 +1923,7 @@ function Gallery({ item }: { item: Item }) {
               Return to project view
             </Button>
           )}
-          <IconButton label={"Change sort order"} aria-pressed={order} onClick={() => sort(!order)}>
+          <IconButton label={'Change sort order'} aria-pressed={order} onClick={() => sort(!order)}>
             <ArrowDownAZ />
           </IconButton>
           <Tabs.Root
@@ -1581,7 +1946,7 @@ function Gallery({ item }: { item: Item }) {
         <DirectoryStatus rows={rows} />
       ) : (
         !rows.length && (
-          <EmptyState className="min-h-64 h-[70%]" icon={<FolderOpen />} title={"Empty folder"}>
+          <EmptyState className="min-h-64 h-[70%]" icon={<FolderOpen />} title={'Empty folder'}>
             Create files or folders here
           </EmptyState>
         )
@@ -1589,48 +1954,52 @@ function Gallery({ item }: { item: Item }) {
       {(['folder', 'project', 'file'] as const).map((k) => {
         const group = (rows ?? []).filter((i) => type(i) === k)
         if (!group.length) return null
+        if (order) group.reverse()
         return (
           <section key={k}>
             <h2>
-              {currentText({ folder: "Folder", project: "Project", file: "Files" }[k])}{' '}
+              {currentText({ folder: 'Folder', project: 'Project', file: 'Files' }[k])}{' '}
               <small>{group.length}</small>
             </h2>
-            <div className={grid ? 'grid-items' : 'line-items'}>
-              {(order ? group.reverse() : group).map((i) => (
-                <div key={i.path} className={'resource ' + k}>
-                  <MoreMenu
-                    context
-                    items={d.actions(i)}
-                    trigger={
-                      <Button
-                        variant="unstyled"
-                        data-tree-path={i.path}
-                        tooltip={i.name}
-                        onClick={() => d.select(i)}
-                      >
-                        {k === 'project' && grid ? (
-                          <ProjectCard item={i} />
-                        ) : (
-                          <>
-                            <FileIcon item={i} size={grid ? 25 : 19} />
-                            <span
-                              className={
-                                grid
-                                  ? 'min-w-0 whitespace-normal [overflow-wrap:anywhere]'
-                                  : 'truncate'
-                              }
-                            >
-                              {i.name}
-                            </span>
-                          </>
-                        )}
-                      </Button>
-                    }
-                  />
-                  <MoreMenu label={i.name + " More"} items={d.actions(i)} />
-                </div>
-              ))}
-            </div>
+            <WindowedItems className={grid ? 'grid-items' : 'line-items'} count={group.length}>
+              {(index) => {
+                const i = group[index]
+                return (
+                  <div key={i.path} className={'resource ' + k}>
+                    <MoreMenu
+                      context
+                      items={() => d.actions(i)}
+                      trigger={
+                        <Button
+                          variant="unstyled"
+                          data-tree-path={i.path}
+                          tooltip={i.name}
+                          onClick={() => d.select(i)}
+                        >
+                          {k === 'project' && grid ? (
+                            <ProjectCard item={i} />
+                          ) : (
+                            <>
+                              <FileIcon item={i} size={grid ? 25 : 19} />
+                              <span
+                                className={
+                                  grid
+                                    ? 'min-w-0 whitespace-normal [overflow-wrap:anywhere]'
+                                    : 'truncate'
+                                }
+                              >
+                                {i.name}
+                              </span>
+                            </>
+                          )}
+                        </Button>
+                      }
+                    />
+                    <MoreMenu label={i.name + ' More'} items={() => d.actions(i)} />
+                  </div>
+                )
+              }}
+            </WindowedItems>
           </section>
         )
       })}

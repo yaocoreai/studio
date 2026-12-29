@@ -2,6 +2,7 @@ import { decode } from './formats'
 import { Exchange } from './exchange'
 import { useLayoutEffect, useEffect, useRef, useState } from 'react'
 import {
+  createResourceId,
   Slot,
   useExtensionActions,
   editHistory,
@@ -21,6 +22,7 @@ import {
   ActionTooltip, InlineMessage,
   useLabels,
   LoadingState,
+  Spinner,
   Button,
   Input,
   IconButton,
@@ -251,7 +253,7 @@ function Editor({
     const children = parent.children.slice()
     const i = sibling ? path[path.length - 1] + 1 : children.length
     children.splice(i, 0, {
-      ...(root.id ? { id: crypto.randomUUID() } : {}),
+      ...(root.id ? { id: createResourceId() } : {}),
       title: t('New topic'),
       children: [],
     })
@@ -815,9 +817,9 @@ function Editor({
             {readonly
               ? t('Read only')
               : reading
-                ? t('Refreshing…')
+                ? <span className="inline-flex items-center gap-1"><Spinner label={t('Refreshing…')} /><span aria-hidden>{t('Refreshing…')}</span></span>
                 : busy
-                  ? t('Saving…')
+                  ? <span className="inline-flex items-center gap-1"><Spinner label={t('Saving…')} /><span aria-hidden>{t('Saving…')}</span></span>
                   : dirty
                     ? t('Unsaved')
                     : ''}

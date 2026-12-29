@@ -36,7 +36,7 @@ test(
           env: { ...process.env, HOME: home, NODE_PATH: resolve('node_modules') },
         },
       )
-    run(false, 'extension', 'create', 'runner')
+    run(false, 'extension', 'create', 'runner', '--standalone')
     const file = join(cwd, 'runner/plugin.json')
     const meta = JSON.parse(fs.readFileSync(file))
     fs.writeFileSync(

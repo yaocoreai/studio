@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
 import { FileArchive } from 'lucide-react'
-import { readStream, useData, type Item } from '@studio/sdk'
+import { readStream, useQuery, type Item } from '@studio/sdk'
 import { ErrorState, FileIcon, LoadingState } from '@studio/ui'
 import { FileFrame } from './file-frame'
 
@@ -26,10 +26,13 @@ export function FileDetails({ item, size }: { item: Item; size: number }) {
 }
 
 export function FileSummary({ item, kind = 'file' }: { item: Item; kind?: string }) {
-  const { data: size, error } = useData(async (signal) => {
-    if (item.sourceBlob) return item.sourceBlob.size
-    return (await readStream(item.path, { end: 0, signal })).size
-  }, [item.path, item.sourceBlob])
+  const { data, error } = useQuery({
+    key: ['file-size', item.path],
+    enabled: !item.sourceBlob,
+    files: [item.path],
+    query: async signal => (await readStream(item.path, { end: 0, signal })).size,
+  })
+  const size = item.sourceBlob?.size ?? data
   if (error) return <ErrorState>{error}</ErrorState>
   if (size == null) return <LoadingState>Reading…</LoadingState>
   return (

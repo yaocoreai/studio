@@ -4,13 +4,15 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { EventEmitter } from 'node:events'
+import { Agent, request as httpRequest } from 'node:http'
+import { connect } from 'node:net'
+import { EventEmitter, once } from 'node:events'
 import { execFileSync } from 'node:child_process'
 import { environment, base } from '../../packages/services/environment.mjs'
 import { serve } from '../../packages/server/index.mjs'
 import { controlChannel, desktopInstances, discover } from '../../packages/services/control.mjs'
 import { hash } from '../../packages/services/files.mjs'
-import { rememberFolder, readFolders } from '../../packages/services/recent-folders.mjs'
+import { rememberFolder, readFolders, waitForFolderChange } from '../../packages/services/recent-folders.mjs'
 import {
   manageFolders,
   appCommand,
@@ -28,6 +30,28 @@ function isolate(t) {
   })
   return home
 }
+
+test('Folder menus reconcile missed file events and release watchers on disconnect', async (t) => {
+  const home = isolate(t)
+  rememberFolder(home, readFolders().version)
+  const response = new EventEmitter()
+  let closed = 0
+  const watch = t.mock.method(fs, 'watch', () =>
+    Object.assign(new EventEmitter(), { close() { closed++ } }),
+  )
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const pending = waitForFolderChange(readFolders().version, response)
+  const other = join(home, 'other')
+  fs.mkdirSync(other)
+  rememberFolder(other, readFolders().version)
+  t.mock.timers.tick(2000)
+  assert.equal(await pending, true)
+  const disconnected = waitForFolderChange(readFolders().version, response)
+  response.emit('close')
+  assert.equal(await disconnected, false)
+  assert.equal(response.listenerCount('close'), 0)
+  assert.equal(closed, watch.mock.callCount())
+})
 
 test(
   'macOS launcher installs explicitly, quotes paths and preserves foreign files',
@@ -142,7 +166,7 @@ test('only the app tab follows authenticated one-use explorer navigation', async
           ...extra,
         })
       ).control
-    return { root, call, tab, poll, ...(await discover(root)) }
+    return { root, call, tab, poll, server: app.server, token, ...(await discover(root)) }
   }
   const a = await start('Alpha'),
     b = await start('Beta'),
@@ -207,6 +231,32 @@ test('only the app tab follows authenticated one-use explorer navigation', async
   assert.equal(await a.poll({ session }), undefined)
   assert.equal(await call({ action: 'default', id: beta.id, version: 'bad' }), undefined)
   assert.equal(await call({ action: 'switch', id: 'bad', version }), undefined)
+  // Keep a subscription and a partially received control request across retirement.
+  // A long keep-alive timeout makes waiting for the client to disconnect observable.
+  a.server.keepAliveTimeout = 60000
+  // Chromium can preconnect without ever sending a first HTTP request.
+  const preconnect = connect(a.status.port, '127.0.0.1')
+  t.after(() => preconnect.destroy())
+  await once(preconnect, 'connect')
+  const disconnected = once(preconnect, 'close')
+  const agent = new Agent({ keepAlive: true })
+  t.after(() => agent.destroy())
+  const post = (path) => httpRequest(a.url + path, {
+    method: 'POST', agent, headers: { origin: a.url, 'x-studio': a.token },
+  })
+  const watch = post('/watch')
+  const subscribed = once(watch, 'response')
+  watch.end()
+  const [stream] = await subscribed
+  stream.resume()
+  const ended = once(stream, 'end')
+  const late = post('/api')
+  const answered = once(late, 'response')
+  late.write('{"op":"controlWait","args":')
+  const upload = post('/upload?path=handoff.txt')
+  const uploaded = once(upload, 'response')
+  upload.write('before ')
+  const closed = once(a.server, 'close')
   const message = await call({ action: 'switch', id: beta.id, version })
   assert.equal(message.destination, b.status.port)
   assert.equal(readFolders().recent[0], a.root)
@@ -252,6 +302,22 @@ test('only the app tab follows authenticated one-use explorer navigation', async
   assert.ok(await b.call('appClaim', { ticket: message.ticket, mode: 'browser' }))
   assert.equal(readFolders().recent[0], b.root)
   assert.equal((await discover(a.root)).status.appFocus, null)
+  const timeout = AbortSignal.timeout(27500)
+  const expired = new Promise((_, reject) =>
+    timeout.addEventListener('abort', () => reject(Error('Desktop server did not retire'))),
+  )
+  await Promise.race([ended, expired])
+  late.end(JSON.stringify({ tab: randomUUID() }) + '}')
+  const [answer] = await Promise.race([answered, expired])
+  answer.resume()
+  assert.equal(answer.statusCode, 503)
+  upload.end('after')
+  const [saved] = await Promise.race([uploaded, expired])
+  saved.resume()
+  assert.equal(saved.statusCode, 200)
+  assert.equal(fs.readFileSync(join(a.root, 'handoff.txt'), 'utf8'), 'before after')
+  await Promise.race([Promise.all([closed, disconnected]), expired])
+  assert.equal(b.server.listening, true)
 })
 
 test('leaving closes the notification stream and retires unused instances', async (t) => {

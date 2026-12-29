@@ -10,11 +10,16 @@ import { chromium } from 'playwright-core'
 import { discover } from '../../packages/services/control.mjs'
 
 assert.equal(process.platform, 'darwin')
-const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-mac-'))
+const temporary = fs.realpathSync(tmpdir())
+const home = fs.mkdtempSync(join(temporary, 'studio-mac-'))
 process.env.HOME = process.env.TMPDIR = home
 for (const key in process.env) if (key.startsWith('STUDIO_')) delete process.env[key]
 const run = (cmd, ...args) =>
-  execFileSync(cmd, args, { encoding: 'utf8', timeout: 120000, stdio: 'pipe' }).trim()
+  execFileSync(cmd, args, {
+    encoding: 'utf8',
+    timeout: cmd === 'npm' && args[0] === 'pack' ? 240000 : 120000,
+    stdio: 'pipe',
+  }).trim()
 const folder = join(home, "Alpha's \u793a\u4f8b")
 fs.mkdirSync(folder)
 const file = join(folder, 'fixture #1.md')
@@ -22,6 +27,86 @@ fs.writeFileSync(file, '# Desktop fixture')
 const uri = 'studio://file' + file.split('/').map(encodeURIComponent).join('/')
 const dialog = join(home, 'dialog')
 const cli = (...args) => run(join(home, 'node_modules/.bin/studio'), ...args)
+async function checkResourceLink(url, browser) {
+  const before = controls().map(row => row.pid).sort()
+  const result = JSON.parse(cli('open', 'fixture #1.md', '-w', folder, '--no-open', '--json'))
+  assert.equal(result.reused, true)
+  assert.equal(result.url, new URL(url).origin)
+  assert.deepEqual(controls().map(row => row.pid).sort(), before)
+  const link = result.resources[0].url
+  assert.equal(new URL(link).origin, result.url)
+  assert(!link.includes('launch='))
+  if (!browser) return
+  const debug = await browser.newPage()
+  try {
+    await debug.goto(link)
+    await debug.frameLocator('iframe[data-plugin=layout]')
+      .frameLocator('iframe[data-plugin=explorer][data-surface=page]')
+      .frameLocator('iframe[data-plugin=files]:visible')
+      .getByRole('heading', { name: 'Desktop fixture' }).waitFor()
+  } finally {
+    await debug.close()
+  }
+}
+
+async function checkLivePlugin(url, page) {
+  await checkResourceLink(url, page && browser)
+  const id = page ? 'signed-probe' : 'window-probe'
+  const local = join(folder, '.studio')
+  const lock = join(local, 'extensions.lock.json')
+  assert(!fs.existsSync(lock))
+  const extension = (...args) =>
+    execFileSync(process.execPath, [
+      '--import', new URL('../fixtures/install-terminal.mjs', import.meta.url).href,
+      join(home, 'node_modules/@yaocoreai/studio/packages/cli/index.mjs'),
+      'extension', ...args, '--local',
+    ], { cwd: folder, env: { ...process.env, TMPDIR: temporary }, timeout: 120000, stdio: 'pipe' })
+  extension('create', id)
+  const manifest = join(local, 'plugins', id, 'plugin.json')
+  const origin = new URL(url).origin
+  // Synchronous deployment can outlast the server's keep-alive timeout.
+  const token = (await (await fetch(origin, { headers: { connection: 'close' } })).text()).match(/name="studio" content="([^"]+)"/)[1]
+  const find = value => value.plugins.find(plugin => plugin.id === id)
+  async function snapshot() {
+    const response = await fetch(origin + '/api', {
+      method: 'POST',
+      headers: { origin, 'x-studio': token, connection: 'close' },
+      body: JSON.stringify({ op: 'bootstrap' }),
+    })
+    assert.equal(response.status, 200)
+    return find((await response.json()).value)
+  }
+  assert.equal(await snapshot(), undefined)
+  const frame = await page?.locator('iframe[data-plugin=layout]').elementHandle()
+  let generation
+  for (const title of ['First', 'Updated', null]) {
+    if (title) {
+      fs.writeFileSync(manifest, JSON.stringify({
+        id, title, apiVersion: 1, type: 'plugin', version: '1.0.0',
+      }))
+      extension('deploy', id, '--yes')
+    } else extension('uninstall', id, '--yes')
+    const matches = plugin => title
+      ? plugin?.active && plugin.title === title && plugin.installationScope === 'local'
+      : !plugin
+    if (page) {
+      await page.waitForResponse(async response =>
+        response.url() === origin + '/api' && response.request().postDataJSON()?.op === 'bootstrap' &&
+        matches(find((await response.json()).value)))
+      assert(await frame.evaluate(element => element.isConnected))
+    }
+    const plugin = await snapshot()
+    assert(matches(plugin))
+    if (title) {
+      assert.notEqual(plugin.generation, generation)
+      generation = plugin.generation
+    }
+  }
+  fs.unlinkSync(lock)
+  assert.equal(await snapshot(), undefined)
+  console.log('Live deployment, update and uninstall passed', id)
+}
+
 let finder
 function launch(app, target, choice) {
   if (finder) return finder.launch(app, target)
@@ -168,6 +253,7 @@ try {
     assert.equal(value.root, name === 'URI folder' ? external : target ? folder : '')
     if (choice) assert.equal(value.home, join(home, '.studio'))
     if (target === file || target === uri) assert.equal(value.name, 'fixture #1.md')
+    if (!finder && target === folder) await checkLivePlugin(url)
     if (finder) await cleanup()
   }
   if (!finder) {
@@ -264,6 +350,7 @@ try {
         .first()
         .waitFor()
       if (target === folder) {
+        if (!finder) await checkLivePlugin(url, page)
         await layout.getByRole('tab', { name: 'Explorer' }).click()
         await explorer.getByRole('treeitem', { name: 'fixture #1.md', exact: true }).waitFor()
       }

@@ -75,3 +75,41 @@ export function droppedFile(transfer: DataTransfer): string {
     ? ''
     : path
 }
+
+const filesType = 'application/x-studio-files'
+/** Drag only paths. Receivers must resolve and authorize them before use. */
+export function dragFiles(transfer: DataTransfer, paths: string[], scope: string) {
+  transfer.effectAllowed = 'copyMove'
+  transfer.setData(filesType, JSON.stringify({ paths, scope }))
+}
+export function hasFileDrag(transfer: DataTransfer) {
+  return transfer.types.includes(filesType)
+}
+export function droppedFiles(transfer: DataTransfer) {
+  const payload = transfer.getData(filesType)
+  if (!payload) {
+    const path = droppedFile(transfer)
+    return { paths: path ? [path] : [], scope: '' }
+  }
+  try {
+    const { paths, scope } = JSON.parse(payload)
+    if (
+      typeof scope === 'string' &&
+      Array.isArray(paths) &&
+      paths.length &&
+      paths.every(
+        (p) =>
+          typeof p === 'string' &&
+          !/[\\\x00-\x1f]/.test(p) &&
+          p
+            .replace(/^\//, '')
+            .split('/')
+            .every((part) => part && part !== '.' && part !== '..'),
+      )
+    )
+      return { paths: [...new Set<string>(paths)], scope }
+  } catch {
+    // A malformed group must not turn into a different single-file operation.
+  }
+  return { paths: [] as string[], scope: '' }
+}

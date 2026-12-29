@@ -1,3 +1,9 @@
+import { statusIcons, type StatusTone } from './status'
+export type { StatusTone } from './status'
+import { useTreeSelection } from './tree-selection'
+export { useTreeSelection }
+import { WindowedItems, focusTreeTarget, windowThreshold } from './windowed-items'
+export { WindowedItems } from './windowed-items'
 import { Copy, Sparkles } from 'lucide-react'
 import { StatusBar } from './workbench'
 import { useResources, toFileUri, resourceAddress, aiInstructions, copyText } from '@studio/sdk'
@@ -87,13 +93,16 @@ export function ActionTooltip({
 
 /** Inline validation and status text, distinct from transient notifications. */
 export function InlineMessage({
-  kind, as: Tag = 'div', className, children, ...props
+  kind, tone, as: Tag = 'div', className, children, ...props
 }: React.HTMLAttributes<HTMLElement> & {
   kind: 'alert' | 'status'
+  tone?: StatusTone
   as?: 'small' | 'p' | 'span' | 'div'
 }) {
+  const Icon = tone && statusIcons[tone]
   return (
-    <Tag {...props} role={kind} className={clsx('wrap-anywhere', kind === 'alert' && 'text-destructive', className)}>
+    <Tag {...props} role={kind} data-tone={tone} className={clsx('wrap-anywhere', tone ? 'ui-status' : kind === 'alert' && 'text-destructive', className)}>
+      {Icon && <Icon aria-hidden size={16} />}
       {children}
     </Tag>
   )
@@ -189,6 +198,7 @@ export function IconButton({
 export { useCanvasZoom } from './canvas-zoom'
 
 export function CanvasWindowHeader({
+  actions,
   title,
   maximized,
   onToggle,
@@ -196,6 +206,7 @@ export function CanvasWindowHeader({
   closeDisabled,
   onClose,
 }: {
+  actions?: React.ReactNode
   title: string
   maximized: boolean
   onToggle: () => void
@@ -211,6 +222,7 @@ export function CanvasWindowHeader({
       <ActionTooltip label={title}>
         <span className="truncate">{title}</span>
       </ActionTooltip>
+      {actions}
       <IconButton label={maximized ? 'Restore window' : 'Maximize window'} onClick={onToggle}>
         {maximized ? <Minimize2 /> : <Maximize2 />}
       </IconButton>
@@ -307,31 +319,13 @@ function Submenu({ action, context }: { action: Action; context: boolean }) {
     </Sub>
   )
 }
-/**
- * Present the same actions in a toolbar or a context menu. Use a single element as the context trigger.
- * @example
- * <MoreMenu context items={actions} trigger={<Button>Open</Button>} />
- */
-export function MoreMenu({
-  items,
-  label,
-  trigger,
-  context = false,
-  align = 'end',
-}: {
-  items: Action[]
-  label?: string
-  trigger?: React.ReactNode
-  context?: boolean
-  align?: 'start' | 'end'
-}) {
-  const t = useLabels()
+// Build menu elements only when the portal mounts, especially in large trees.
+function MenuEntries({ items, context }: { items: Action[] | (() => Action[]); context: boolean }) {
   const translate = useTranslation()
   const { Sub, SubTrigger, SubContent, Item, CheckItem, Portal } = menuParts(context)
-  if (!items.length) return context ? <>{trigger}</> : null
-  const entries = (
+  return (
     <>
-      {items.map((a, i) =>
+      {(typeof items === 'function' ? items() : items).map((a, i) =>
         a.separator ? (context ? <UI.ContextMenuSeparator key={i}/> : <UI.DropdownMenuSeparator key={i}/>) : a.children?.length ? (
           <Sub key={i}>
             <SubTrigger disabled={a.disabled}>{translate(a.title)}</SubTrigger>
@@ -365,6 +359,30 @@ export function MoreMenu({
       )}
     </>
   )
+}
+
+/**
+ * Present the same actions in a toolbar or a context menu. Use a single element as the context trigger.
+ * For large lists, pass a function returning nonempty actions when the menu opens. Pass [] to hide it.
+ * @example
+ * <MoreMenu context items={actions} trigger={<Button>Open</Button>} />
+ */
+export function MoreMenu({
+  items,
+  label,
+  trigger,
+  context = false,
+  align = 'end',
+}: {
+  items: Action[] | (() => Action[])
+  label?: string
+  trigger?: React.ReactNode
+  context?: boolean
+  align?: 'start' | 'end'
+}) {
+  const t = useLabels()
+  if (Array.isArray(items) && !items.length) return context ? <>{trigger}</> : null
+  const entries = <MenuEntries items={items} context={context} />
   if (context)
     return (
       <UI.ContextMenu>
@@ -396,7 +414,7 @@ export function MoreMenu({
   )
 }
 type DialogProps = React.PropsWithChildren<{
-  title: string
+  title: React.ReactNode
   open: boolean
   onOpenChange: (open: boolean) => void
 }>
@@ -405,8 +423,13 @@ export function Modal(props: DialogProps & { wide?: boolean }) {
   return <DialogSurface {...props} />
 }
 
+type SheetEvents = Pick<
+  React.ComponentProps<typeof Dialog.Content>,
+  'onPointerDownOutside' | 'onFocusOutside' | 'onInteractOutside' | 'onCloseAutoFocus'
+>
+
 /** A side panel sharing Modal focus restoration, Escape and pending-form behavior. */
-export function Sheet({ side = 'right', ...props }: DialogProps & { side?: 'left' | 'right' }) {
+export function Sheet({ side = 'right', ...props }: DialogProps & SheetEvents & { side?: 'left' | 'right' }) {
   return <DialogSurface {...props} side={side} />
 }
 
@@ -417,7 +440,11 @@ function DialogSurface({
   children,
   wide = false,
   side,
-}: DialogProps & { wide?: boolean; side?: 'left' | 'right' }) {
+  onPointerDownOutside,
+  onFocusOutside,
+  onInteractOutside,
+  onCloseAutoFocus,
+}: DialogProps & SheetEvents & { wide?: boolean; side?: 'left' | 'right' }) {
   const t = useLabels()
   const translate = useTranslation()
   const before = useRef<HTMLElement | null>(null)
@@ -445,8 +472,12 @@ function DialogSurface({
             event.preventDefault()
             ;(field ?? dialog).focus({ preventScroll: true })
           }}
+          onPointerDownOutside={onPointerDownOutside}
+          onFocusOutside={onFocusOutside}
+          onInteractOutside={onInteractOutside}
           onCloseAutoFocus={(e) => {
-            if (before.current?.isConnected) {
+            onCloseAutoFocus?.(e)
+            if (!e.defaultPrevented && before.current?.isConnected) {
               e.preventDefault()
               before.current.focus()
             }
@@ -462,7 +493,7 @@ function DialogSurface({
           aria-describedby={undefined}
         >
           <header>
-            <Dialog.Title>{translate(title)}</Dialog.Title>
+            <Dialog.Title>{typeof title==='string'?translate(title):title}</Dialog.Title>
             <Dialog.Close asChild>
               <IconButton disabled={!!pending} label={t('Close')}>
                 <X />
@@ -520,23 +551,29 @@ export function StatusOverlay({ children }: React.PropsWithChildren) {
     </div>
   )
 }
-export function Icon({name,size=18,label,children}:{name:string;size?:number;label?:string;children?:React.ReactNode}){
-  const {registry,config}=useStudio()
-  const pack=registry.get('ui.icons').find(row=>row.owner+':'+row.id===config.iconId)
-  const path=pack?.paths?.[name]
+function useIcons() {
+  const { registry, config } = useStudio()
+  return React.useMemo(() => ({
+    registry,
+    paths: registry.get('ui.icons').find(row => row.owner + ':' + row.id === config.iconId)?.paths,
+  }), [registry, config.iconId])
+}
+type Icons = ReturnType<typeof useIcons>
+type IconProps = { name: string; size?: number; label?: string; children?: React.ReactNode }
+export function Icon(props: IconProps) {
+  return <Glyph {...props} icons={useIcons()} />
+}
+function Glyph({ icons, name, size = 18, label, children }: IconProps & { icons: Icons }) {
+  const path = icons.paths?.[name]
   if(typeof path!=='string')return children??<File size={size} aria-label={label}/>
   return <svg width={size} height={size} aria-label={label} aria-hidden={!label} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}><path d={path}/></svg>
 }
-export function FileIcon({
-  item,
-  open = false,
-  size = 18,
-}: {
-  item: Item
-  open?: boolean
-  size?: number
-}) {
-  const { registry } = useStudio()
+type FileIconProps = { item: Item; open?: boolean; size?: number }
+export function FileIcon(props: FileIconProps) {
+  return <FileGlyph {...props} icons={useIcons()} />
+}
+function FileGlyph({ icons, item, open = false, size = 18 }: FileIconProps & { icons: Icons }) {
+  const { registry } = icons
   const kind = item.project ? 'project' : item.dir ? 'folder' : 'file'
   const Custom = registry.get(kind + '.icon', { item })[0]?.view
   if (Custom) return <Custom size={size} item={item} />
@@ -558,11 +595,11 @@ export function FileIcon({
             '.css': FileType2,
           } as any
         )[item.ext] || File
-  return <Icon name={item.dir&&open?'folder-open':kind} size={size}>{React.createElement(glyph, {
+  return <Glyph icons={icons} name={item.dir&&open?'folder-open':kind} size={size}>{React.createElement(glyph, {
     size,
     fill: item.dir ? 'var(--yellow)' : 'none',
     className: item.dir ? 'folder-icon' : 'file-icon',
-  })}</Icon>
+  })}</Glyph>
 }
 export function Splitter({
   label,
@@ -613,6 +650,7 @@ export function FileTree({
   expanded,
   active,
   selected,
+  selection,
   onPick,
   select,
   toggle,
@@ -625,123 +663,270 @@ export function FileTree({
   items: Item[]
   expanded: Record<string, Item[]>
   active: string
+  selection?: ReturnType<typeof useTreeSelection>
   selected?: Set<string>
   onPick?: (item: Item, multi: boolean) => void
   select: (i: Item) => void
   toggle: (i: Item) => void
-  actions: (i: Item) => Action[]
+  actions: (i: Item) => Action[] | (() => Action[])
   dragFile?: (item: Item, transfer: DataTransfer) => void
   depth?: number
   compactRootFiles?: boolean
-  renderBranch?: (item:Item,depth:number)=>React.ReactNode
+  renderBranch?: (item: Item, depth: number) => React.ReactNode
 }) {
   const t = useLabels()
-  const expandable = (item: Item) => item.dir && (!item.project || item.presentation === 'folder' || (!!renderBranch && item.hostedTree===true))
+  const icons = useIcons()
+  const handlers = useRef({ select, selection, onPick, toggle, actions, dragFile })
+  React.useLayoutEffect(() => {
+    handlers.current = { select, selection, onPick, toggle, actions, dragFile }
+  })
+  React.useLayoutEffect(() => {
+    if (!depth && selection) selection.sync(items, expanded, active)
+  }, [items, expanded, depth, selection, active])
+  const expandable = (item: Item) =>
+    item.dir &&
+    (!item.project ||
+      item.presentation === 'folder' ||
+      (!!renderBranch && item.hostedTree === true))
   const reserveToggle = !compactRootFiles || items.some(expandable)
+  function row(index: number, shown = false) {
+    const item = items[index]
+    const menu = actions(item)
+    return (
+      <TreeRow
+        key={'item:' + item.path}
+        item={item}
+        icons={icons}
+        depth={depth}
+        position={index + 1}
+        total={items.length}
+        folder={expandable(item)}
+        shown={shown}
+        picked={
+          selection?.explicit && selection.selected.size
+            ? selection.selected.has(item.path)
+            : selected?.size
+              ? selected.has(item.path)
+              : active === item.path
+        }
+        reserveToggle={reserveToggle}
+        draggable={selection ? selection.eligible(item) : !!dragFile}
+        handlers={handlers}
+        eager={Array.isArray(menu) ? menu : undefined}
+      />
+    )
+  }
+  // Keep expanded branches and hosted trees mounted. Virtualize flat sibling runs.
+  const content: React.ReactNode[] = []
+  function run(start: number, end: number) {
+    if (end - start > windowThreshold) {
+      content.push(
+        <WindowedItems key={'run:' + start} count={end - start}>
+          {(offset) => row(start + offset)}
+        </WindowedItems>,
+      )
+    } else {
+      for (let i = start; i < end; i++) content.push(row(i))
+    }
+  }
+  let start = 0
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]
+    if (!expandable(item) || !Object.hasOwn(expanded, item.path) || !expanded[item.path]) continue
+    run(start, index)
+    content.push(row(index, true))
+    content.push(
+      <React.Fragment key={'branch:' + item.path}>
+        {item.hostedTree && renderBranch ? (
+          renderBranch(item, depth + 1)
+        ) : (
+          <FileTree
+            selection={selection}
+            selected={selected}
+            onPick={onPick}
+            items={expanded[item.path]}
+            {...{
+              renderBranch,
+              expanded,
+              active,
+              select,
+              toggle,
+              actions,
+              dragFile,
+              depth: depth + 1,
+            }}
+          />
+        )}
+      </React.Fragment>,
+    )
+    start = index + 1
+  }
+  run(start, items.length)
   return (
-    <div aria-label={depth ? undefined : t('File tree')} role={depth ? 'group' : 'tree'}>
-      {items.map((i) => {
-        const folder = expandable(i),
-          shown = Object.hasOwn(expanded, i.path) && !!expanded[i.path],
-          menu = actions(i)
-        return (
-          <React.Fragment key={i.path}>
-            <div
-              className="tree-row"
-              data-selected={(selected?.size ? selected.has(i.path) : active === i.path)}
-              style={{ paddingLeft: depth * 13 + 3 }}
-              role="treeitem"
-              aria-level={depth + 1}
-              aria-label={i.name}
-              aria-selected={(selected?.size ? selected.has(i.path) : active === i.path)}
-              aria-expanded={folder ? shown : undefined}
-            >
-              {folder ? (
-                <IconButton
-                  label={(shown ? t('Collapse ') : t('Expand ')) + i.name}
-                  className="twist"
-                  onClick={() => toggle(i)}
-                >
-                  <ChevronRight size={14} className={shown ? 'rotate-90' : ''} />
-                </IconButton>
-              ) : reserveToggle ? (
-                <span className="w-5 shrink-0" />
-              ) : null}
-              <MoreMenu
-                context
-                items={menu}
-                trigger={
-                  <Button
-                    variant="unstyled"
-                    className="tree-name"
-                    data-tree-path={i.path}
-                    draggable={!!dragFile && !i.dir && !i.blocked}
-                    onDragStart={(e) => dragFile?.(i, e.dataTransfer)}
-                    tooltip={i.name}
-                    onKeyDown={(e) => {
-                      const nodes = Array.from(
-                        e.currentTarget
-                          .closest('[role=tree]')!
-                          .querySelectorAll<HTMLElement>('.tree-name'),
-                      )
-                      const idx = nodes.indexOf(e.currentTarget)
-                      const targets: Record<string, number> = {
-                        ArrowDown: idx + 1,
-                        ArrowUp: idx - 1,
-                        Home: 0,
-                        End: nodes.length - 1,
-                      }
-                      if (Object.hasOwn(targets, e.key)) {
-                        e.preventDefault()
-                        nodes[targets[e.key]]?.focus()
-                      }
-                      if (e.key === 'ArrowRight' && shown) nodes[idx + 1]?.focus()
-                      if (e.key === 'ArrowLeft' && !shown && depth)
-                        nodes
-                          .slice(0, idx)
-                          .reverse()
-                          .find(
-                            (n) =>
-                              n.closest('[role=treeitem]')?.getAttribute('aria-level') ===
-                              String(depth),
-                          )
-                          ?.focus()
-                      if (
-                        folder &&
-                        ((!shown && e.key === 'ArrowRight') || (shown && e.key === 'ArrowLeft'))
-                      )
-                        toggle(i)
-                    }}
-                    onClick={(e) => { const multi = !!onPick && (e.metaKey || e.ctrlKey); onPick?.(i, multi); if (!multi) select(i) }}
-                  >
-                    <FileIcon item={i} open={shown} />
-                    <span className="truncate">{i.name}</span>
-                  </Button>
-                }
-              />
-              <MoreMenu label={i.name + t(' actions')} items={menu} />
-            </div>
-            {folder && shown && (i.hostedTree && renderBranch ? renderBranch(i,depth+1) :
-              <FileTree selected={selected} onPick={onPick}
-                {...{
-                  items: expanded[i.path],
-                  renderBranch,
-                  expanded,
-                  active,
-                  select,
-                  toggle,
-                  actions,
-                  dragFile,
-                  depth: depth + 1,
-                }}
-              />
-            )}
-          </React.Fragment>
-        )
-      })}
+    <div
+      aria-multiselectable={!depth && selection ? true : undefined}
+      className={!depth && selection ? 'selectable-tree' : undefined}
+      onDragOverCapture={depth ? undefined : selection?.scroll}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) selection?.clear()
+      }}
+      {...(!depth && selection ? selection.destination() : {})}
+      aria-label={depth ? undefined : t('File tree')}
+      role={depth ? 'group' : 'tree'}
+    >
+      {content}
     </div>
   )
 }
+type TreeHandlers = Pick<
+  React.ComponentProps<typeof FileTree>,
+  'selection' | 'select' | 'onPick' | 'toggle' | 'actions' | 'dragFile'
+>
+
+// Keep unchanged rows mounted. Event handlers resolve against the last committed tree.
+const TreeRow = React.memo(function TreeRow({
+  item: i,
+  icons,
+  depth,
+  position,
+  total,
+  folder,
+  shown,
+  picked,
+  reserveToggle,
+  draggable,
+  handlers,
+  eager,
+}: {
+  item: Item
+  depth: number
+  position: number
+  total: number
+  folder: boolean
+  shown: boolean
+  picked: boolean
+  reserveToggle: boolean
+  draggable: boolean
+  icons: Icons
+  handlers: React.RefObject<TreeHandlers>
+  eager?: Action[]
+}) {
+  const t = useLabels()
+  const menu =
+    eager ??
+    (() => {
+      const actions = handlers.current.actions(i)
+      return typeof actions === 'function' ? actions() : actions
+    })
+  return (
+    <div
+      className="tree-row"
+      onContextMenuCapture={() => handlers.current.selection?.context(i)}
+      onPointerDownCapture={(e) => {
+        if ((e.target as Element).closest('.btn.icon:not(.twist)'))
+          handlers.current.selection?.context(i)
+      }}
+      {...handlers.current.selection?.destination(
+        i,
+        folder && !shown ? () => handlers.current.toggle(i) : undefined,
+      )}
+      data-selected={picked}
+      style={{ paddingLeft: depth * 13 + 3 }}
+      role="treeitem"
+      aria-level={depth + 1}
+      aria-posinset={position}
+      aria-setsize={total}
+      aria-label={i.name}
+      aria-selected={picked}
+      aria-expanded={folder ? shown : undefined}
+    >
+      {folder ? (
+        <IconButton
+          label={(shown ? t('Collapse ') : t('Expand ')) + i.name}
+          className="twist"
+          onClick={() => handlers.current.toggle(i)}
+        >
+          <ChevronRight size={14} className={shown ? 'rotate-90' : ''} />
+        </IconButton>
+      ) : reserveToggle ? (
+        <span className="w-5 shrink-0" />
+      ) : null}
+      <MoreMenu
+        context
+        items={menu}
+        trigger={
+          <Button
+            variant="unstyled"
+            className="tree-name"
+            data-tree-path={i.path}
+            draggable={draggable && (!i.dir || !!handlers.current.selection) && !i.blocked}
+            onDragStart={(e) =>
+              handlers.current.selection
+                ? handlers.current.selection.drag(i, e)
+                : handlers.current.dragFile?.(i, e.dataTransfer)
+            }
+            onDragEnd={() => handlers.current.selection?.endDrag()}
+            tooltip={i.name}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && handlers.current.selection) {
+                handlers.current.selection.clear()
+                e.stopPropagation()
+                return
+              }
+              const nodes = Array.from(
+                e.currentTarget
+                  .closest('[role=tree]')!
+                  .querySelectorAll<HTMLElement>('.tree-name, [data-window-gap]'),
+              )
+              const idx = nodes.indexOf(e.currentTarget)
+              const targets: Record<string, number> = {
+                ArrowDown: idx + 1,
+                ArrowUp: idx - 1,
+                Home: 0,
+                End: nodes.length - 1,
+              }
+              if (Object.hasOwn(targets, e.key)) {
+                e.preventDefault()
+                focusTreeTarget(nodes[targets[e.key]], e.key === 'End' || e.key === 'ArrowUp')
+              }
+              if (e.key === 'ArrowRight' && shown) focusTreeTarget(nodes[idx + 1], false)
+              if (e.key === 'ArrowLeft' && !shown && depth)
+                nodes
+                  .slice(0, idx)
+                  .reverse()
+                  .find(
+                    (n) =>
+                      n.closest('[role=treeitem]')?.getAttribute('aria-level') === String(depth),
+                  )
+                  ?.focus()
+              if (
+                folder &&
+                ((!shown && e.key === 'ArrowRight') || (shown && e.key === 'ArrowLeft'))
+              )
+                handlers.current.toggle(i)
+            }}
+            onClick={(e) => {
+              const { onPick, select, selection } = handlers.current
+              if (selection) {
+                const add = e.metaKey || e.ctrlKey
+                selection.pick(i, add, e.shiftKey, true)
+                if (!add && !e.shiftKey) select(i)
+                return
+              }
+              const multi = !!onPick && (e.metaKey || e.ctrlKey)
+              onPick?.(i, multi)
+              if (!multi) select(i)
+            }}
+          >
+            <FileGlyph icons={icons} item={i} open={shown} />
+            <span className="truncate">{i.name}</span>
+          </Button>
+        }
+      />
+      <MoreMenu label={i.name + t(' actions')} items={menu} />
+    </div>
+  )
+})
 export const Input = (p: React.ComponentProps<'input'>) => (
   <UI.Input {...p} className={clsx('input', p.className)} />
 )
@@ -1043,3 +1228,49 @@ export function ResourceProperties({item, close, children}:React.PropsWithChildr
     </div>
   </Sheet>
 }
+
+/** A selectable tile with separate open, selection and menu targets. */
+export function SelectableCard({
+  label, preview, checked, onCheckedChange, onOpen, actions, compact = false, disabled = false,
+}: {
+  label: string
+  preview: React.ReactNode
+  checked: boolean
+  onCheckedChange: (next: boolean) => void
+  onOpen: () => void
+  actions: Action[]
+  compact?: boolean
+  disabled?: boolean
+}) {
+  const t = useLabels()
+  const open = (
+    <Button variant="unstyled" className="ui-tile-open" disabled={disabled}
+      aria-label={label} tooltip={label} onClick={onOpen}>
+      <span className="ui-tile-media">{preview}</span>
+      <span className="truncate">{label}</span>
+    </Button>
+  )
+  return (
+    <div className="ui-tile" data-compact={compact} data-checked={checked}>
+      <MoreMenu context items={actions} trigger={open} />
+      <UI.Checkbox className="ui-tile-check" aria-label={t('Select') + ' ' + label}
+        checked={checked} disabled={disabled} onCheckedChange={value => onCheckedChange(value === true)} />
+      <div className="ui-tile-actions">
+        <MoreMenu items={actions} label={label + t(' actions')} />
+      </div>
+    </div>
+  )
+}
+
+export * from './table'
+export * from './data'
+export { AppForm, AppForm as Form } from './form/form'
+export { AppTable as DataTable } from './table'
+export { AppDataView as DataView, AppDataToolbar as DataToolbar, AppDataFilterForm as DataFilterForm, AppDataPagination as DataPagination } from './data'
+export { FormControlLayer } from './form/registry-context'
+export type * from './form/types'
+export { readDataFilterSearch, writeDataFilterSearch } from './data/data-filter-search'
+
+export { defineAppForm, defineAppFormRegistration } from './form/registry'
+export { lazyFormControl } from './form/lazy-control'
+export { validateDataFilterValues } from './data/data-filter-validation'

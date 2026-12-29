@@ -1,3 +1,6 @@
+import { createResourceId as generateResourceId } from '../contracts/forms.mjs'
+/** Generate a UUID for persisted resource data, without long decimal runs. */
+export const createResourceId: () => string = generateResourceId
 import { formatResourceRange, filePath, fileUri, parseResource } from '../contracts/uri.mjs'
 /** Encode a POSIX absolute path without granting file access. */
 export const toFileUri: (path: string) => string = fileUri
@@ -8,12 +11,14 @@ export const parseStudioUri: (uri: string) => {protocol:string;uri:string} = par
 import { passwordTarget } from '../contracts/keybindings.mjs'
 import { useExtensionCatalog, type PluginDescriptor } from './catalog'
 export * from './catalog'
+export * from './queries'
 export * from './keybindings'
 export {
   useExtensionActions,
   useOverlayLauncher,
   useOverlayForm,
   useExtensionEvent,
+  useExtensionEvents,
   useExtensionContext,
   usePublicAction,
 } from './capabilities'
@@ -33,16 +38,25 @@ function forwardLink(_path: string, href: string) {
   if (window.parent !== window && document.referrer && href && href.length <= 2048)
     window.parent.postMessage({ type: 'resource-link', href }, new URL(document.referrer).origin)
 }
-// A host may retain a mounted view. The isolated view sends only an opt-in flag.
+// A host may retain a mounted view. A viewer can opt out when its content is sensitive.
 export const ViewRetention = createContext<((retain: boolean) => void) | null>(null)
+// Every mounted child must agree to retention. Releasing a veto must not
+// opt another sensitive child back in.
+const retentionVetoes = new Set<symbol>()
 export function useViewRetention(eligible: boolean) {
   useEffect(() => {
-    if (!eligible || window.parent === window || !document.referrer) return
+    if (eligible || window.parent === window || !document.referrer) return
     const origin = new URL(document.referrer).origin
-    const report = (retain: boolean) =>
-      window.parent.postMessage({ type: 'view-retention', retain }, origin)
-    report(true)
-    return () => report(false)
+    const veto = Symbol()
+    const report = () => window.parent.postMessage(
+      { type: 'view-retention', retain: retentionVetoes.size === 0 }, origin,
+    )
+    retentionVetoes.add(veto)
+    if (retentionVetoes.size === 1) report()
+    return () => {
+      retentionVetoes.delete(veto)
+      if (!retentionVetoes.size) report()
+    }
   }, [eligible])
 }
 export type Item = {
@@ -567,11 +581,12 @@ export function useExtensionServices() {
     canCall: (id: string, version?: number) => api('canCall', { id, version }) as Promise<boolean>,
     call: async <K extends string>(id: K, ...args: ServiceArgs<K>): Promise<ServiceResult<K>> => {
       const [payload, options = {}] = args
-      const signal = requestSignal(options)
+      const controlled = options.timeout === 0 && !!options.signal
+      const signal = controlled ? options.signal! : requestSignal(options)
       try {
         return (await api(
           'callService',
-          { id, payload, version: options.version },
+          { id, payload, version: options.version, ...(controlled ? { controlled: true } : {}) },
           signal,
         )) as ServiceResult<K>
       } catch (e) {
@@ -584,23 +599,14 @@ export function useExtensionServices() {
 }
 
 export { defaultLanguages } from './i18n'
-import { translate } from './i18n'
+import { TranslationContext } from './translation-context'
 /**
  * Resolve a message using the active language dictionary.
  * @example
  * const t = useTranslation()
  */
 export function useTranslation() {
-  const { config, registry } = useStudio()
-  const locale = config.language || 'en'
-  const messages = Object.assign(
-    {},
-    ...registry
-      .get('ui.languages')
-      .filter((row) => row.id === locale)
-      .map((row) => row.messages || {}),
-  )
-  return (text: string) => translate(locale, text, messages)
+  return useContext(TranslationContext)
 }
 
 export { currentText, setCurrentLanguage } from './i18n'

@@ -3,19 +3,20 @@ export const queries = ['list', 'info', 'skill', 'resolve']
 export const management = ['install', 'update', 'enable', 'disable', 'uninstall', 'rollback']
 export const development = ['create', 'dev', 'build', 'verify', 'pack']
 export const commands = {
-  open: ['PATH... [-p PORT]'],
-  status: ['[-p PORT] [--json]'],
+  open: ['PATH... [-w DIR] [-p PORT] [--readonly] [--no-open]', 'PATH --verify [-p PORT] [--json]'],
+  status: ['[--all | -w DIR | -p PORT] [--json]'],
   doctor: ['[--security] [--json]'],
   update: ['[--all] [--dry-run] [--yes]'],
   extension: [
-    'list [--local | --global] [--json]', 'info ID [--local | --global] [--json]', 'skill ID[/guide.md]', 'resolve TARGET [--json]',
-    'call ID SERVICE [--stdin]', 'run ID COMMAND [ARGS...]',
+    'store list [--json]', 'store prune [--dry-run] [--json]',
+    'list [--skills] [--local | --global] [--json]', 'list --sources [--local | --global]', 'info ID [--local | --global] [--json]', 'skill ID[/guide.md]', 'resolve TARGET [--json]',
+    'call ID SERVICE [--stdin] [--yes]', 'run ID COMMAND [ARGS...]',
     'install PACKAGE|collection.json [--local] [--dry-run] [--yes]',
     'update ID|--all [--local] [--to VERSION] [--dry-run] [--yes]',
     ...management.slice(2).map(action => action + ' ID [--local] [--dry-run]'),
-    'create ID [--ui | --project]', 'dev PATH [--uri URI]', 'build PATH', 'verify PATH', 'pack PATH [--output FILE]',
-    'create ID --local|--global', 'dev PATH --local|--global --dry-run|--yes',
-    'deploy PATH --local|--global --dry-run|--yes',
+    'create ID --standalone|--ui|--project', 'dev PATH --standalone [--uri URI]', 'build PATH', 'verify PATH', 'pack PATH [--output FILE]',
+    'create ID [--local|--global]', 'dev PATH [--local|--global] [--dry-run|--yes]',
+    'deploy PATH [--local|--global] [--dry-run|--yes]',
   ],
   file: ['stat URI','list URI','read URI','write URI --revision TOKEN'],
   docs: ['sdk','ui','interfaces','slots','services','actions','events','contexts','commands','keybindings','settings',

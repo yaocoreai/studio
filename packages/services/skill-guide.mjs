@@ -22,7 +22,8 @@ function block(newline, workbench, skills) {
     ...(workbench
       ? [
           "Use local paths for files. For studio:// resources or managed projects, run `studio extension resolve <target> --json`.",
-          "Read `studio extension skill studio` for workbench commands. Discover extensions with `studio extension list --json`. Read only the relevant guide with `studio extension skill <id>` or `studio extension skill <id>/<guide>.md`.",
+          "For project tools, editors and plugin development, read `studio extension skill studio/development.md`. Use project scope unless global scope is requested.",
+          "Read `studio extension skill studio` for workbench commands. Discover capabilities with `studio extension list --skills --json`. Read only the relevant guide with `studio extension skill <id>` or `studio extension skill <id>/<guide>.md`.",
         ]
       : []),
     ...[...skills.values()].sort(),
@@ -93,10 +94,14 @@ export function discoveryState(files, root, catalog = []) {
   return { valid: !!current?.writable, actual: current?.actual ?? "", guides };
 }
 
-export function guideRevision(files) {
+export function guideRevision(files, selected) {
   try {
     const guide = files.read(path);
-    if (hasDiscoveryBlock(guide.text)) return guide.revision;
+    if (hasDiscoveryBlock(guide.text)) {
+      const block = guide.text.slice(guide.text.indexOf(begin), guide.text.indexOf(end))
+      for (const match of block.matchAll(/^- .+ `studio extension skill ([a-z][a-z0-9-]{0,62})`\r?$/gm)) selected?.add(match[1])
+      return guide.revision
+    }
   } catch {}
 }
 
@@ -123,8 +128,12 @@ export function connectDiscovery(
   );
   check(connect || actual, "Project discovery unavailable");
   if (catalog) {
-    for (const key of skills.keys())
-      if (!catalog.some((g) => g.id === key)) skills.delete(key);
+    const descriptions = new Map(catalog.map(g => [g.id, g.description]))
+    for (const key of skills.keys()) {
+      const line = summary(key, descriptions.get(key))
+      if (line) skills.set(key, line)
+      else skills.delete(key)
+    }
   }
   let workbench = current.workbench;
   if (connect) {

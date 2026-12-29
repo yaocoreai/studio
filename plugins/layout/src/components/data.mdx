@@ -1,0 +1,21 @@
+`AppDataView` (alias `DataView`) combines a toolbar, filter form, table and pagination. The caller owns the records and request lifecycle.
+
+## Search and batch actions
+
+Search for Atlas, reset the filter, then select rows and hide them. Reset the example to restore the data. The sample keeps selection by ID across pages and clears it when the filter changes.
+
+<Preview />
+
+## Cursor pagination
+
+<Additional />
+
+Use `pagination` for known page counts or `cursorPagination` with `hasNext` and navigation callbacks for a cursor service. Pages start at one. The example simulates a cursor with local data.
+
+## Integration
+
+Pass `filterForm.query` with values, setValues and reset for controlled filters. URL persistence is opt-in through your own navigation callbacks. Use `readDataFilterSearch` and `writeDataFilterSearch` for conversion. Supply `content` to replace the table. Use `useAppDataBatch` to lock selection during asynchronous actions.
+
+<Source />
+
+<Api />

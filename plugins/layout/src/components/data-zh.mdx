@@ -1,0 +1,21 @@
+`AppDataView` 也可以用 `DataView` 导入。它组合工具栏、筛选表单、表格和分页。调用方负责提供记录和管理请求。
+
+## 搜索与批量操作
+
+搜索 Atlas，重置筛选，再勾选记录并批量隐藏。重置示例可恢复原始数据。选中项通过 ID 跨页保留，筛选改变时清空。
+
+<Preview />
+
+## 游标分页
+
+<Additional />
+
+已知总页数时使用 `pagination`。游标服务使用 `cursorPagination`，提供 `hasNext` 和翻页回调。页码从 1 开始。这里用本地数据模拟游标。
+
+## 接入数据
+
+受控筛选通过 `filterForm.query` 传入 values、setValues 和 reset。需要保留 URL 查询时，在自己的导航回调里调用 `readDataFilterSearch` 和 `writeDataFilterSearch` 转换。用 `content` 替换表格。异步批量操作可用 `useAppDataBatch` 锁定选择。
+
+<Source />
+
+<Api />

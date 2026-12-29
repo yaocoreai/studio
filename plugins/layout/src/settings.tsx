@@ -1,9 +1,10 @@
+import { NativeSettings } from './native-trust'
 import { BrandIcon } from './brand'
 import { KeySettings, Palette } from './keys'
 import { TypeMappings } from './type-mappings'
-import { usePublicAction } from '@studio/sdk'
+import { requestProvider, usePublicAction } from '@studio/sdk'
 import { Help, DeveloperInterfaces } from './help'
-import { InlineMessage, ActionTooltip, ConfirmDialog, Disclosure, PreferenceGroup, PreferenceRow, SelectField, useLabels } from '@studio/ui'
+import { LoadingState, InlineMessage, ActionTooltip, ConfirmDialog, Disclosure, PreferenceGroup, PreferenceRow, SelectField, useLabels } from '@studio/ui'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Info, Globe, Github, ExternalLink, FileSliders, FolderCog, Settings2, Settings, Sun, Blocks, BookOpen, FileText, Keyboard, Trash2 } from 'lucide-react'
 import {
@@ -45,7 +46,8 @@ function SkillInstructions({ id, language }: { id: string; language: string }) {
     [id, language, s.revision],
   )
   if (error) return <InlineMessage as="p" kind="alert">{t(error)}</InlineMessage>
-  return <GuideCode text={data ?? t("Loading…")} />
+  if (data == null) return <LoadingState compact>{t('Loading…')}</LoadingState>
+  return <GuideCode text={data} />
 }
 
 const excludedFolders = '.git, node_modules, .studio-trash'
@@ -189,6 +191,13 @@ function extensionRows(items: Meta[]): Extension[] {
     .map((meta) => ({ type: 'plugin', meta, key: 'plugin:' + meta.id }))
 }
 
+type Policy = { mode: string; path: string; parent: string }
+async function policy(mode?:string,scope='folder'): Promise<Policy> {
+  const response=await requestProvider('/install-review',{body:JSON.stringify({action:'development',mode,scope}),cache:'no-store'})
+  if(!response.ok) throw Error('PERMISSION_DENIED')
+  return (await response.json()).value
+}
+
 type Guide = { id: string; description?: string; paths: string[]; enabled: boolean; selectable: boolean }
 type Change = { id: string; enabled: boolean; text: string; token: string }
 
@@ -196,6 +205,32 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
   const s = useStudio()
   const t = useTranslation()
   const [pending, setPending] = useState<Change>()
+  const [trust,setTrust]=useState<Policy>()
+  const [mode,setMode]=useState('ask')
+  const [parent,setParent]=useState(false)
+  useEffect(()=>{
+    let live=true
+    if(s.canConnect) void policy().then(v=>{if(live){setTrust(v);setMode(v.mode)}}).catch(()=>{})
+    return ()=>{live=false}
+  },[s.canConnect,s.root])
+  const options=trust && <>
+    <PreferenceRow label={t('Enable project services')} description={t('Allow CLI and MCP to edit ordinary project data.')}>
+      <Switch label={t('Enable project services')} value={mode!=='ask'} onChange={v=>setMode(v?'edit':'ask')} />
+    </PreferenceRow>
+    <PreferenceRow label={t('Trust local development')} description={t('Build dependencies run as your OS user. Allow local plugin builds and updates without prompts.')}>
+      <Switch label={t('Trust local development')} value={mode==='develop'} onChange={v=>setMode(v?'develop':'edit')} />
+    </PreferenceRow>
+    {!prompt && <PreferenceRow label={t('Apply to all projects under')} description={trust.parent}>
+      <Switch label={t('Apply to all projects under')} value={parent} onChange={setParent}/>
+    </PreferenceRow>}
+  </>
+  async function savePolicy(){
+    try{
+      setBusy(true)
+      const next=await policy(mode,parent?'parent':'folder')
+      setTrust(next);setMode(next.mode);setParent(false);setError('')
+    }catch(e){setError(String(e))}finally{setBusy(false)}
+  }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [selected, select] = useState('')
@@ -212,6 +247,7 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
       const result = await s.api('connectDiscovery', {
         action, id, enabled, confirmed: action === 'apply', token: pending?.token,
       })
+      if(prompt && action==='apply' && trust && mode!==trust.mode) await policy(mode)
       if (action === 'preview') setPending({ id, enabled, ...result })
       else {
         setPending(undefined)
@@ -273,6 +309,11 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
             <PreferenceRow label="Program version">{s.version}</PreferenceRow>
             <PreferenceRow label="Plugin API">1</PreferenceRow>
           </PreferenceGroup>
+          {trust && <PreferenceGroup title="Trust local development">
+            <code className="break-all">{trust.path}</code>
+            {options}
+            <Button disabled={busy} onClick={savePolicy}>{t('Apply')}</Button>
+          </PreferenceGroup>}
           <PreferenceGroup title="AI discovery">
             {(failure || (!pending && error)) && <InlineMessage as="p" kind="alert">{failure || error}</InlineMessage>}
             {data && <>
@@ -286,6 +327,7 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
           </PreferenceGroup>
           {data && data.guides.some(g => g.id !== 'studio') && (
             <PreferenceGroup title="Proactive extension skills">
+              <p className="text-sm text-muted-foreground">{t('Turning a skill off removes its hint. Resource addresses can still identify the extension.')}</p>
               {data.guides.filter(g => g.id !== 'studio').map(renderGuide)}
             </PreferenceGroup>
           )}
@@ -296,6 +338,7 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
         onConfirm={() => change('apply', pending.id, pending.enabled)}>
         {prompt && <span className="block">{t('Help AI resolve Studio addresses. Extension skills stay off.')}</span>}
         <span className="mt-2 block break-all font-mono text-xs">{s.root}/AGENTS.md</span>
+        {prompt && options}
         <GuideCode text={pending.text || t('No instructions')} />
       </ConfirmDialog>}
     </>
@@ -514,6 +557,8 @@ function ExtensionInfo({
           {meta.shadowedGlobalVersion}
         </p>
       )}
+      {meta.active && !s.readonly && meta.permissions?.includes('system.native.run') &&
+        <NativeSettings key={meta.id} id={meta.id} />}
       <PreferenceRow label="Enable extension">
         <ExtensionControl entry={entry} />
       </PreferenceRow>

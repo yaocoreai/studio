@@ -7,10 +7,9 @@ import { join, resolve } from 'node:path'
 import { serve } from '../../packages/server/index.mjs'
 import { environment } from '../../packages/services/environment.mjs'
 import { discover } from '../../packages/services/control.mjs'
-import { hash } from '../../packages/services/files.mjs'
 
 test(
-  'Install independent examples, browse virtual pages, check drafts and hand local themes to file',
+  'Install Shopify, browse read-only virtual pages and hand local themes to the file provider',
   { skip: process.platform === 'win32' },
   async (t) => {
     const dir = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-demos-'))
@@ -25,8 +24,6 @@ test(
     const theme = join(root, 'demo.shopify/themes/dawn')
     fs.mkdirSync(theme, { recursive: true })
     fs.writeFileSync(join(root, 'demo.shopify/project.json'), '{}')
-    fs.mkdirSync(join(root, 'web.sitenera'))
-    fs.writeFileSync(join(root, 'web.sitenera/project.json'), '{}')
     const cli = (...args) =>
       execFileSync(
         process.execPath,
@@ -43,12 +40,10 @@ test(
           stdio: 'pipe',
         },
       )
-    for (const id of ['sitenera', 'shopify']) {
-      fs.cpSync(resolve('examples', id), join(dir, id), { recursive: true })
-      cli('extension', 'build', '../' + id)
-      cli('extension', 'pack', '../' + id)
-      cli('extension', 'install', './' + id + '-1.0.0.tgz', '--yes', '--global')
-    }
+    fs.cpSync(resolve('examples/plugins/shopify'), join(dir, 'shopify'), { recursive: true })
+    cli('extension', 'build', '../shopify')
+    cli('extension', 'pack', '../shopify')
+    cli('extension', 'install', './shopify-1.0.0.tgz', '--yes', '--global')
     cli('extension','list')
     assert.match(cli('extension', 'skill', 'shopify/theme.md'), /preview/)
     const opts = { home, root }
@@ -60,17 +55,17 @@ test(
     const client = await discover(root, home, new URL(app.url).port)
     const call = (operation, uri, payload = {}) =>
       client.dispatch({ operation, uri, payload, channel: 'cli' })
-    const site = 'studio://sitenera'+root+'/web.sitenera'
-    await assert.rejects(call('read', site + '/pages//1001'))
-    await assert.rejects(call('read', 'studio://shopify'+root+'/demo.shopify/pages/1/extra'))
-    const pages = (await call('list', site)).items[0].uri
+    const site = 'studio://shopify' + root + '/demo.shopify'
+    await assert.rejects(call('read', site + '/pages//1'))
+    await assert.rejects(call('read', site + '/pages/1/extra'))
+    const pages = (await call('list', site)).items.find(item => item.id === 'pages').uri
     const uri = (await call('list', pages)).items[0].uri
     const before = await call('read', uri)
-    await call('write', uri, { text: 'New title', revision: before.revision })
-    await assert.rejects(call('write', uri, { text: 'Stale', revision: before.revision }))
-    assert.equal((await call('read', uri)).text, 'New title')
-    assert.deepEqual(fs.readdirSync(join(root, 'web.sitenera')), ['project.json'])
-    const themes = await call('list', 'studio://shopify'+root+'/demo.shopify/themes')
+    assert.equal(before.text, 'Sample pages')
+    await assert.rejects(call('write', uri, { text: 'New title', revision: before.revision }))
+    assert.deepEqual(await call('read', uri), before)
+    assert.deepEqual(fs.readdirSync(join(root, 'demo.shopify')).sort(), ['project.json', 'themes'])
+    const themes = await call('list', site + '/themes')
     assert.equal(themes.items[0].uri, 'studio://file' + theme)
     await assert.rejects(
       client.dispatch({

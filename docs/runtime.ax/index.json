@@ -1,0 +1,65 @@
+{
+  "version": 1,
+  "project": {
+    "id": "d0ef064c-32f0-4bfb-801a-1b3352c1cc92",
+    "title": "Studio runtime and verification",
+    "description": "Plugin contracts, permissions and verification",
+    "type": "document",
+    "entry": "./index.mdx",
+    "status": "todo",
+    "cover": "",
+    "views": [
+      "canvas",
+      "board"
+    ]
+  },
+  "canvas": {
+    "nodes": [
+      {
+        "id": "entry",
+        "title": "Studio runtime and verification",
+        "component": "Program",
+        "props": {},
+        "x": 32,
+        "y": 32,
+        "width": 820,
+        "height": 640
+      },
+      {
+        "x": 45.991307253126834,
+        "y": -159.87039806608541,
+        "id": "641473bb-08a9-45b9-9cb2-3cf4949a9f82",
+        "component": "Note",
+        "props": {
+          "text": ""
+        },
+        "width": 225,
+        "height": 160
+      }
+    ],
+    "lines": []
+  },
+  "board": {
+    "columns": [
+      {
+        "id": "todo",
+        "name": "todo",
+        "color": "#717f96",
+        "done": false
+      },
+      {
+        "id": "in-progress",
+        "name": "in-progress",
+        "color": "#315dda",
+        "done": false
+      },
+      {
+        "id": "done",
+        "name": "done",
+        "color": "#278059",
+        "done": true
+      }
+    ],
+    "cards": []
+  }
+}

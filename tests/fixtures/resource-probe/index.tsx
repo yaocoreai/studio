@@ -32,7 +32,7 @@ function Probe() {
       check(saved?.value instanceof Uint8Array && saved.value[1] === 255, 'binary storage')
       await data.remove('image', imageRevision)
       check(!(await data.list()).length, 'storage removal')
-      const probe = 'Probe.ai'
+      const probe = 'Probe.ax'
       const variants = await api.call('document.list-document-languages', {
         project: probe,
       })
@@ -49,14 +49,14 @@ function Probe() {
         'creator',
       )
       check(
-        rows.some((r) => r.slot === 'resource.types' && r.type === '.ai' && !r.ctx.item.dir),
+        rows.some((r) => r.slot === 'resource.types' && r.type === '.ax' && !r.ctx.item.dir),
         'file mapping',
       )
       check(
-        rows.some((r) => r.slot === 'resource.types' && r.type === '.ai' && r.ctx.item.dir),
+        rows.some((r) => r.slot === 'resource.types' && r.type === '.ax' && r.ctx.item.dir),
         'folder mapping',
       )
-      const input = { type, path: 'Note.ai', values: JSON.stringify(value) }
+      const input = { type, path: 'Note.ax', values: JSON.stringify(value) }
       check((await api.call('explorer.preview-create', input)).files[0] === input.path, 'preview')
       let invalid = false
       try {
@@ -76,16 +76,16 @@ function Probe() {
         dir: false,
         values: input.values,
       })
-      const folder = await api.call('explorer.create-resource', { path: 'Folder.ai', dir: true })
-      check(folder.files.includes('Folder.ai/studio.json'), 'directory creation')
+      const folder = await api.call('explorer.create-resource', { path: 'Folder.ax', dir: true })
+      check(folder.files.includes('Folder.ax/index.json'), 'directory creation')
       check(
-        (await api.call('explorer.resolve-resource', { path: 'Note.ai' })).some(
+        (await api.call('explorer.resolve-resource', { path: 'Note.ax' })).some(
           (r) => r.type === type && !r.dir,
         ),
         'file resolution',
       )
       check(
-        (await api.call('explorer.resolve-resource', { path: 'Folder.ai' })).some(
+        (await api.call('explorer.resolve-resource', { path: 'Folder.ax' })).some(
           (r) => r.type === 'document:ai' && r.dir,
         ),
         'project resolution',
@@ -192,14 +192,15 @@ function Probe() {
       }}>Grant probe</Button>
       <Button
         onClick={async () => {
-          const project = 'Probe.ai'
-          const entry = await api.call('document.resolve-document-entry', { project })
-          const variants = await api.call('document.list-document-languages', {
-            project,
-          })
-          report(
-            JSON.stringify([entry.entry, entry.following, entry.matchedLanguage, variants.length]),
-          )
+          report('Inspecting')
+          try {
+            const project = 'Probe.ax'
+            const entry = await api.call('document.resolve-document-entry', { project })
+            const variants = await api.call('document.list-document-languages', { project })
+            report(JSON.stringify([entry.entry, entry.following, entry.matchedLanguage, variants.length]))
+          } catch (e) {
+            report(String(e))
+          }
         }}
       >
         Inspect entry

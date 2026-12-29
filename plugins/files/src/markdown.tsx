@@ -4,7 +4,7 @@ import { useReview, useReadingPosition } from './reading'
 import { usePublicAction } from '@studio/sdk'
 import { FileSummary } from './file-summary'
 import { TextPreview } from './text-preview'
-import { EditSourceButton, FileFrame, SourceView, useReadStart, useSmallView } from './file-frame'
+import { EditSourceButton, FileFrame, SourceView, useReadStart, useFileRetention } from './file-frame'
 import { readTextPreview } from '@studio/sdk'
 
 import Markdown from 'react-markdown'
@@ -34,7 +34,34 @@ function MarkdownBody({ text, item, initial }: { text: string; item: Item; initi
     return indexHeadings(article.current)
   }, [text])
   useLayoutEffect(() => {
-    if (item.fragment && article.current) jumpTo(item.fragment, article.current)
+    const root = article.current
+    const fragment = item.fragment
+    if (!root || !fragment) return
+    // The embedded viewer may mount before its frame and text have their final sizes.
+    // Keep the requested heading visible through reflow, until the reader takes over.
+    const controller = new AbortController()
+    const { signal } = controller
+    const align = () => {
+      if (signal.aborted) return
+      const heading = root.querySelector('#' + CSS.escape(fragment))
+      const bounds = heading?.getBoundingClientRect()
+      if (!bounds || bounds.top < 0 || bounds.top >= innerHeight) jumpTo(fragment, root)
+    }
+    const observer = new ResizeObserver(align)
+    const release = () => {
+      controller.abort()
+      observer.disconnect()
+    }
+    for (const event of ['pointerdown', 'wheel', 'keydown', 'touchstart'])
+      window.addEventListener(event, release, { capture: true, passive: true, signal })
+    jumpTo(fragment, root)
+    observer.observe(root, { box: 'border-box' })
+    if (root.parentElement) observer.observe(root.parentElement)
+    const frame = requestAnimationFrame(align)
+    return () => {
+      cancelAnimationFrame(frame)
+      release()
+    }
   }, [text, item.fragment, item.navigationId])
   const { client, viewer } = useDiagrams()
   const components = useMemo(
@@ -95,7 +122,8 @@ function Document({ item }: { item: Item }) {
     async (signal) => {
       if (!ready) return
       const source = await readTextPreview(s.api, item, { signal })
-      if (item.sourceBlob || mdx || source.preview) return source
+      // The normalize command only removes a leading BOM and converts CRLF.
+      if (item.sourceBlob || mdx || source.preview || !/^\uFEFF|\r\n/.test(source.text)) return source
       return {
         ...source,
         text: await s.api('execute', {
@@ -109,11 +137,7 @@ function Document({ item }: { item: Item }) {
   )
   const position = useReadingPosition(item, 'preview')
   const review = useReview(item, data, false, reveal || edit || !!error)
-  useSmallView(
-    item,
-    data,
-    !edit && !mdx && !error && !reveal && !/mermaid|!\[|<img/i.test(data?.text ?? ''),
-  )
+  useFileRetention(item, data, !error && !reveal)
   usePublicAction('files.request-edit', ({ path }) => {
     if (
       item.path !== path ||

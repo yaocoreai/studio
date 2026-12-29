@@ -209,9 +209,9 @@ test('Returning to tab mode selects an open file or shows the explorer root', as
   for (const mode of ['canvas', 'difference', 'empty']) {
     const root = join(temp, mode)
     fs.mkdirSync(join(root, 'folder'), { recursive: true })
-    fs.mkdirSync(join(root, 'demo.ai'))
+    fs.mkdirSync(join(root, 'demo.ax'))
     const directory = { name: 'folder', path: 'folder', dir: true, ext: '' }
-    const project = { name: 'demo.ai', path: 'demo.ai', dir: true, ext: '.ai' }
+    const project = { name: 'demo.ax', path: 'demo.ax', dir: true, ext: '.ax' }
     const files = ['first.md', 'folder/last.md'].map((path) => {
       const name = path.split('/').at(-1)
       fs.writeFileSync(join(root, path), '# ' + name)
@@ -285,7 +285,7 @@ test('Returning to tab mode selects an open file or shows the explorer root', as
           await selected('folder').waitFor()
           await page.reload()
           await selected('folder').waitFor()
-          for (const name of ['folder', 'demo.ai']) {
+          for (const name of ['folder', 'demo.ax']) {
             await ws.getByRole('button', { name: labels['Tab actions'], exact: true }).click()
             const canvas = ws.getByRole('menuitemcheckbox', { name: labels['Canvas mode'] })
             await canvas.waitFor()
@@ -310,4 +310,77 @@ test('Returning to tab mode selects an open file or shows the explorer root', as
       app.server.close()
     }
   }
+})
+
+test('Explorer opens files and refreshes changed folders without listing unrelated branches', async t => {
+  const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-branches-'))
+  const before = process.env.HOME
+  process.env.HOME = temp
+  t.after(() => {
+    if (before === undefined) delete process.env.HOME
+    else process.env.HOME = before
+    fs.rmSync(temp, { recursive: true, force: true })
+  })
+  const { environment } = await import('../../packages/services/environment.mjs')
+  const { serve } = await import('../../packages/server/index.mjs')
+  const { hash } = await import('../../packages/services/files.mjs')
+  const root = join(temp, 'work')
+  const opts = { base: process.cwd(), root, home: join(temp, '.studio') }
+  for (const dir of ['other', 'target']) {
+    fs.mkdirSync(join(root, dir), { recursive: true })
+    fs.writeFileSync(join(root, dir, dir + '.md'), '# Example')
+  }
+  const cache = join(opts.home, 'cache', hash(root))
+  fs.mkdirSync(cache, { recursive: true })
+  fs.writeFileSync(join(cache, 'state.json'), JSON.stringify({ expanded: ['other'], sidebar: true }))
+  const app = await serve(opts, environment(opts), 0, true)
+  t.after(() => {
+    app.server.closeAllConnections()
+    app.server.close()
+  })
+  const browser = await chromium.launch(
+    process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
+  )
+  t.after(() => browser.close())
+  const page = await browser.newPage()
+  page.setDefaultTimeout(10000)
+  const listings = []
+  let normalizations = 0
+  page.on('request', request => {
+    if (!request.url().endsWith('/api') || request.method() !== 'POST') return
+    const body = request.postDataJSON()
+    if (body?.op === 'list') listings.push(body.args.path)
+    if (body?.op === 'execute' && body.args.command === 'normalize') normalizations++
+  })
+  await page.goto(app.url + '/#explorer')
+  const ws = page.frameLocator('[data-plugin="layout"]').frameLocator('[data-plugin="explorer"][data-surface="page"]')
+  const tree = ws.getByRole('tree')
+  await tree.locator('[data-tree-path="other/other.md"]').waitFor()
+  assert.ok(listings.includes('other'))
+  // Keep the control branch untouched. A delayed watch notification for a file
+  // created inside it would legitimately refresh that branch during the assertion.
+  fs.writeFileSync(join(root, 'ready.md'), '# Ready')
+  await tree.locator('[data-tree-path="ready.md"]').waitFor()
+  listings.length = 0
+  await tree.locator('[data-tree-path="target"]').click()
+  await ws.locator('.shelf [data-tree-path="target/target.md"]').click()
+  await ws.frameLocator('iframe[data-plugin="files"]:visible').getByRole('heading', { name: 'Example' }).waitFor()
+  assert.equal(normalizations, 0)
+  fs.writeFileSync(join(root, 'target', 'added.md'), '# Added\r\n')
+  await tree.locator('[data-tree-path="target/added.md"]').waitFor()
+  assert.ok(listings.includes('target'))
+  assert.ok(!listings.includes('other'), JSON.stringify(listings))
+  await tree.locator('[data-tree-path="target/added.md"]').click()
+  await ws.frameLocator('iframe[data-plugin="files"]:visible').getByRole('heading', { name: 'Added' }).waitFor()
+  assert.ok(normalizations > 0)
+  const retained = await ws.locator('iframe[data-plugin="files"]:visible').elementHandle()
+  await tree.locator('[data-tree-path="other"]').click()
+  await ws.locator('.shelf [data-tree-path="other/other.md"]').waitFor()
+  await ws.getByRole('tab', { name: 'added.md' }).click()
+  await retained.waitForElementState('visible')
+  // An unchanged row must still use the current selection and tab list.
+  await tree.locator('[data-tree-path="other/other.md"]').click()
+  await ws.getByRole('tab', { name: 'other.md', selected: true }).waitFor()
+  await ws.getByRole('tab', { name: 'added.md' }).waitFor()
+  await ws.getByRole('tab', { name: 'target.md' }).waitFor()
 })

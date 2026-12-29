@@ -7,7 +7,7 @@ import {
   type TextPreviewResult,
   type Item,
 } from '@studio/sdk'
-import { ResourceStatus, ActionTooltip, Button, EmptyState, FileIcon, LoadingState, Textarea, useLabels } from '@studio/ui'
+import { ResourceStatus, ActionTooltip, Button, EmptyState, FileIcon, LoadingState, Spinner, Textarea, useLabels } from '@studio/ui'
 
 export function BasicFile({ item }: { item: Item }) {
   const studio = useStudio()
@@ -127,7 +127,7 @@ export function BasicFile({ item }: { item: Item }) {
       />
       <footer className="flex shrink-0 border-t px-3 py-1">
         <ResourceStatus item={item}>
-          {saving ? t('Saving…') : draft !== undefined ? t('Unsaved') : locked ? t('Read only') : ''}
+          {saving ? <span className="inline-flex items-center gap-1"><Spinner label={t('Saving…')} /><span aria-hidden>{t('Saving…')}</span></span> : draft !== undefined ? t('Unsaved') : locked ? t('Read only') : ''}
           <span>{item.ext.slice(1).toUpperCase()}</span>
         </ResourceStatus>
       </footer>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { copyText, useStudio, useTranslation } from '@studio/sdk'
-import { InlineMessage, ActionTooltip, Badge, Button, IconButton, PopoverPanel, Input } from '@studio/ui'
+import { LoadingState, InlineMessage, ActionTooltip, Badge, Button, IconButton, PopoverPanel, Input } from '@studio/ui'
 import { ChevronDown, Copy, ExternalLink, Folder, FolderOpen, Terminal } from 'lucide-react'
 
 type FolderRow = {
@@ -42,24 +42,37 @@ export function FolderMenu() {
     return () => window.removeEventListener('blur', dismiss)
   }, [open, busy])
   useEffect(() => {
+    if (!open) return
+    const update = () => retry(n => n + 1)
+    document.addEventListener('visibilitychange', update)
+    return () => document.removeEventListener('visibilitychange', update)
+  }, [open])
+  useEffect(() => {
     if (!copied) return
     const timer = setTimeout(() => mark(''), 1500)
     return () => clearTimeout(timer)
   }, [copied])
   useEffect(() => {
     if (!open || busy) return
+    if (document.hidden) return
+    const controller = new AbortController()
     let live = true
     let timer: ReturnType<typeof setTimeout> | undefined
     let failures = 0
     const load = async () => {
       const id = ++seq.current
       try {
-        const data = await s.api('manageFolders', { action: 'list' })
+        const data = await s.api('manageFolders', { action: 'list' }, controller.signal)
         if (!live || seq.current !== id) return
         setListError('')
         set(data)
         failures = 0
-        if (data.rows) timer = setTimeout(load, 3000)
+        if (data.rows && data.version) {
+          const changed = await s.api('manageFolders', {
+            action: 'watch', version: data.version,
+          }, controller.signal).catch(() => false)
+          if (live && seq.current === id) timer = setTimeout(load, changed ? 80 : 2000)
+        }
       } catch (e: any) {
         if (!live || seq.current !== id) return
         if (++failures === 1) timer = setTimeout(load, 250)
@@ -69,6 +82,7 @@ export function FolderMenu() {
     void load()
     return () => {
       live = false
+      controller.abort()
       clearTimeout(timer)
     }
   }, [open, busy, attempt])
@@ -176,7 +190,7 @@ export function FolderMenu() {
       )}
       <div className="mt-2 min-h-0 overflow-auto overscroll-contain">
         {!menu && !error && !listError && (
-          <p className="p-2 text-muted-foreground">{t('Loading…')}</p>
+          <LoadingState compact>{t('Loading…')}</LoadingState>
         )}
         {menu && filter && !visibleRows.length && !listError && (
           <InlineMessage as="p" kind="status" className="p-2 text-sm text-muted-foreground">

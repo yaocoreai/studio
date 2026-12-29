@@ -73,13 +73,14 @@ test('Workspace and environment overrides support unbinding, conflicts, reset an
   assert.equal(resolveBindings(plugins, global)[0].active, false)
   assert.equal(binding.keys, 'Mod+P')
 })
-test('All six official manifests match generated shortcut documentation and mounted SDK handlers', () => {
+test('All default manifests match generated shortcut documentation and mounted SDK handlers', () => {
   const catalog = JSON.parse(fs.readFileSync('dist/catalog.json'))
   for (const id of JSON.parse(fs.readFileSync('presets/default.json'))) {
     const p = catalog[id]
     validateBindings(p)
     const rows = descriptor(p).keybindings
-    assert.ok(rows.length, id)
+    assert.equal(rows.length, p.contributes?.keybindings?.length ?? 0, id)
+    if (!rows.length) continue
     const source = fs
       .readdirSync('plugins/' + id + '/src', { recursive: true })
       .filter((f) => f.endsWith('.tsx'))
@@ -153,14 +154,14 @@ test('Both columns compete by override level for all four collision combinations
       assert.equal(rows.find((r) => r.keys === 'F4').id, 'probe.two')
     }
 })
-test('All 27 default mappings have two usable accelerators', () => {
+test('All 42 default mappings have two usable accelerators', () => {
   const plugins = Object.values(JSON.parse(fs.readFileSync('dist/catalog.json'))).map((p) => ({
     ...p,
     active: true,
   }))
   const rows = resolveBindings(plugins)
-  assert.equal(rows.length, 27)
-  assert.equal(accelerators(rows).length, 54)
+  assert.equal(rows.length, 42)
+  assert.equal(accelerators(rows).length, 84)
   for (const b of rows) assert.match(b.secondary, /^Leader /)
 })
 

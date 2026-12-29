@@ -1,0 +1,21 @@
+Use `AppTable` (also exported as `DataTable`) for typed rows. Give each row a stable ID so that selection follows it when the order changes.
+
+## Sort, select and reorder
+
+Set `enableSorting` on sortable columns and `allowSortReset` on the header. Click Count to cycle through sort directions. Clear sorting before dragging a row. Click the row to expand its details. The column menu controls visibility and order.
+
+<Preview />
+
+## Tree rows
+
+<Additional />
+
+Supply `tree.getSubRows` for local children. For deferred loading, combine `shouldLoadChildren`, `onLoadChildren` and `isRowLoading`. Use `expandable.renderExpandedContent` for details instead of child records.
+
+## State and remote data
+
+Pair controlled state such as `rowSelection` with its change handler. The handler can receive an updater function. To sort remotely, set `manualSorting` and fetch rows when sorting changes. Apply the new order in `onDataReorder`. Use `isLoading`, `isError`, `errorMessage` and `emptyMessage` for request states.
+
+<Source />
+
+<Api />

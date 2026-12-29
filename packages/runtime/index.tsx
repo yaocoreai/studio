@@ -15,6 +15,7 @@ import { actionTarget } from './action-target'
 import { currentText, setCurrentLanguage } from '@studio/sdk'
 import { prepare, register, send, embedded, shell, useOverlay, type Model } from './frames'
 import { Guest } from './guest'
+import { observeView, probeView } from './view-probe'
 import React, { useEffect, useState, useMemo, useCallback } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -32,23 +33,33 @@ import japanese from '../../languages/ja/plugin.json'
 import korean from '../../languages/ko/plugin.json'
 import german from '../../languages/de/plugin.json'
 import { Registry } from '../core'
+import { TranslationContext } from '../sdk/translation-context'
+import { translate } from '../sdk/i18n'
 
 const productTitle = document.title
 const token = document.querySelector<HTMLMetaElement>('meta[name=studio]')!.content
 async function api(op: string, args?: unknown, signal?: AbortSignal) {
   if (embedded && op === 'manageFolders') {
-    const listing = (args as { action?: string })?.action === 'list'
+    const action = (args as { action?: string })?.action
+    const watching = action === 'watch'
+    signal?.throwIfAborted()
     const requestId = crypto.randomUUID()
     return new Promise((resolve, reject) => {
       let acknowledged = false
-      const timer = setTimeout(() => {
+      const timer = watching ? undefined : setTimeout(() => {
         cleanup()
         reject(Error(acknowledged ? 'Folder service timed out' : 'Studio window did not respond'))
-      }, listing ? 5000 : 120000)
+      }, action === 'list' ? 5000 : 120000)
+      function cancel() {
+        cleanup()
+        if (watching) send('stopFolderWatch', { requestId })
+        reject(new DOMException('Cancelled', 'AbortError'))
+      }
       function cleanup() {
         clearTimeout(timer)
         window.removeEventListener('message', receive)
-        window.removeEventListener('pagehide', cleanup)
+        signal?.removeEventListener('abort', cancel)
+        window.removeEventListener('pagehide', cancel)
       }
       function receive(event: MessageEvent) {
         if (event.source !== window.top || event.origin !== shell) return
@@ -63,7 +74,8 @@ async function api(op: string, args?: unknown, signal?: AbortSignal) {
         else resolve(reply.value)
       }
       window.addEventListener('message', receive)
-      window.addEventListener('pagehide', cleanup)
+      signal?.addEventListener('abort', cancel, { once: true })
+      window.addEventListener('pagehide', cancel)
       try {
         send('manageFolders', { requestId, request: args })
       } catch (error) {
@@ -147,6 +159,9 @@ export function start(own = '', local: Contribution[] = []) {
       commands: Set<string>
       resourcePath?: string
       activity?: boolean
+      folderWatch?: { requestId: string; controller: AbortController }
+      nativeRevision?: number
+      acceptsStateUpdates?: boolean
     }
   >()
   const listeners = new Set<() => void>()
@@ -163,7 +178,7 @@ export function start(own = '', local: Contribution[] = []) {
     const [data, update] = useState(initial),
       [event, dispatch] = useState<ShellEvent>(),
       [props, change] = useState(initialProps),
-      [hash, route] = useState(embedded ? (initial as any).page : location.hash.slice(1))
+      [hash, route] = useState(embedded ? (initial as any).page : location.hash.startsWith('#open=') ? '' : location.hash.slice(1))
     const sequence = React.useRef(0)
     const notice = useCallback((message: string, tone?: NoticeTone, automatic?: boolean) => {
       dispatch({
@@ -199,9 +214,13 @@ export function start(own = '', local: Contribution[] = []) {
       const fresh = prepare(await api('bootstrap'))
       update((old) => ({ ...fresh, state: { ...fresh.state, ...old.state } }))
     }, [])
-    const packs = registry.get('ui.languages').filter((row) => row.id === data.config.language)
-    const language = interfaceLanguage(data.config.language, packs)
-    setCurrentLanguage(language, Object.assign({}, ...packs.map((row) => row.messages || {})))
+    const { language, messages, translator } = useMemo(() => {
+      const packs = registry.get('ui.languages').filter(row => row.id === data.config.language)
+      const language = interfaceLanguage(data.config.language, packs)
+      const messages = Object.assign({}, ...packs.map(row => row.messages || {}))
+      return { language, messages, translator: (text: string) => translate(language, text, messages) }
+    }, [registry, data.config.language])
+    setCurrentLanguage(language, messages)
     const editorKeys = JSON.stringify(
       Object.keys(data.state).filter((k) => k.startsWith('dirty:') && data.state[k]),
     )
@@ -318,6 +337,7 @@ export function start(own = '', local: Contribution[] = []) {
       id: string
       owner: string
       command: string
+      verify?: boolean
       items: unknown[]
       page: string
       generation:string
@@ -437,7 +457,7 @@ export function start(own = '', local: Contribution[] = []) {
         }
       }
     }
-    const sync = (win: Window, origin: string) => {
+    const sync = (win: Window, origin: string, stateOnly = false) => {
       const model = current.current.data
       const target = model.plugins.find((p) => p.origin === origin)
       const scoped = granted(target,'state.read')
@@ -466,6 +486,11 @@ export function start(own = '', local: Contribution[] = []) {
               ),
             ),
           }
+      // Use the same permission projection for full snapshots and state updates.
+      if (stateOnly) {
+        win.postMessage({ type: 'state-update', state: scoped.state, page: current.current.page }, origin)
+        return
+      }
       win.postMessage(
         {
           type: 'state',
@@ -474,12 +499,20 @@ export function start(own = '', local: Contribution[] = []) {
         origin,
       )
     }
+    const lastSnapshot = React.useRef<Record<string, unknown>>({})
     useEffect(() => {
       if (embedded) return
+      // A catalog, config, permission or binding change requires a fresh snapshot.
+      const { state: _, ...snapshot } = data
+      const previous = lastSnapshot.current
+      const stateOnly = Object.keys(snapshot).length === Object.keys(previous).length &&
+        Object.entries(snapshot).every(([key, value]) => Object.is(previous[key], value))
+      lastSnapshot.current = snapshot
       for (const [win, c] of connections) {
-        if (win.closed || !data.plugins.some((p) => p.active && p.origin === c.origin))
+        if (win.closed || !data.plugins.some((p) => p.active && p.origin === c.origin)) {
+          c.folderWatch?.controller.abort()
           connections.delete(win)
-        else sync(win, c.origin)
+        } else sync(win, c.origin, stateOnly && c.acceptsStateUpdates)
       }
       publishBindings()
       deliver()
@@ -496,6 +529,16 @@ export function start(own = '', local: Contribution[] = []) {
           )
             change(m.props)
           if (e.source !== window.top || e.origin !== shell) return
+          if (m.type === 'nativeReview' && window.parent === window.top &&
+              current.current.data.plugins.some(p => p.id === own && granted(p,'native.approve')))
+            window.dispatchEvent(new Event('studio-native-review'))
+          if (m.type === 'reviewPending' && window.parent === window.top &&
+              current.current.data.plugins.some(p => p.id === own && granted(p,'install.approve')))
+            window.dispatchEvent(new Event('studio-install-review'))
+          if (m.type === 'probeView' && e.ports[0] && mounted?.slot === 'resource.views') {
+            observeView(e.ports[0])
+            return
+          }
           if (m.type === 'state') {
             if (!m.data.plugins.some((p: Meta) => p.id === own && p.active)) {
               change(null)
@@ -503,6 +546,10 @@ export function start(own = '', local: Contribution[] = []) {
             }
             update(m.data)
             route(m.data.page)
+          }
+          if (m.type === 'state-update') {
+            update(previous => ({ ...previous, state: m.state }))
+            route(m.page)
           }
           if (m.type === 'activity') listeners.forEach((listener) => listener())
           if (m.type === 'deliver') {
@@ -566,6 +613,7 @@ export function start(own = '', local: Contribution[] = []) {
         )
         if (!p) return
         if (m.type === 'connect') {
+          connections.get(win)?.folderWatch?.controller.abort()
           connections.set(win, { origin: e.origin, commands: new Set() })
           sync(win, e.origin)
           return
@@ -573,6 +621,12 @@ export function start(own = '', local: Contribution[] = []) {
         const conn = connections.get(win)
         if (!conn || conn.origin !== e.origin) return
         switch (m.type) {
+          case 'state-ready':
+            conn.acceptsStateUpdates = true
+            break
+          case 'stopFolderWatch':
+            if (conn.folderWatch?.requestId === m.requestId) conn.folderWatch?.controller.abort()
+            break
           case 'manageFolders': {
             const { requestId } = m
             if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
@@ -593,6 +647,18 @@ export function start(own = '', local: Contribution[] = []) {
                 throw Error('Save changes before switching folders.')
               if (changing) switching = true
               try {
+                if (request?.action === 'watch') {
+                  conn.folderWatch?.controller.abort()
+                  const controller = new AbortController()
+                  conn.folderWatch = { requestId, controller }
+                  try {
+                    return await api('appFolders', {
+                      session, tab, mode: appMode, origin: e.origin, request,
+                    }, controller.signal)
+                  } finally {
+                    if (conn.folderWatch?.requestId === requestId) conn.folderWatch = undefined
+                  }
+                }
                 const result = await api('appFolders', {
                   session,
                   tab,
@@ -632,8 +698,10 @@ export function start(own = '', local: Contribution[] = []) {
           case 'activity':
             if (granted(p,'activity.send')) {
               for (const [target, receiver] of connections) {
-                if (target.closed) connections.delete(target)
-                else if (
+                if (target.closed) {
+                  receiver.folderWatch?.controller.abort()
+                  connections.delete(target)
+                } else if (
                   receiver.activity &&
                   current.current.data.plugins.some(
                     (plugin) =>
@@ -646,11 +714,14 @@ export function start(own = '', local: Contribution[] = []) {
             break
           case 'delivered':
             if (delivery.current?.sent === win && delivery.current.owner===p.id && delivery.current.generation===p.generation && delivery.current.id === m.id)
-              void api('controlAck', {
-                tab,
-                id: m.id,
-                results: m.results,
-              }).catch(() => {})
+              void (async () => {
+                const job = delivery.current!
+                const viewer = job.verify && ['opened','focused'].includes(m.results?.[0])
+                  ? await probeView((job.items[0] as {path:string}).path, job.expires, connections,
+                    origin => current.current.data.plugins.find(x=>x.active && x.origin===origin)?.id)
+                  : undefined
+                await api('controlAck', { tab, id:job.id, results:m.results, ...viewer })
+              })().catch(() => {})
             break
           case 'shortcutHints':
             if (
@@ -687,6 +758,7 @@ export function start(own = '', local: Contribution[] = []) {
             deliver()
             break
           case 'disconnect':
+            conn.folderWatch?.controller.abort()
             connections.delete(win)
             publishBindings()
             break
@@ -748,6 +820,7 @@ export function start(own = '', local: Contribution[] = []) {
         }
       }
       window.addEventListener('message', handler)
+      if (embedded) send('state-ready')
       return () => window.removeEventListener('message', handler)
     }, [])
     useEffect(() => {
@@ -923,12 +996,30 @@ export function start(own = '', local: Contribution[] = []) {
     }, [dirty])
     useEffect(() => {
       if (embedded) return
+      let live = true
+      async function openResource() {
+        const fragment = location.hash
+        const id = /^#open=([a-f0-9-]{36})$/.exec(fragment)?.[1]
+        if (!id) return
+        const job = await api('controlResource', { id }).catch(() => null)
+        if (!live || location.hash !== fragment) return
+        if (!job) {
+          history.replaceState(null, '', location.pathname + location.search)
+          route('')
+          notice(currentText('Resource unavailable'), 'error')
+          return
+        }
+        delivery.current = job
+        location.hash = job.page
+        deliver()
+      }
       const onHash = () => {
+        if (location.hash.startsWith('#open=')) return void openResource()
         route(location.hash.slice(1))
         persist('state', 'route', location.hash.slice(1))
       }
       window.addEventListener('hashchange', onHash)
-      let live = true
+      void openResource()
       const poll = async () => {
         if (switching) return
         try {
@@ -945,6 +1036,22 @@ export function start(own = '', local: Contribution[] = []) {
             focused: document.hasFocus(),
           })
           if (!live) return
+          if (v.nativeRevision && !document.hidden) {
+            const owner = data.plugins.find(p => granted(p, 'native.approve') && p.services?.includes('nativeTrust'))
+            if (owner?.origin) for (const [win, c] of connections) {
+              if (c.acceptsStateUpdates && !win.closed && c.origin === owner.origin && c.nativeRevision !== v.nativeRevision) {
+                win.postMessage({ type: 'nativeReview' }, c.origin)
+                c.nativeRevision = v.nativeRevision
+              }
+            }
+          }
+          if (v.reviewPending && !document.hidden) {
+            const owner = data.plugins.find(p=>granted(p,'install.approve'))
+            if (owner?.origin) for (const [win,c] of connections) {
+              if (!win.closed && c.origin === owner.origin)
+                win.postMessage({type:'reviewPending'}, c.origin)
+            }
+          }
           if (
             v.control &&
             v.control.expires > Date.now() &&
@@ -1048,18 +1155,22 @@ export function start(own = '', local: Contribution[] = []) {
       const row = mounted
       if (!row?.view || !props) return null
       return (
-        <ContextAPI.Provider value={value}>
-          <Slot {...props} name={row.slot} select={row.id} selectOwner={own} first />
-        </ContextAPI.Provider>
+        <TranslationContext.Provider value={translator}>
+          <ContextAPI.Provider value={value}>
+            <Slot {...props} name={row.slot} select={row.id} selectOwner={own} first />
+          </ContextAPI.Provider>
+        </TranslationContext.Provider>
       )
     }
     const roots = registry.get('shell.root')
     if (!roots.length) return null
     const selected = roots.find((r) => r.id === data.config.layout) || roots[0]
     return (
-      <ContextAPI.Provider value={value}>
-        <Slot name="shell.root" first select={selected.id} event={event} />
-      </ContextAPI.Provider>
+      <TranslationContext.Provider value={translator}>
+        <ContextAPI.Provider value={value}>
+          <Slot name="shell.root" first select={selected.id} event={event} />
+        </ContextAPI.Provider>
+      </TranslationContext.Provider>
     )
   }
   const mount = (initial: Model) =>

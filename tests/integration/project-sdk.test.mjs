@@ -61,7 +61,7 @@ test('Project SDK enforces relative paths and versioned filtered saves', async (
 })
 
 test('Editor coordinates, reverse selection, drag and bounded history', async () => {
-  const { canvasPoint, zoomAt, boxSelection, dragFile, droppedFile, editHistory } =
+  const { canvasPoint, zoomAt, boxSelection, dragFile, droppedFile, dragFiles, droppedFiles, editHistory } =
     await import('../../packages/sdk/editor.ts')
   const view = { x: 20, y: -20, z: 0.5 },
     anchor = { x: 80, y: 45 }
@@ -83,6 +83,15 @@ test('Editor coordinates, reverse selection, drag and bounded history', async ()
   assert.equal(droppedFile(transfer), 'demo/index.md')
   dragFile(transfer, '../other')
   assert.equal(droppedFile(transfer), '')
+  dragFiles(transfer, ['a.md','d/b.md','a.md'], 'd')
+  assert.deepEqual(droppedFiles(transfer), {paths:['a.md','d/b.md'],scope:'d'})
+  dragFile(transfer, 'unrelated.md')
+  transfer.setData('application/x-studio-files', '{')
+  assert.deepEqual(droppedFiles(transfer).paths, [])
+  for (const unsafe of ['../escape','a//b','a/./b','a\0b','a\\b',null]) {
+    dragFiles(transfer,['a.md',unsafe],'')
+    assert.deepEqual(droppedFiles(transfer).paths,[])
+  }
 })
 
 test('Cross-view forms preserve the original draft revision', async () => {

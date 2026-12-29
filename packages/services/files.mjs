@@ -1,3 +1,4 @@
+import { createResourceId } from '../contracts/forms.mjs'
 import { rangeIO } from './range-io.mjs'
 import fs from 'node:fs'
 import { homedir } from 'node:os'
@@ -46,6 +47,12 @@ const privateName =
 const gitName = (name) => name.toLowerCase() === '.git'
 export const reservedName = (name) => privateName.test(name)
 const compareNames = new Intl.Collator('en', { numeric: true }).compare
+
+export class FilteredWriteError extends Error {
+  constructor() {
+    super('Filtering would change the content. Write canceled.')
+  }
+}
 
 export function filesystem({ root, singleFile, detached = false, home, readonly, filters = [], fileRules }) {
   // CLI operations use the same environment defaults as the running server.
@@ -221,10 +228,26 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
       return [{name:singleFile,path:resolve(root,singleFile),dir:false,ext:extname(singleFile).toLowerCase(),
         guarded:!!guard,readOnly:!!(guard || managed || protectedPath || readonly)}]
     }
-    const { p, managed, protectedPath, target } = locate(path)
-    if (path) path = isAbsolute(path) || !inside(root,target) ? target : relative(root,target)
+    const location = locate(path)
     const out = []
-    for (const e of fs.readdirSync(p, { withFileTypes: true })) {
+    appendEntries(out, path, location, fs.readdirSync(location.p, { withFileTypes: true }), skip, metadata)
+    return sortEntries(out)
+  }
+  async function listAsync(path = '', metadata = false) {
+    if (detached && !path) return list(path)
+    const { p } = locate(path)
+    const entries = await fs.promises.readdir(p, { withFileTypes: true })
+    const out = []
+    // Keep guard checks synchronous with path validation. Let reads run between batches.
+    for (let i = 0; i < entries.length; i += 64) {
+      if (i) await new Promise(resolve => setImmediate(resolve))
+      appendEntries(out, path, locate(path), entries.slice(i, i + 64), undefined, metadata)
+    }
+    return sortEntries(out)
+  }
+  function appendEntries(out, path, { p, managed, protectedPath, target }, entries, skip, metadata) {
+    if (path) path = isAbsolute(path) || !inside(root,target) ? target : relative(root,target)
+    for (const e of entries) {
       const name = e.name,
         child = join(p, name)
       if (skip?.(name, e.isDirectory())) continue
@@ -297,6 +320,8 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
         ext: extname(name).toLowerCase(),
       })
     }
+  }
+  function sortEntries(out) {
     return out.sort(
       (a, b) =>
         Number(b.dir) - Number(a.dir) || compareNames(a.name, b.name),
@@ -367,10 +392,10 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
     }
   }
   function read(path) { return readSnapshot(path).value }
-  function readSnapshot(path,context) {
+  function readSnapshot(path,context, fullPreview = false) {
     const { p, managed, protectedPath } = locate(path)
     const stat = fs.statSync(p)
-    check(stat.isFile() && stat.size <= 4 * 1024 * 1024, "Text previews are limited to 4 MB")
+    check(stat.isFile() && (fullPreview || stat.size <= 4 * 1024 * 1024), "Text previews are limited to 4 MB")
     const body = fs.readFileSync(p)
     check(!body.includes(0), "Binary file")
     const value = filter('file.afterRead', path, {
@@ -390,7 +415,7 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
       const verify = context?.verifyFilteredText
       text = filter('file.beforeWrite', path, text, context)
       if (verify) check(verify(text) === true, "Filtering would change the content. Write canceled.")
-      check(!context?.requireUnchangedText || text === initial, "Filtering would change the content. Write canceled.")
+      if (context?.requireUnchangedText && text !== initial) throw new FilteredWriteError()
       check(Buffer.byteLength(text) <= 4 * 1024 * 1024, "Processed text too large")
     }
     if(context?.preserveBom) text='\ufeff'+text
@@ -411,7 +436,7 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
       )
       const tmp = fs.mkdtempSync(join(p, '..', '.studio-transfer-'))
       try {
-        const id = randomUUID(),
+        const id = createResourceId(),
           title = basename(p, extname(p))
         for (const [file, body] of Object.entries(template)) {
           check(
@@ -429,10 +454,7 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
               : JSON.stringify(body, (_, v) => (v === '$title' ? title : v === '$id' ? id : v), 2)
           check(Buffer.byteLength(value) <= 1024 * 1024, "Template file too large")
           const filtered = filter('file.beforeWrite', path + '/' + file, value, context)
-          check(
-            !context?.requireUnchangedText || filtered === value,
-            "Filtering would change the content. Write canceled.",
-          )
+          if (context?.requireUnchangedText && filtered !== value) throw new FilteredWriteError()
           fs.writeFileSync(join(tmp, file), filtered, {
             flag: 'wx',
           })
@@ -729,6 +751,70 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
     checkDeletion(path, false)
     fs.unlinkSync(reference(path, true))
   }
+  // Bound inline IPC copies. Larger inputs stay on disk and are validated incrementally.
+  const inlineLimit = 4 * 1024 * 1024
+  async function inspectSaved(path, {signal, onProgress}, index) {
+    signal?.throwIfAborted()
+    const { p } = locate(path, true)
+    const stat = fs.lstatSync(p)
+    check(stat.isFile() && stat.nlink === 1, 'Unsupported file type')
+    const stamp = streamRevision(stat)
+    const executable = !!(stat.mode & 0o100)
+    if (stat.size <= inlineLimit) {
+      const { bytes, revision } = snapshot(path, inlineLimit)
+      onProgress?.({index,bytes:bytes.length,size:bytes.length})
+      if (!bytes.includes(0)) {
+        const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+        const checked = filter('file.afterRead', path, { text, revision, editableText: true })
+        check(checked.editableText && checked.text === text && !checked.protectedFields, 'Filtered snapshot')
+      }
+      const output = filter('file.beforeExport', path, bytes)
+      check(Buffer.isBuffer(output) && hash(output) === revision, 'Filtered export')
+      return { base64: output.toString('base64'), revision, executable }
+    }
+    const send = exportChunks(p)
+    const readers = hooks.filter(f => f.slot === 'file.afterRead' && f.match(p))
+    const handle = await fs.promises.open(p,
+      fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK)
+    try {
+      const verify = info => check(streamRevision(info) === stamp && info.isFile() && info.nlink === 1,
+        'File changed. Try again.')
+      verify(await handle.stat())
+      const digest = createHash('sha256')
+      const decoder = new TextDecoder('utf-8', { fatal: true })
+      const buffer = Buffer.allocUnsafe(256 * 1024)
+      let guards
+      for (let offset = 0; offset < stat.size;) {
+        signal?.throwIfAborted()
+        const { bytesRead } = await handle.read(buffer, 0, Math.min(buffer.length, stat.size - offset), offset)
+        check(bytesRead > 0, 'File changed. Try again.')
+        const chunk = buffer.subarray(0, bytesRead)
+        digest.update(chunk)
+        check(send(Buffer.from(chunk)).equals(chunk), 'Filtered export')
+        if (!offset) {
+          guards = chunk.includes(0) ? [] : readers.map(f => {
+            const create = f.createSavedGuard ?? f.createRangeGuard
+            check(typeof create === 'function', 'Unsupported streaming filter')
+            return create(p)
+          })
+        }
+        if (guards.length) {
+          const text = decoder.decode(chunk, { stream: true })
+          for (const guard of guards) check(guard(text, false) === true, 'Filtered snapshot')
+        }
+        offset += bytesRead
+        onProgress?.({index,bytes:offset,size:stat.size})
+      }
+      signal?.throwIfAborted()
+      const tail = decoder.decode()
+      for (const guard of guards) check(guard(tail, true) === true, 'Filtered snapshot')
+      verify(await handle.stat())
+      verify(fs.lstatSync(locate(path, true).p))
+      return { streamed: true, stamp, revision: digest.digest('hex'), executable }
+    } finally {
+      await handle.close()
+    }
+  }
   return {
     range(request) { return rangeIO({...request,locate,readSnapshot,filter,save,hooks,readonly}) },
     metadata(path) {
@@ -746,12 +832,84 @@ export function filesystem({ root, singleFile, detached = false, home, readonly,
     filter,
     applies,
     exportChunks,
+    // A single lookup uses the same visibility and guard checks as a directory listing.
+    entry(path) {
+      const parent = dirname(path)
+      const location = locate(parent)
+      const name = basename(path)
+      const stat = fs.lstatSync(join(location.p, name), { throwIfNoEntry: false })
+      if (!stat || (stat.isFile() && stat.nlink !== 1)) return
+      const out = []
+      appendEntries(out, parent, location, [Object.assign(stat, { name })])
+      return out[0]
+    },
     list,
+    listAsync,
     read,
     readPreview,
     save,
     rename,
     search,
+    async savedBytes(paths, options = {}) {
+      check(Array.isArray(paths) && paths.length > 0 && paths.length <= 128, 'Invalid snapshot set')
+      const results = []
+      let size = 0
+      for (const path of paths) {
+        try {
+          if (results.length && results.length % 32 === 0) await new Promise(resolve => setImmediate(resolve))
+          const entry = await inspectSaved(path, options, results.length)
+          if (entry.base64) size += Buffer.byteLength(entry.base64, 'base64')
+          if (size > 8 * 1024 * 1024) break
+          results.push(entry)
+        } catch {
+          options.signal?.throwIfAborted()
+          results.push(null)
+          break
+        }
+      }
+      return results
+    },
+    async verifySaved(entries, options = {}) {
+      check(Array.isArray(entries) && entries.length <= 20000, 'Invalid revision set')
+      for (const [index, {path,revision,stamp}] of entries.entries()) {
+        try {
+          if (index && index % 32 === 0) await new Promise(resolve => setImmediate(resolve))
+          const current = await inspectSaved(path, options, index)
+          if (current.revision !== revision || current.stamp !== stamp) return false
+        } catch {
+          options.signal?.throwIfAborted()
+          return false
+        }
+      }
+      return true
+    },
+    checkWrites(paths) {
+      check(Array.isArray(paths) && paths.length <= 20000, 'Invalid write set')
+      for (const {path, remove} of paths) {
+        check(typeof remove === 'boolean', 'Invalid write set')
+        const target = writeTarget(path)
+        if (remove) checkDeletion(root && inside(root, target) ? relative(root, target) : target, false)
+      }
+      return true
+    },
+    previewFile(path) {
+      const { value } = readSnapshot(path, undefined, true)
+      check(value.editableText && !value.protectedFields, 'Protected preview')
+      return {text:this.previewText(path,value.text),revision:value.revision}
+    },
+    previewText(path, text) {
+      check(path && typeof text === 'string' && !text.includes('\0'), 'Invalid preview')
+      const { managed, protectedPath } = locate(path)
+      check(!managed && !protectedPath, 'Protected path')
+      const body = Buffer.from(text)
+      const stat = { isFile: () => true, size: body.length, nlink: 1 }
+      check(!filter('file.guard', path, null, { stat, prefix: size => body.subarray(0, size) }), 'File encrypted')
+      const value = filter('file.afterRead', path, {
+        text, revision: hash(body), editableText: false,
+      }, { snapshotPreview: true })
+      check(typeof value.text === 'string' && !value.protectedFields, 'Protected preview')
+      return value.text
+    },
     locate,
     transfer,
     remove,

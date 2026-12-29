@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import {
-  ProductLogo,
+  ProductLogo, SelectableCard,
   Disclosure,
   downloadFile,
   MermaidDiagram,
@@ -425,6 +425,17 @@ export function CursorDemo() {
           }}
         />
       </Field>
+    </div>
+  )
+}
+
+export function SelectableCardDemo() {
+  const [checked, setChecked] = useState(false)
+  return (
+    <div className="w-48">
+      <SelectableCard label="Example.png" checked={checked} onCheckedChange={setChecked}
+        preview={<ProductLogo />} onOpen={() => setChecked(!checked)}
+        actions={[{ title: 'Select', run: () => setChecked(true) }]} />
     </div>
   )
 }

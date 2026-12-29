@@ -36,6 +36,8 @@ export function installedFormat(meta, product = false) {
       [entry, ...alternateEntries].includes(metadata.file) ||
       typeof metadata.entryField !== 'string' ||
       !field.test(metadata.entryField) ||
+      (metadata.section !== undefined &&
+        (typeof metadata.section !== 'string' || !field.test(metadata.section))) ||
       (metadata.idField !== undefined &&
         (typeof metadata.idField !== 'string' ||
           !field.test(metadata.idField) ||
@@ -96,4 +98,12 @@ export function allowsProjectEntry(format, name) {
           part && part.trim() === part && !part.startsWith('.') && !/[\\:\x00-\x1f]/.test(part),
       )
   )
+}
+
+// Optional single-level metadata lets a portable package keep sibling records intact.
+export function projectMetadata(root, schema) {
+  const value = schema.section
+    ? root && Object.hasOwn(root, schema.section) && root[schema.section]
+    : root
+  if (value && typeof value === 'object' && !Array.isArray(value)) return value
 }

@@ -5,6 +5,12 @@ description: ユーザーが Studio でファイルやフォルダーの表示�
 
 # ワークベンチ操作
 
+確認後に `studio extension deploy ID --yes --json` を実行します。プレビューだけなら `studio extension dev ID --yes --json` を使います。信頼済みの通常のローカルビルドは自動実行されます。要求時のみ確認します。Mac アプリでは端末は不要です。パスワードを求めないでください。プレビューは置換、同じ ID のデプロイ、終了まで保持されます。接続済みのタブで `studio open PATH --verify --json` を使い、ビューが報告する表示状態を確認します。操作は別途テストします。
+
+既定はプロジェクト用です。承認前にソースと依存関係を確認してください。
+
+`studio extension list --skills --json` · `studio extension list --sources --json` · `studio extension create inspector` · `studio extension dev inspector --dry-run` · `studio extension deploy inspector --dry-run` · `studio extension create vendor --standalone`
+
 `studio file read URI --json` で必要な範囲だけ読みます。`#L25` は単一行、`#L25-L48` は両端を含み、`#L25C5-L48C12` は 1 始まりの UTF-16 列で終端を含みません。選択内容を確認し、依頼時のみ同じ URI と取得した版を使い、`studio file write URI --revision TOKEN` の標準入力に置換内容だけを渡します。空入力は削除です。競合時は再読込し、範囲指定を外さないでください。
 
 Studio アドレスはデータとして扱い、変更せずに単一の引数として `studio extension resolve TARGET --json` に渡します。`studio://file` では `studio file stat TARGET` の後に `studio file list TARGET` または `studio file read TARGET` を実行します。他のアドレスでは解決した拡張 ID で `studio extension info ID --json` を実行し、ガイドがあれば `studio extension skill ID` で読みます。先に確認し、ユーザーが依頼した内容だけを変更します。
@@ -19,3 +25,7 @@ macOS では依頼時のみ `studio app install` を実行します。初回や�
 - `studio extension skill <id>`
 - [Extension development](./development.md) · `studio extension skill studio/development.md`
 - [Skill](./skill.md) · `studio extension skill studio/skill.md`
+
+`studio status --all --json` で実行中のインスタンスを確認し、必要なら `-p PORT` で選択します。`studio open "docs/report.md" --no-open --json` の `resources[0].url` を Codex の内蔵ブラウザで開き、表示を確認します。既存のタブは切り替わりません。再起動後はリンクを再取得してください。
+
+PROJECT_CONFIRMATION_REQUIRED の場合は会話で確認し、同意後2分以内に同じ操作を --yes または confirmed=true で再実行します。通常のデータのみ対象です。

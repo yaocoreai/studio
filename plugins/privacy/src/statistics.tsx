@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
-import { useData, useTranslation, watchFiles } from '@studio/sdk'
+import { useQuery, useQueryClient, useViewLifecycle, useTranslation, watchFiles } from '@studio/sdk'
 import { ErrorState, LoadingState } from '@studio/ui'
 import { request } from './request'
 
 const channelName = 'studio.privacy.statistics'
 
-// The persistent overlay owns the subscription even when the welcome card is hidden.
-export function useStatistics(token?: string) {
+function useStatistics(token?: string) {
   useEffect(() => {
     if (!token) return
     const channel = new BroadcastChannel(channelName)
     let timer: number | undefined
+    const controller = new AbortController()
     let stopped = false
     let running = false
     let full = true
@@ -26,7 +26,7 @@ export function useStatistics(token?: string) {
       paths.clear()
       full = false
       try {
-        const result = await request('statistics', { token, changes })
+        const result = await request('statistics', { token, changes }, undefined, controller.signal)
         if (!stopped)
           channel.postMessage(result.partial ? 'partial' : result.unsaved ? 'unsaved' : 'updated')
       } catch {
@@ -45,6 +45,7 @@ export function useStatistics(token?: string) {
     })
     return () => {
       stopped = true
+      controller.abort()
       clearTimeout(timer)
       unsubscribe()
       channel.close()
@@ -52,19 +53,25 @@ export function useStatistics(token?: string) {
   }, [token])
 }
 
-export function Counts() {
+export function Counts({ token }: { token?: string }) {
+  const visible = useViewLifecycle()
+  useStatistics(visible ? token : undefined)
   const t = useTranslation()
-  const [revision, update] = useState(0)
+  const cache = useQueryClient()
   const [stale, setStale] = useState(false)
   useEffect(() => {
     const channel = new BroadcastChannel(channelName)
     channel.onmessage = ({ data }) => {
       setStale(data !== 'updated')
-      update((n) => n + 1)
+      cache.invalidate(['public-counts'])
     }
     return () => channel.close()
-  }, [])
-  const { data, error } = useData(() => request('cachedStatistics'), [revision])
+  }, [cache])
+  const { data, error } = useQuery({
+    key: ['public-counts'],
+    query: signal => request('cachedStatistics', {}, undefined, signal),
+  })
+  if (!visible) return null
   if (error) return <ErrorState compact>{t("Statistics unavailable")}</ErrorState>
   if (data === undefined) return <LoadingState compact>{t("Counting…")}</LoadingState>
   return (

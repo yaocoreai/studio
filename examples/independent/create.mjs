@@ -47,7 +47,7 @@ export function createProduct(root, cli) {
   `,
   )
   fs.copyFileSync(join(assets, 'server.mjs'), join(root, 'backend/server.mjs'))
-  cli('extension', 'create', 'welcome')
+  cli('extension', 'create', 'welcome', '--standalone')
   const welcome = join(root, 'welcome/plugin.json')
   fs.writeFileSync(
     welcome,
@@ -67,7 +67,7 @@ export function createProduct(root, cli) {
     join(root, 'shell/skill/SKILL.md'),
     'Read [model guide](./model.md) for 3D previews.',
   )
-  fs.writeFileSync(join(root, 'shell/skill/model.md'), 'Open Model.ai/index.mdx')
+  fs.writeFileSync(join(root, 'shell/skill/model.md'), 'Open Model.ax/index.mdx')
   meta.assets = { 'preview.js': { entry: 'preview.ts' } }
   fs.writeFileSync(join(root, 'shell/preview.ts'), 'export {}')
   const pkgFile = join(root, 'shell/package.json')

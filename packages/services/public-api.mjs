@@ -2,7 +2,7 @@ import { resolveContract } from '../contracts/resources.mjs'
 import { interfaceLanguage } from '../contracts/configuration.mjs'
 import { check } from '../contracts/index.mjs'
 import { matches } from '../contracts/descriptors.mjs'
-import { hash } from './files.mjs'
+import { FilteredWriteError, hash } from './files.mjs'
 
 // Only modules bundled by Studio may execute here. Installed code stays in the host.
 export function publicAPI({
@@ -16,11 +16,15 @@ export function publicAPI({
   verify,
   invoke,
   bindings = {},
+  changed,
+  eventStamp,
   modules = new Map(),
 }) {
+  const external = new WeakMap()
   function resolve(caller, { id, version, payload = {}, kind = 'service' }, probe = false) {
     const { plugins } = snapshot()
-    check(caller?.active && plugins.includes(caller), 'PROVIDER_INACTIVE')
+    const delegated=external.get(caller)
+    check(caller?.active && (delegated || plugins.includes(caller)), 'PROVIDER_INACTIVE')
     const contract = typeof id === 'object' && id
     if (contract) {
       const target = resolveContract(plugins, id, bindings)
@@ -57,20 +61,34 @@ export function publicAPI({
           !(row.permissions || []).some((p) => p === 'write' || p.endsWith('.write'))),
       'READ_ONLY',
     )
-    verify(caller, owner)
+    if(delegated){
+      check(owner===delegated.owner && row===delegated.row && delegated.allowed(), 'PERMISSION_DENIED')
+      verify(owner)
+    } else verify(caller, owner)
     if (!probe && row.input) check(matches(row.input, payload), 'INVALID_INPUT')
     return { owner, row }
   }
   return {
     resolve,
+    external(owner,row,channel,payload,allowed) {
+      check(owner?.server && row?.runtime==='server' && row.kind==='service' && row.visibility!=='private' &&
+        ['cli','mcp'].includes(channel) && row.expose?.includes(channel) && allowed(),'PERMISSION_DENIED')
+      const id=owner.id+'.'+row.id
+      const caller={active:true,id:'@'+channel,permissions:row.permissions,consumes:[id]}
+      external.set(caller,{owner,row,allowed})
+      return this.call(caller,{id,payload},undefined,true)
+    },
     call: async function call(caller, args, host, nested = false) {
       const { owner, row } = resolve(caller, args)
+      // View event commands are declarative. No action or host runs to read a marker.
+      if (row.kind === 'event' && row.runtime === 'view')
+        return hash(JSON.stringify([owner.generation, eventStamp?.(args)]))
       if (row.runtime === 'view') throw Error('VIEW_UNAVAILABLE')
       if (row.runtime !== 'server') return host.call(caller, args.id, args.payload)
       const module = modules.get(owner.id)
       check(typeof module.execute === 'function', 'UNAVAILABLE')
       const { plugins, state, config, name } = snapshot()
-      check(plugins.includes(owner) && plugins.includes(caller), 'PROVIDER_INACTIVE')
+      check(plugins.includes(owner) && (external.has(caller)||plugins.includes(caller)), 'PROVIDER_INACTIVE')
       const active = plugins.filter((p) => p.active)
       const entries = (slot) =>
         active.flatMap((p) =>
@@ -155,6 +173,7 @@ export function publicAPI({
       try {
         result = await module.execute(row.command, args.payload ?? {}, context)
       } catch (e) {
+        if (e instanceof FilteredWriteError) throw Error('PROTECTED_RESOURCE')
         if (
           /^(VERSION_CONFLICT|READ_ONLY|PERMISSION_DENIED|INVALID_INPUT|PROTECTED_RESOURCE|NOT_FOUND|INVALID_PROJECT|INVALID_BOARD|UNAVAILABLE)$/.test(
             e.message,
@@ -164,11 +183,13 @@ export function publicAPI({
         throw Error('UNAVAILABLE')
       }
       check(
-        snapshot().plugins.includes(owner) && snapshot().plugins.includes(caller),
+        snapshot().plugins.includes(owner) && (external.has(caller)||snapshot().plugins.includes(caller)),
         'PROVIDER_INACTIVE',
       )
+      if(external.has(caller)) resolve(caller,args)
       if (row.kind === 'event') result = hash(JSON.stringify([owner.generation, result]))
       if (row.output) check(matches(row.output, result), 'INVALID_OUTPUT')
+      if (row.effect === 'write') changed?.()
       return result
     },
   }

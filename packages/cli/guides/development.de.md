@@ -5,6 +5,12 @@ description: Studio-Plugins entwickeln, debuggen und paketieren, Beiträge für 
 
 # Plugin-Entwicklung
 
+Nach Prüfung direkt `studio extension deploy ID --yes --json` verwenden. Nur zur Vorschau `studio extension dev ID --yes --json` verwenden. Vertrauenswürdige lokale Builds laufen automatisch. Nur bei Aufforderung bestätigen. Die Mac-App benötigt kein Terminal. Keine Passwörter anfordern. Eine Vorschau bleibt bis zum Ersatz, zur Installation derselben ID oder zum Beenden aktiv. Für den verbundenen Tab `studio open PATH --verify --json` verwenden. Die Ansicht meldet ihre Sichtbarkeit. Interaktionen separat testen.
+
+Projektlokale Plugins sind Standard. Quellen und Abhängigkeiten vor der Freigabe prüfen.
+
+`studio extension list --skills --json` · `studio extension list --sources --json` · `studio extension create inspector` · `studio extension dev inspector --dry-run` · `studio extension deploy inspector --dry-run` · `studio extension create vendor --standalone`
+
 `@studio/sdk` · `@studio/sdk/server` · `parseResourceRange(uri)` · `formatResourceRange(uri, range)` · `readTextRange(text, range)` · `replaceTextRange(text, range, replacement)`
 
 `@studio/sdk` → `resourceAddress`, `fileSelection`, `aiInstructions`. `@studio/ui` → `ResourceStatus`, `ResourceProperties`, `resourceCopyActions`, `menuGroups`. Explorer → `file.menu`, `folder.menu`, `project.menu`, `resource.menu`, `resource.properties`. Files → `file.status`.
@@ -18,15 +24,17 @@ Nutze `item.fragment` für die Überschrift und `item.navigationId` für wiederh
 
 ## Persönliche und projektbezogene Entwicklung
 
-Für persönliche Plugins `--global` und `~/.studio/development/plugins/outline` verwenden, für Projekt-Plugins `--local` und `./.studio/development/plugins/outline`. Im Stammordner des Arbeitsbereichs beginnen. Bei vorhandenem Quellcode die Erstellung überspringen und den Pfad an dev und deploy übergeben. Vor `--yes` Quellcode, Abhängigkeiten, Rechte und Ziel prüfen. Die Vorschau hat echte Dateirechte. Mit fiktiven Daten testen und nur auf Wunsch bereitstellen.
+Für persönliche Plugins `--global` und `~/.studio/plugins/outline` verwenden, für Projekt-Plugins `--local` und `./.studio/plugins/outline`. Im Stammordner des Arbeitsbereichs beginnen. Bei vorhandenem Quellcode die Erstellung überspringen und den Pfad an dev und deploy übergeben. Vor `--yes` Quellcode, Abhängigkeiten, Rechte und Ziel prüfen. Die Vorschau hat echte Dateirechte. Mit fiktiven Daten testen und nur auf Wunsch bereitstellen.
+
+Mit `studio extension store list` Speicherbedarf und Verweise prüfen. Vor der manuellen Bereinigung mit `studio extension store prune` die Vorschau `studio extension store prune --dry-run` verwenden.
 
 ```sh
 studio extension create outline --local
-npm --prefix ./.studio/development/plugins/outline install
+npm --prefix ./.studio/plugins/outline install
 studio extension dev outline --local --dry-run
 studio extension dev outline --local --yes
 # Ctrl+C
-npm --prefix ./.studio/development/plugins/outline run typecheck
+npm --prefix ./.studio/plugins/outline run typecheck
 studio extension deploy outline --local --dry-run
 studio extension deploy outline --local --yes
 studio extension info outline --local
@@ -36,7 +44,7 @@ Die Wiederherstellung nach Buildfehlern und ungespeicherte Änderungen testen. B
 
 ## Umsetzung und Verteilung
 
-1. Anbieter des Slots, Beitrags-ID, Eingaben, Berechtigungsprüfungen und Verhalten bei fehlenden Abhängigkeiten klären. Dazu `docs/runtime.ai/index.mdx`, das öffentliche SDK und das Manifest des Anbieters prüfen. Eine eigene ID wählen und die offiziellen Voreinstellungen beibehalten.
+1. Anbieter des Slots, Beitrags-ID, Eingaben, Berechtigungsprüfungen und Verhalten bei fehlenden Abhängigkeiten klären. Dazu `docs/runtime.ax/index.mdx`, das öffentliche SDK und das Manifest des Anbieters prüfen. Eine eigene ID wählen und die offiziellen Voreinstellungen beibehalten.
 2. Den Ordner der [Befehlsvorlage](templates/command-de/plugin.json) kopieren. Paketnamen, ID, Titel und Befehl ändern. In `package.json` den Wert von `studio.manifest` auf `plugin.json` setzen. Beide Versionen müssen übereinstimmen. Nur benötigte Berechtigungen und Dienste deklarieren.
 3. Ansichten unter `contributes.slots` registrieren. Für Karten `dashboard.widgets`, für Einstellungen `settings.content` verwenden. Zum Ersetzen einer öffentlichen Ansicht denselben Slot und dieselbe Beitrags-ID verwenden, `render` auf true setzen und eigene Rechte anfordern. React-Ansichten verwenden `@studio/ui` und `@studio/sdk`. Die Felder `entry` und `viewBundle` deklarieren, die Reihenfolge des Manifests beachten und nach Installation der Entwicklungsabhängigkeiten `studio extension build <dir>` ausführen. Projekt-Plugins mit `studio extension create <id>` anlegen.
 4. Dateidienst und Filter des Hosts verwenden. Bei fehlgeschlagenen Prüfungen Zugriff verweigern. Keine direkten Zugriffe auf fremde DOMs, interne Module oder den Datenträger. Beim Deaktivieren Abonnements, Ansichten, Timer und Aufgaben freigeben.
@@ -98,9 +106,9 @@ In `project.types` Verzeichnisendung und `identify` angeben. `allFiles`, `anyFil
 ]
 ```
 
-### .ai-Projekt- und Aufgabenstatus
+### .ax-Projekt- und Aufgabenstatus
 
-Den Projektstatus nur als `status` in `studio.json` speichern. Erstellung, Einstellungen und Karten verwenden diesen Wert. Jede Aufgabe hat eine eigene `column` in den drei festen Spalten. Das Verschieben einer Aufgabe ändert den Projektstatus nicht.
+Den Projektstatus nur als `project.status` in `index.json` speichern. Erstellung, Einstellungen und Karten verwenden diesen Wert. Jede Aufgabe hat eine eigene `column` in den drei festen Spalten. Das Verschieben einer Aufgabe ändert den Projektstatus nicht.
 
 `todo` · `in-progress` · `done`
 
@@ -281,7 +289,7 @@ Prüfe Schreibrechte und Version vor dem Speichern. Übertrage keine vertraulich
 
 ## Mehrsprachige Dokumente
 
-Die englische Standarddatei ist index.mdx. Ergänzen Sie index-zh.mdx oder index-zh-CN.mdx. In den Plugin-Einstellungen ist „Oberflächensprache übernehmen“ standardmäßig aktiv. Die Reihenfolge ist Sprachvariante, Sprache, Basisdatei. Deaktiviert gilt die Basisdatei. Ein gültiger Plugin-Pfad hat Vorrang vor entry in studio.json. Zu docs/home.mdx passt docs/home-de.mdx. Nur MDX wird berücksichtigt. Übersetzungen selbst bereitstellen. Die angezeigte Datei bearbeiten, explizite Pfade und Manifest beibehalten. Alle Varianten teilen Canvas, Board und Medien und werden zusammen exportiert.
+Die englische Standarddatei ist index.mdx. Ergänzen Sie index-zh.mdx oder index-zh-CN.mdx. In den Plugin-Einstellungen ist „Oberflächensprache übernehmen“ standardmäßig aktiv. Die Reihenfolge ist Sprachvariante, Sprache, Basisdatei. Deaktiviert gilt die Basisdatei. Ein gültiger Plugin-Pfad hat Vorrang vor entry in index.json. Zu docs/home.mdx passt docs/home-de.mdx. Nur MDX wird berücksichtigt. Übersetzungen selbst bereitstellen. Die angezeigte Datei bearbeiten, explizite Pfade und Manifest beibehalten. Alle Varianten teilen Canvas, Board und Medien und werden zusammen exportiert.
 
 `followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
 
@@ -294,7 +302,7 @@ Die englische Standarddatei ist index.mdx. Ergänzen Sie index-zh.mdx oder index
 
 ```ts
 const api = useExtensionServices()
-const project = 'Demo.ai'
+const project = 'Demo.ax'
 const variants = await api.call('document.list-document-languages', { project })
 const { base, entry, language, matchedLanguage, following } =
   await api.call('document.resolve-document-entry', { project })
@@ -317,3 +325,7 @@ Plugin authorization · `studio docs sdk useAuthorization --json` · `useEncrypt
 Unter macOS nur auf Wunsch `studio app install` ausführen. Beim ersten Start oder fehlendem Standardordner einen Ordner wählen. `studio` fügt einen Arbeitsbereich hinzu. Manuell in der Seitenleiste wechseln. Für Tests `--no-open` verwenden.
 
 `studio app start --window -w .` öffnet WebKit, `--browser` den Browser. Die Adresse von `studio app status` öffnet eine unabhängige Seite.
+
+Mit `studio status --all --json` die Instanzen anzeigen und bei Bedarf mit `-p PORT` auswählen. Nach `studio open "docs/report.md" --no-open --json` die URL aus `resources[0].url` im integrierten Codex-Browser öffnen und die Darstellung prüfen. Bestehende Tabs bleiben unverändert. Nach einem Neustart einen neuen Link anfordern.
+
+Mit `useViewLifecycle()` die Sichtbarkeit prüfen und mit `useQuery` unkritische Abfragen in derselben Ansicht wiederverwenden. Der Anbieter meldet deklarierte Änderungen über `useExtensionEvents().emit`. Abonnenten deklarieren die ID in `consumes` und verwenden `invalidateOn`.

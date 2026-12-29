@@ -10,6 +10,7 @@ export function localize(root, ts) {
     name: 'studio-localize',
     setup(build) {
       build.onLoad({ filter: /\.tsx$/ }, (args) => {
+        if (args.with?.type === "text") return
         if (!args.path.startsWith(resolve(root) + '/')) return
         const original = fs.readFileSync(args.path, 'utf8')
         const source = ts.createSourceFile(

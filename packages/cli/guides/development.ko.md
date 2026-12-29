@@ -5,6 +5,12 @@ description: Studio 플러그인을 개발, 디버깅 및 패키징하고 슬롯
 
 # 플러그인 개발
 
+검토 후 `studio extension deploy ID --yes --json`을 실행합니다. 미리보기만 필요하면 `studio extension dev ID --yes --json`을 사용합니다. 신뢰한 일반 로컬 빌드는 자동 실행됩니다. 요청할 때만 승인합니다. Mac 앱에는 터미널이 필요하지 않습니다. 비밀번호를 요청하지 마세요. 미리보기는 교체, 같은 ID 배포 또는 종료 시까지 유지됩니다. 연결된 탭에서 `studio open PATH --verify --json`으로 뷰의 가시성 보고를 확인하고 상호작용은 별도로 테스트하세요.
+
+기본 범위는 프로젝트입니다. 승인 전에 소스와 종속 항목을 검토하세요.
+
+`studio extension list --skills --json` · `studio extension list --sources --json` · `studio extension create inspector` · `studio extension dev inspector --dry-run` · `studio extension deploy inspector --dry-run` · `studio extension create vendor --standalone`
+
 `@studio/sdk` · `@studio/sdk/server` · `parseResourceRange(uri)` · `formatResourceRange(uri, range)` · `readTextRange(text, range)` · `replaceTextRange(text, range, replacement)`
 
 `@studio/sdk` → `resourceAddress`, `fileSelection`, `aiInstructions`. `@studio/ui` → `ResourceStatus`, `ResourceProperties`, `resourceCopyActions`, `menuGroups`. Explorer → `file.menu`, `folder.menu`, `project.menu`, `resource.menu`, `resource.properties`. Files → `file.status`.
@@ -18,15 +24,17 @@ explorer.canvas와 explorer.difference는 탭 아래에 단일 보기를 표시�
 
 ## 개인용 및 프로젝트용 개발
 
-개인용은 `--global`과 `~/.studio/development/plugins/outline`, 프로젝트용은 `--local`과 `./.studio/development/plugins/outline`을 사용합니다. 작업 공간 루트에서 실행하세요. 기존 소스는 생성 단계를 건너뛰고 dev와 deploy에 경로를 전달하세요. 소스, 의존성, 권한과 대상을 확인한 뒤에만 `--yes`를 사용하세요. 미리보기는 실제 작업 공간에 접근하므로 가상 데이터로 테스트하세요. 요청한 경우에만 배포하세요.
+개인용은 `--global`과 `~/.studio/plugins/outline`, 프로젝트용은 `--local`과 `./.studio/plugins/outline`을 사용합니다. 작업 공간 루트에서 실행하세요. 기존 소스는 생성 단계를 건너뛰고 dev와 deploy에 경로를 전달하세요. 소스, 의존성, 권한과 대상을 확인한 뒤에만 `--yes`를 사용하세요. 미리보기는 실제 작업 공간에 접근하므로 가상 데이터로 테스트하세요. 요청한 경우에만 배포하세요.
+
+`studio extension store list`로 용량과 참조를 확인하고 `studio extension store prune --dry-run`으로 미리 본 후 `studio extension store prune`으로 직접 정리합니다.
 
 ```sh
 studio extension create outline --local
-npm --prefix ./.studio/development/plugins/outline install
+npm --prefix ./.studio/plugins/outline install
 studio extension dev outline --local --dry-run
 studio extension dev outline --local --yes
 # Ctrl+C
-npm --prefix ./.studio/development/plugins/outline run typecheck
+npm --prefix ./.studio/plugins/outline run typecheck
 studio extension deploy outline --local --dry-run
 studio extension deploy outline --local --yes
 studio extension info outline --local
@@ -36,7 +44,7 @@ studio extension info outline --local
 
 ## 구현과 배포
 
-1. 슬롯 제공자, 기여 ID, 입력, 권한을 검사하는 위치, 의존성이 없을 때의 동작을 확인합니다. `docs/runtime.ai/index.mdx`, 공개 SDK와 제공자의 매니페스트를 확인합니다. 고유한 ID를 사용하고 공식 프리셋은 그대로 유지합니다.
+1. 슬롯 제공자, 기여 ID, 입력, 권한을 검사하는 위치, 의존성이 없을 때의 동작을 확인합니다. `docs/runtime.ax/index.mdx`, 공개 SDK와 제공자의 매니페스트를 확인합니다. 고유한 ID를 사용하고 공식 프리셋은 그대로 유지합니다.
 2. [명령 플러그인 템플릿](templates/command-ko/plugin.json) 폴더를 복사하고 패키지 이름, ID, 제목 및 명령을 바꿉니다. `package.json`의 `studio.manifest`를 `plugin.json`으로 지정하고 두 버전을 일치시킵니다. 필요한 권한과 서비스만 선언합니다.
 3. `contributes.slots`에 화면을 등록합니다. 홈 카드는 `dashboard.widgets`, 설정은 `settings.content`를 사용합니다. 공개 화면을 교체하려면 동일한 슬롯과 기여 ID에 `render`를 true로 설정하고 별도로 권한을 요청합니다. React 화면에는 `@studio/ui`와 `@studio/sdk`를 사용합니다. `entry`와 `viewBundle`을 선언하고 등록 순서를 매니페스트와 맞춘 후 개발 의존성을 설치하고 `studio extension build <dir>`을 실행합니다. 프로젝트 플러그인은 `studio extension create <id>`로 생성합니다.
 4. 호스트 파일 서비스와 필터를 사용하고 검증 실패 시 접근을 거부합니다. 다른 플러그인의 DOM, 내부 코드 또는 디스크에 직접 접근하지 않습니다. 비활성화 시 구독, 화면, 타이머 및 작업을 정리합니다.
@@ -98,9 +106,9 @@ studio docs ui ViewerSwitcher --json
 ]
 ```
 
-### .ai 프로젝트 및 작업 상태
+### .ax 프로젝트 및 작업 상태
 
-프로젝트 상태는 `studio.json`의 `status`에만 저장하며 생성 양식, 설정 및 카드에서 공유합니다. 작업의 `column`은 고정된 세 열 중 하나입니다. 작업을 이동해도 프로젝트 상태는 바뀌지 않습니다.
+프로젝트 상태는 `index.json`의 `project.status`에만 저장하며 생성 양식, 설정 및 카드에서 공유합니다. 작업의 `column`은 고정된 세 열 중 하나입니다. 작업을 이동해도 프로젝트 상태는 바뀌지 않습니다.
 
 `todo` · `in-progress` · `done`
 
@@ -281,7 +289,7 @@ const importMap = () => services.call('explorer.import-resource', {
 
 ## 다국어 문서
 
-기본 영어 문서 index.mdx 옆에 index-zh.mdx 또는 index-zh-CN.mdx를 추가하세요. 플러그인 설정의 인터페이스 언어 따르기는 기본으로 켜져 있으며 지역 언어, 기본 언어, 원본 순으로 선택합니다. 끄면 원본을 사용합니다. 유효한 플러그인 경로가 studio.json의 entry보다 우선합니다. docs/home.mdx에는 docs/home-ko.mdx를 사용하세요. MDX만 지원하며 자동 번역하지 않습니다. 표시된 파일을 편집하고 명시한 경로와 원래 설정을 유지하세요. 캔버스, 보드, 자료를 공유하고 모든 언어를 함께 내보냅니다.
+기본 영어 문서 index.mdx 옆에 index-zh.mdx 또는 index-zh-CN.mdx를 추가하세요. 플러그인 설정의 인터페이스 언어 따르기는 기본으로 켜져 있으며 지역 언어, 기본 언어, 원본 순으로 선택합니다. 끄면 원본을 사용합니다. 유효한 플러그인 경로가 index.json의 entry보다 우선합니다. docs/home.mdx에는 docs/home-ko.mdx를 사용하세요. MDX만 지원하며 자동 번역하지 않습니다. 표시된 파일을 편집하고 명시한 경로와 원래 설정을 유지하세요. 캔버스, 보드, 자료를 공유하고 모든 언어를 함께 내보냅니다.
 
 `followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
 
@@ -294,7 +302,7 @@ const importMap = () => services.call('explorer.import-resource', {
 
 ```ts
 const api = useExtensionServices()
-const project = 'Demo.ai'
+const project = 'Demo.ax'
 const variants = await api.call('document.list-document-languages', { project })
 const { base, entry, language, matchedLanguage, following } =
   await api.call('document.resolve-document-entry', { project })
@@ -317,3 +325,7 @@ Plugin authorization · `studio docs sdk useAuthorization --json` · `useEncrypt
 macOS에서 요청 시에만 `studio app install`을 실행하세요. 처음 실행하거나 기본 폴더가 없으면 폴더를 선택하세요. `studio`로 추가하고 사이드바에서 직접 전환하세요. 테스트에는 `--no-open`을 사용하세요.
 
 `studio app start --window -w .`은 WebKit 창을 열고 `--browser`는 브라우저를 엽니다. `studio app status`의 주소로 독립 페이지를 열 수 있습니다.
+
+`studio status --all --json`으로 인스턴스를 확인하고 필요하면 `-p PORT`로 선택하세요. `studio open "docs/report.md" --no-open --json`의 `resources[0].url`을 Codex 내장 브라우저에서 열어 실제 화면을 확인하세요. 기존 탭은 바뀌지 않습니다. 재시작 후에는 링크를 다시 받으세요.
+
+뷰의 표시 상태는 `useViewLifecycle()`로 확인하고 민감하지 않은 조회 결과는 `useQuery`로 재사용합니다. 제공자는 `useExtensionEvents().emit`으로 선언한 변경을 알립니다. 구독자는 `consumes`에 ID를 선언하고 `invalidateOn`을 지정합니다.

@@ -5,6 +5,8 @@ import {
   Slot,
   copyText,
   parseStudioUri,
+  resourceAddress,
+  toFileUri,
   useResources,
   useStudio,
   type Item,
@@ -12,6 +14,7 @@ import {
 } from '@studio/sdk'
 import {
   ResourceProperties,
+  FileIcon,
   MoreMenu,
   resourceCopyActions,
   menuGroups,
@@ -19,6 +22,7 @@ import {
   Button,
   IconButton,
   Modal,
+  LoadingState,
   useLabels,
 } from '@studio/ui'
 import { ChevronRight, Copy, Sparkles } from 'lucide-react'
@@ -28,9 +32,11 @@ type Props = {
   depth: number
   select: (item: Item) => void
   ancestors?: string[]
+  project?: Item
+  projectLeaves?: boolean
 }
 
-export function HostedTree({ target, depth, select, ancestors = [] }: Props) {
+export function HostedTree({ target, depth, select, project, projectLeaves, ancestors = [] }: Props) {
   const t = useLabels()
   const { list, call } = useResources()
   const studio = useStudio()
@@ -73,6 +79,22 @@ export function HostedTree({ target, depth, select, ancestors = [] }: Props) {
   }, [cursor, attempt, cycle])
   async function open(item: ResourceNode) {
     try {
+      // Opt-in project folders navigate inside their owning tab. The view must
+      // still resolve every path through its own filtered file service.
+      if (project && (item.expandable || (projectLeaves && parseStudioUri(item.uri).protocol === project.projectType?.split(':')[0]))) {
+        const address = resourceAddress(project, studio.root)
+        if (!address?.absolute) throw Error('INVALID_URI')
+        const prefix = [address.uri, toFileUri(address.absolute)].find(base => item.uri.startsWith(base + '/'))
+        if (!prefix) throw Error('INVALID_URI')
+        const fragment = item.uri.slice(prefix.length + 1).split('/').map(part => {
+          const value = decodeURIComponent(part)
+          if (!value || value === '.' || value === '..' || /[\\/\x00-\x1f]/.test(value)) throw Error('INVALID_URI')
+          return value
+        }).join('/')
+        if (fragment.length > 512) throw Error('INVALID_URI')
+        select({ ...project, fragment })
+        return
+      }
       if (parseStudioUri(item.uri).protocol === 'file') {
         const local = (await call('stat', item.uri)) as Item
         select(local)
@@ -159,7 +181,8 @@ export function HostedTree({ target, depth, select, ancestors = [] }: Props) {
                         flip()
                     }}
                   >
-                    <span className="truncate">{item.label}</span>
+                    {project && <FileIcon item={node} open={shown} size={16} />}
+                    <span className="truncate">{project && ancestors.length < 2 && !key.startsWith('studio://file/') ? t(item.label) : item.label}</span>
                   </Button>
                 }
               />
@@ -185,6 +208,8 @@ export function HostedTree({ target, depth, select, ancestors = [] }: Props) {
             {shown && (
               <HostedTree
                 target={{ uri: item.uri }}
+                project={project}
+                projectLeaves={projectLeaves}
                 depth={depth + 1}
                 select={select}
                 ancestors={[...ancestors, key]}
@@ -197,7 +222,9 @@ export function HostedTree({ target, depth, select, ancestors = [] }: Props) {
         <Button tooltip={error} onClick={() => retry((n) => n + 1)}>
           {t('Retry')}
         </Button>
-      ) : next && !busy ? (
+      ) : busy ? (
+        <LoadingState compact>{t('Loading…')}</LoadingState>
+      ) : next ? (
         <Button onClick={() => advance(next)}>{t('Load more')}</Button>
       ) : null}
     </div>

@@ -37,6 +37,9 @@ test('Cold and warm development, installed CLI and signed product render a usabl
   }
   const file = join(source, 'sample.md')
   fs.writeFileSync(file, '# Launch fixture')
+  const debugFile = 'debug #\u6d4b\u8bd5.md'
+  fs.writeFileSync(join(source, debugFile), '# Debug target')
+  fs.writeFileSync(join(source, 'compiler.mdx'), '# Compiler fixture')
   const browser = await chromium.launch(
     process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
   )
@@ -126,9 +129,67 @@ test('Cold and warm development, installed CLI and signed product render a usabl
         const viewer = explorer.frameLocator('iframe[data-plugin=files]:visible')
         await viewer.getByRole('heading', { name: 'Launch fixture' }).waitFor()
       }
+      if (mode === 'folder' && label !== 'dev cold') {
+        const port = new URL(url).port
+        const query = (...argv) => execFileSync(process.execPath,
+          [join(source, 'packages/cli/index.mjs'), ...argv],
+          { cwd: source, env, encoding: 'utf8', timeout: 15000 })
+        if (label === 'dev cached') {
+          const repeated = execFileSync('npm', ['run', 'dev', '--', '--no-open', '-p', port],
+            { cwd: source, env, encoding: 'utf8', timeout: 15000 })
+          assert.match(repeated, /already running/)
+          assert(repeated.includes(url))
+          assert(!repeated.includes('Build cache valid'))
+        }
+        const resource = JSON.parse(query('open', debugFile, '--no-open', '--json', '-p', port))
+        assert.equal(resource.reused, true)
+        assert.equal(resource.url, url)
+        assert(resource.clients >= 1)
+        const isolated = await browser.newPage()
+        try {
+          await isolated.goto(resource.resources[0].url)
+          await isolated.frameLocator('iframe[data-plugin=layout]')
+            .frameLocator('iframe[data-plugin=explorer][data-surface=page]')
+            .frameLocator('iframe[data-plugin=files]:visible')
+            .getByRole('heading', { name: 'Debug target' }).waitFor()
+        } finally {
+          await isolated.close()
+        }
+      }
       assert.deepEqual(errors, [])
+      if (label === 'dev cached' && process.platform !== 'win32') {
+        await explorer.getByRole('treeitem', { name: 'compiler.mdx', exact: true }).locator('.tree-name').click()
+        await explorer.frameLocator('iframe[data-plugin=files]:visible')
+          .frameLocator('[data-plugin="document"]')
+          .frameLocator('iframe[sandbox~="allow-scripts"]')
+          .getByRole('heading', { name: 'Compiler fixture' }).waitFor()
+        // Kill npm alone while the browser and document compiler are both live.
+        child.kill('SIGKILL')
+        await done
+        const groupAlive = () => {
+          try {
+            process.kill(-child.pid, 0)
+            return true
+          } catch (error) {
+            if (error.code === 'ESRCH') return false
+            // Darwin can deny a group probe while orphaned children are being reaped.
+            // Check the actual process table before declaring the group gone.
+            if (process.platform !== 'darwin' || error.code !== 'EPERM') throw error
+            return execFileSync('/bin/ps', ['-axo', 'pgid='], { encoding: 'utf8' })
+              .split(/\s+/).includes(String(child.pid))
+          }
+        }
+        try {
+          for (let i = 0; i < 80 && groupAlive(); i++)
+            await new Promise(resolve => setTimeout(resolve, 100))
+          assert(!groupAlive(), 'Development process group survived npm')
+          await assert.rejects(fetch(url, { signal: AbortSignal.timeout(2000) }), /fetch failed/)
+        } finally {
+          if (groupAlive()) process.kill(-child.pid, 'SIGKILL')
+        }
+      }
     } catch (e) {
-      throw Error(label + '\n' + log.slice(-1200) + '\n' + errors.join('\n'), { cause: e })
+      throw Error(label + '\n' + log.slice(-3200) + '\n' + errors.join('\n'), { cause: e })
     } finally {
       clearTimeout(timer)
       await context.close()
@@ -163,6 +224,8 @@ test('Cold and warm development, installed CLI and signed product render a usabl
     temp,
     'npm',
     'install',
+    '--prefix',
+    temp,
     '--ignore-scripts',
     '--no-audit',
     '--no-fund',
@@ -276,10 +339,18 @@ test('Cold and warm development, installed CLI and signed product render a usabl
       await change('Alpha', first)
       assert.equal(readFolders().recent[0], a)
       assert.equal(await start(product, '--desktop'), first)
+      // A file notification stream can outlive the outgoing tab. It must not
+      // keep a switched-away desktop instance listening indefinitely.
+      const token = (await (await fetch(first)).text()).match(/name="studio" content="([^"]+)"/)[1]
+      const watch = await fetch(first + '/watch', {
+        method: 'POST', headers: { origin: first, 'x-studio': token },
+      })
+      assert.equal(watch.status, 200)
       await change('Beta', second)
       for (let n = 0; n < 55 && children[owner].exitCode === null; n++)
         await new Promise((r) => setTimeout(r, 500))
       assert.equal(children[owner].exitCode, 0)
+      assert.match(await watch.text(), /"reset"/)
       assert.equal((await discover(b)).url, second)
     } finally {
       await page.close()

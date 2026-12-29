@@ -72,7 +72,7 @@ export function lockAccess(token = read()?.token) {
   window.dispatchEvent(new Event('access-change'))
   if (token) void request('lock', { token }).catch(() => {})
 }
-export function useAccess() {
+export function useAccess(validateSession = false) {
   const [access, set] = useState(read)
   useEffect(() => {
     const sync = () => set(read())
@@ -96,7 +96,8 @@ export function useAccess() {
       if (!read()) return close()
       void request('session', { token }).catch(close)
     }
-    const interval = setInterval(check, 10000)
+    // Only the persistent overlay monitors server-side revocation.
+    const interval = validateSession ? setInterval(check, 10000) : undefined
     document.addEventListener('visibilitychange', check)
     window.addEventListener('pageshow', check)
     check()
@@ -105,7 +106,7 @@ export function useAccess() {
       document.removeEventListener('visibilitychange', check)
       window.removeEventListener('pageshow', check)
     }
-  }, [token])
+  }, [token, validateSession])
   useEffect(() => {
     if (!token || !expiresAt) return
     const close = () => lockAccess(token)

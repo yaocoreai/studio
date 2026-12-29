@@ -75,6 +75,53 @@ test('Read-only access and unauthorized services', async (t) => {
   assert.equal(r.status, 400)
   assert.match((await r.json()).error, /Service not authorized/)
 })
+test('Directory notifications reveal no names and reject links and protected paths', {timeout: 10000}, async t => {
+  const {root, request} = await fixture(t, true)
+  const folder = join(root, 'metadata')
+  fs.mkdirSync(folder)
+  fs.symlinkSync(folder, join(root, 'linked'))
+  for (const path of ['linked', '.studio', '../metadata', 'missing']) {
+    const response = await request('/watch?directory=' + encodeURIComponent(path))
+    assert.equal(response.status, 400)
+  }
+  const response = await request('/watch?directory=metadata')
+  assert.equal(response.status, 200)
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  try {
+    fs.writeFileSync(join(folder, 'private-name'), 'private-value')
+    let text = ''
+    while (!text.includes('\n')) {
+      const {done,value} = await reader.read()
+      assert(!done)
+      text += value
+    }
+    assert.deepEqual(JSON.parse(text.split('\n')[0]), [{path:'',type:'reset'}])
+  } finally {
+    await reader.cancel()
+  }
+})
+
+test('Subtree invalidation covers nested edits without disclosing paths', { timeout: 10000 }, async t => {
+  const { root, request } = await fixture(t, true)
+  fs.mkdirSync(join(root, 'nested'))
+  const response = await request('/watch?directory=.&recursive=1')
+  if (!['darwin', 'win32'].includes(process.platform)) return assert.equal(response.status, 400)
+  assert.equal(response.status, 200)
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  try {
+    fs.writeFileSync(join(root, 'nested', 'private-name'), 'private-value')
+    let text = ''
+    while (!text.includes('\n')) {
+      const { done, value } = await reader.read()
+      assert(!done)
+      text += value
+    }
+    assert.deepEqual(JSON.parse(text.split('\n')[0]), [{ path: '', type: 'reset' }])
+  } finally {
+    await reader.cancel()
+  }
+})
+
 test('Watchers handle multiple subscribers, nested creation and cancellation', async (t) => {
   const { root, request } = await fixture(t)
   const subscribe = async () => {
@@ -229,7 +276,7 @@ test('View token revocation on disable, reactivation and permission change', asy
   const unpack = '/unpack?path=B.outline'
   const zip = await transfer(pack,first)
   assert.equal(zip.status,200)
-  assert.equal((await transfer('/pack?path=A.ai',first)).status,400)
+  assert.equal((await transfer('/pack?path=A.ax',first)).status,400)
   assert.equal((await transfer(unpack,first,zip.bytes)).status,400)
   plugin.permissions = ['write']
   await renew()
@@ -318,4 +365,63 @@ test('Saving index rules resets watchers without reporting deletions and enforce
   const events = await next()
   assert(!events.some(e => e.path === 'skip'))
   assert(events.some(e => e.path === 'directory'))
+})
+
+test('callback and HTTP watchers share resets and survive a disconnected listener', { timeout: 10000 }, async (t) => {
+  const { transport } = await import('../../packages/services/streams.mjs')
+  const { EventEmitter } = await import('node:events')
+  const { tmpdir } = await import('node:os')
+  const root = fs.mkdtempSync(join(tmpdir(), 'watch-'))
+  const stream = transport({
+    locate: (path) => ({ p: join(root, path) }),
+    indexRulesKey: () => '',
+    indexExcluded: () => false,
+    applies: () => false,
+  })
+  t.after(() => {
+    stream.closeWatches()
+    fs.rmSync(root, { recursive: true, force: true })
+  })
+  assert.throws(() => stream.observeChanges(null), /INVALID_INPUT/)
+  const output = new EventEmitter()
+  const receive = (batch) => output.emit('batch', batch)
+  const res = Object.assign(new EventEmitter(), {
+    writeHead() {},
+    flushHeaders() {},
+    write(line) { this.emit('batch', JSON.parse(line)) },
+    end() { this.emit('close') },
+  })
+  const both = () => Promise.all([once(output, 'batch'), once(res, 'batch')])
+  const reset = both()
+  stream.observeChanges(() => { throw Error('disconnected') })
+  const stop = stream.observeChanges(receive)
+  await stream('/watch', { url: '/watch' }, res)
+  for (const [batch] of await reset) assert.equal(batch[0].type, 'reset')
+  const change = both()
+  fs.writeFileSync(join(root, 'game.json'), '{}')
+  stream.schedule()
+  for (const [batch] of await change)
+    assert.deepEqual(batch, [{ path: 'game.json', type: 'create' }])
+  stop()
+  res.end()
+})
+
+test('An edit during directory watcher startup invalidates even if the OS drops the event', { timeout: 10000 }, async t => {
+  const { root, request } = await fixture(t, true)
+  const folder = join(root, 'startup')
+  fs.mkdirSync(folder)
+  const { EventEmitter } = await import('node:events')
+  const watch = fs.watch
+  t.mock.method(fs, 'watch', (path, ...args) => path === folder
+    ? Object.assign(new EventEmitter(), { close() {} })
+    : watch(path, ...args))
+  const response = await request('/watch?directory=startup')
+  assert.equal(response.status, 200)
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  try {
+    fs.writeFileSync(join(folder, 'hidden-name'), 'fixture')
+    assert.deepEqual(JSON.parse((await reader.read()).value), [{ path: '', type: 'reset' }])
+  } finally {
+    await reader.cancel()
+  }
 })

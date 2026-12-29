@@ -1,3 +1,4 @@
+import { subscribe as observe } from './subscriptions'
 import { useMemo, useEffect } from 'react'
 import { useStudio } from './index'
 
@@ -163,37 +164,20 @@ export function usePluginSettings(owner: string) {
       listener: (value: unknown) => void,
       onError?: (error: unknown) => void,
     ) {
-      let active = true,
-        timer: number | undefined,
-        last: string | undefined
       const stop = () => {
-        active = false
-        window.clearTimeout(timer)
+        dispose()
         disposers.delete(stop)
       }
       disposers.add(stop)
-      const poll = async () => {
-        try {
-          const result = await api('pluginSetting', {
-            owner,
-            key,
-            action: 'read',
-          })
-          if (!active) return
-          if (result.revision !== last) {
-            last = result.revision
-            versions.set(key, result.revision)
-            listener(result.value)
-          }
-          if (active) timer = window.setTimeout(poll, 1500)
-        } catch (e) {
-          if (active) {
-            stop()
-            onError?.(e)
-          }
-        }
-      }
-      void poll()
+      const dispose = observe({ kind: 'setting', owner, key }, async (_, signal) => {
+        const result = await api('pluginSetting', { owner, key, action: 'read' }, signal)
+        if (signal.aborted) return
+        versions.set(key, result.revision)
+        listener(result.value)
+      }, e => {
+        stop()
+        onError?.(e)
+      })
       return stop
     }
     return {

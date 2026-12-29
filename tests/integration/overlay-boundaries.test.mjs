@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
-import { join } from 'node:path'
+import { readFileSync, globSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 
 test('Bundled extensions delegate overlay primitives and positioning to @studio/ui', () => {
   const forbidden = [
@@ -11,8 +11,9 @@ test('Bundled extensions delegate overlay primitives and positioning to @studio/
     /position:\s*['"]?fixed\b|className=['"](?:[^'"]*\s)?fixed(?:\s|['"])/,
   ]
   for (const name of JSON.parse(readFileSync('presets/default.json', 'utf8'))) {
-    const dir = join('plugins', name, 'src')
-    for (const file of readdirSync(dir, { recursive: true })) {
+    const root = join('plugins', name)
+    const dir = dirname(join(root, JSON.parse(readFileSync(join(root, 'plugin.json'))).entry))
+    for (const file of globSync('**/*', { cwd: dir, exclude: ['node_modules', 'build', 'dist'] })) {
       if (!/\.(?:[jt]sx?|css)$/.test(file)) continue
       const source = readFileSync(join(dir, file), 'utf8')
       for (const rule of forbidden) assert.doesNotMatch(source, rule, join(dir, file))
@@ -56,8 +57,9 @@ test('Default extension controls, context menus and feedback use the public UI k
   ])
   const problems = []
   for (const name of JSON.parse(readFileSync('presets/default.json', 'utf8'))) {
-    const dir = join('plugins', name, 'src')
-    for (const file of readdirSync(dir, { recursive: true })) {
+    const root = join('plugins', name)
+    const dir = dirname(join(root, JSON.parse(readFileSync(join(root, 'plugin.json'))).entry))
+    for (const file of globSync('**/*', { cwd: dir, exclude: ['node_modules', 'build', 'dist'] })) {
       if (!/\.[jt]sx?$/.test(file)) continue
       const path = join(dir, file)
       const source = ts.createSourceFile(

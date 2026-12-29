@@ -1,4 +1,4 @@
-import { allowsProjectEntry } from '../contracts/project.mjs'
+import { allowsProjectEntry, projectMetadata } from '../contracts/project.mjs'
 import { zipSync } from 'fflate'
 import { inflateRawSync, crc32 } from 'node:zlib'
 import fs from 'node:fs'
@@ -148,7 +148,9 @@ export function exchange(files, path, format, bytes, types = []) {
       Object.entries(schema.required || {}).every(([k, v]) => metadata[k] === v),
       "Project metadata mismatch",
     )
-    return metadata[schema.entryField]?.replace(/^\.\//, '')
+    const fields = projectMetadata(metadata, schema)
+    check(fields, "Project metadata mismatch")
+    return fields[schema.entryField]?.replace(/^\.\//, '')
   }
   check(path.toLowerCase().endsWith(extension) && allowed(basename(path)), "Invalid project name")
   const p = bytes ? files.writeTarget(path, true) : files.locate(path).p
@@ -210,8 +212,10 @@ export function exchange(files, path, format, bytes, types = []) {
       if (name === schema?.file) {
         const metadata = JSON.parse(data)
         check(metadataEntry(metadata) === entry, "Inconsistent project entry")
-        if (schema.idField)
-          data = JSON.stringify({ ...metadata, [schema.idField]: randomUUID() }, null, 2)
+        if (schema.idField) {
+          projectMetadata(metadata, schema)[schema.idField] = randomUUID()
+          data = JSON.stringify(metadata, null, 2)
+        }
       }
       if (files.applies('file.beforeImport', path + '/' + name)) {
         const value =

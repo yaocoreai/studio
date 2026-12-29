@@ -3,7 +3,7 @@ import { useSaveFeedback } from './save-feedback'
 import { InlineMessage, Disclosure, PreferenceSwitch, SelectField, Shadcn as UiKit } from '@studio/ui'
 import { useEffect, useRef, useState } from 'react'
 import { useStudio } from '@studio/sdk'
-import { Button, Input } from '@studio/ui'
+import { Button, Input, LoadingState } from '@studio/ui'
 import { useAccess } from './access'
 import { request } from './request'
 
@@ -169,9 +169,10 @@ export function AiReview({
           disabled={!model || busy || !source.trim() || size > 24000}
           onClick={() => detect()}
         >
-          {busy ? "Detecting…" : "Confirm and send for AI redaction"}
+          Confirm and send for AI redaction
         </Button>
       )}
+      {busy && <LoadingState compact>Detecting…</LoadingState>}
       {info && <InlineMessage as="small" kind="status">{currentText(info)}</InlineMessage>}
       {rows.map((m, i) => (
         <label key={i} className="flex items-center gap-2">
@@ -256,7 +257,7 @@ export function AiSettings() {
     const endpoint = (slot === 'vision' ? values.visionEndpoint : values.endpoint)?.trim()
     async function test() {
       wait(true)
-      report({ scope, message: currentText("Working…"), failed: false })
+      report({ scope, message: '', failed: false })
       try {
         await request('testModel', {
           token, confirmed: true, scope, model, endpoint, credential: credential(slot),
@@ -272,7 +273,9 @@ export function AiSettings() {
     return (
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={!token || busy || !model || !endpoint} onClick={test}>Test connection</Button>
-        {status.scope === scope && <InlineMessage as="small" kind={status.failed ? 'alert' : 'status'}>{status.message}</InlineMessage>}
+        {status.scope === scope && (busy && !status.message
+          ? <LoadingState compact>Working…</LoadingState>
+          : <InlineMessage as="small" kind={status.failed ? 'alert' : 'status'}>{status.message}</InlineMessage>)}
       </div>
     )
   }

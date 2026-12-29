@@ -1,3 +1,4 @@
+import { newIndex } from '../../plugins/document/src/model.ts'
 import { execFileSync } from 'node:child_process'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -29,22 +30,22 @@ test('Independent board plugins use scoped SDK calls, events and confirmed delet
       { cwd: root, env: { ...process.env, NODE_PATH: join(opts.base, 'node_modules') } },
     )
 
-  const project = join(root, 'Probe.ai')
+  const project = join(root, 'Probe.ax')
   fs.mkdirSync(project)
   fs.writeFileSync(
-    join(project, 'studio.json'),
+    join(project, 'index.json'),
     JSON.stringify({
-      version: 1,
+      ...newIndex('Probe.ax'),project:{
       title: 'Probe',
       id: 'test-board',
       entry: './index.mdx',
-      status: 'todo',
+      status: 'todo'},
     }),
   )
   fs.writeFileSync(join(project, 'index.mdx'), '# Example')
   for (const id of ['board-probe', 'task-reader']) {
     cli('create', id)
-    const dir = join(opts.home, 'development/plugins', id)
+    const dir = join(opts.home, 'plugins', id)
     fs.cpSync(join(opts.base, 'tests/fixtures/board-probe'), dir, { recursive: true })
     if (id === 'task-reader') {
       const file = join(dir, 'plugin.json')
@@ -81,8 +82,10 @@ test('Independent board plugins use scoped SDK calls, events and confirmed delet
       const layout = page.frameLocator('[data-plugin="layout"]')
 
       const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
-      await ws.getByRole('treeitem', { name: 'Probe.ai' }).locator('.tree-name').click()
+      await ws.getByRole('treeitem', { name: 'Probe.ax' }).locator('.tree-name').click()
       const doc = ws.frameLocator('[data-plugin="document"][data-surface="page"]')
+      // The tab strip mounts before the initial project view has settled.
+      await doc.locator('.board-world[aria-busy="false"]').waitFor()
       await doc.getByRole('tab', { name: 'Board' }).click()
       const probe = doc.frameLocator('[data-plugin="board-probe"]')
       const reader = doc.frameLocator('[data-plugin="task-reader"]')

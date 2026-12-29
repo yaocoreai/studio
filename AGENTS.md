@@ -4,7 +4,7 @@ These instructions apply to contributors. Never distribute this file as a user's
 
 ## Before editing
 
-- Read [README](README.md). For host or plugin interactions read [runtime contracts](docs/runtime.ai/index.mdx). Check [acceptance criteria](docs/features.ai/index.mdx) and the owning plugin's manifest, entry, slots and tests.
+- Read [README](README.md). For host or plugin interactions read [runtime contracts](docs/runtime.ax/index.mdx). Check [acceptance criteria](docs/features.ax/index.mdx) and the owning plugin's manifest, entry, slots and tests.
 - Trace the provider, contributor, caller, permission checks and behavior when disabled or missing. Plan success, denial, error and cleanup tests before changing file, privacy, settings or cross-window behavior.
 - Keep code, comments, default documents and fixtures in English. Put Chinese documents in matching `-zh` files and translated UI strings in language resources. Check all supported languages.
 - Keep `archive/` reference-only. Never import or copy it into code, builds or tests. Avoid unsolicited compatibility branches or migrations.

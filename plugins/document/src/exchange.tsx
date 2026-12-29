@@ -25,7 +25,7 @@ export function ProjectOverlay() {
       .then((uri) => {
         if (!uri || signal.aborted || !uri.startsWith('studio://document/')) return
         const path = fromFileUri(uri.replace('studio://document/', 'studio://file/'))
-        if (!/\.ai(?:\/.*\.mdx)?$/i.test(path)) throw Error('INVALID_URI')
+        if (!/\.ax(?:\/.*\.mdx)?$/i.test(path)) throw Error('INVALID_URI')
         return actions.run('explorer.open-resource', { path }, { signal })
       })
       .catch((e) => {
@@ -119,7 +119,7 @@ function Exchange({ path, folder, close }: { path?: string; folder: string; clos
         const response = await projectArchive(path)
         downloadFile(await response.blob(), path.split('/').pop() + '.zip')
       } else if (file) {
-        const target = name.toLowerCase().endsWith('.ai') ? name : name + '.ai'
+        const target = name.toLowerCase().endsWith('.ax') ? name : name + '.ax'
         if (!name.trim() || /[\\/]/.test(name)) throw Error('Enter a project name')
         const destination = pathJoin(folder, target)
         await projectArchive(destination, file)
@@ -127,7 +127,7 @@ function Exchange({ path, folder, close }: { path?: string; folder: string; clos
           name: target,
           path: destination,
           dir: true,
-          ext: '.ai',
+          ext: '.ax',
           project: true,
         })
         s.navigate('explorer')

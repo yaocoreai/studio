@@ -30,5 +30,12 @@
   "entry": "src/index.tsx",
   "services": [],
   "description": "Choose which plugin cards to show on the dashboard and arrange their order.",
-  "viewBundle": "view.js"
+  "viewBundle": "view.js",
+  "skill": "skill/SKILL.md",
+  "resources": [
+    "skill/SKILL.de.md",
+    "skill/SKILL.ja.md",
+    "skill/SKILL.ko.md",
+    "skill/SKILL.zh.md"
+  ]
 }

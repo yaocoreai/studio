@@ -24,12 +24,11 @@ test('Documentation projects have renderable entries and valid local links', asy
       }
       continue
     }
-    assert(project.endsWith('.ai'), project)
+    assert(project.endsWith('.ax'), project)
     const root = resolve('docs', project)
-    const meta = JSON.parse(read(resolve(root, 'studio.json')))
+    const {project: meta, canvas} = JSON.parse(read(resolve(root, 'index.json')))
     assert(meta.id && !ids.has(meta.id))
     ids.add(meta.id)
-    const canvas = JSON.parse(read(resolve(root, 'canvas.json')))
     assert(canvas.nodes.some((n) => n.component === 'Program' && !n.props?.src))
     for (const node of canvas.nodes) {
       const src = node.props?.src
@@ -82,7 +81,7 @@ test('Readmes, handbook and skills point to current documents and headings', () 
     'AGENTS.md',
     'plugins/layout/src/handbook.ts',
     ...fs.globSync('packages/cli/guides/**/*.md'), ...fs.globSync('plugins/*/skill/**/*.md'),
-    ...fs.globSync('docs/*.ai/*.mdx'),
+    ...fs.globSync('docs/*.ax/*.mdx'),
   ]
   for (const path of paths) {
     const source = fs.readFileSync(path, 'utf8')
@@ -112,7 +111,7 @@ test('Readmes, handbook and skills point to current documents and headings', () 
 })
 
 const readText = file => fs.readFileSync(file, 'utf8')
-const manuals = ['README.md', 'README-zh.md', ...fs.globSync('docs/*.ai/*.mdx'), 'AGENTS.md']
+const manuals = ['README.md', 'README-zh.md', ...fs.globSync('docs/*.ax/*.mdx'), 'AGENTS.md']
 
 test('Published examples use current CLI commands and folder launch semantics', t => {
   const home = fs.mkdtempSync(resolve(tmpdir(), 'studio-docs-'))
@@ -128,7 +127,7 @@ test('Published examples use current CLI commands and folder launch semantics', 
   const { text } = connectDiscovery({}, home, { preview: true })
   for (const file of [...manuals, ...fs.globSync('packages/cli/guides/**/*.md'), 'packages/cli/kit.md', 'plugins/layout/src/handbook.ts']) {
     const source = readText(file)
-    if (/^## (Command reference|\u547d\u4ee4\u5165\u53e3)$/m.test(source) && !file.includes('guide.ai') && !file.endsWith('kit.md'))
+    if (/^## (Command reference|\u547d\u4ee4\u5165\u53e3)$/m.test(source) && !file.includes('guide.ax') && !file.endsWith('kit.md'))
       assert(source.includes(commandIndex()), file + ' run node tools/command-docs.mjs')
     for (const [, command] of source.matchAll(/\bstudio ((?:docs|distribution|extension|file|app) [a-z-]+)/g))
       assert(commands.has(command), file + ' ' + command)
@@ -154,7 +153,7 @@ test('Default extension list, layout and guide visibility match the documented a
     const interfaces = labels['Developer interfaces'] ?? 'Developer interfaces'
     const guide = labels['AI guide'] ?? 'AI guide'
     assert(source.split('\n').some(line => line.includes(interfaces) && line.includes(guide, line.indexOf(interfaces))), file)
-    if (file.includes('features.ai') || file === 'AGENTS.md') continue
+    if (file.includes('features.ax') || file === 'AGENTS.md') continue
     assert(source.includes('.studio/extensions.lock.json'), file)
     const intro = source.split('\n').find(line => line.includes('shell.root') && line.includes('`layout`'))
     assert(intro, file)

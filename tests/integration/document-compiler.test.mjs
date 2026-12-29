@@ -14,7 +14,7 @@ function fixture(t, options = {}) {
     fs.mkdirSync(dirname(file), { recursive: true })
     fs.writeFileSync(file, source)
   }
-  save('doc.ai/main.mdx', '# Test')
+  save('doc.ax/main.mdx', '# Test')
   const settings = {
     base: process.cwd(),
     root,
@@ -24,7 +24,7 @@ function fixture(t, options = {}) {
   }
   const files = filesystem(settings)
   const service = activate(settings)
-  const call = (path = 'doc.ai/main.mdx', close = false) =>
+  const call = (path = 'doc.ax/main.mdx', close = false) =>
     service.handle(files, Buffer.from(JSON.stringify({ path, close })))
   t.after(() => {
     service.dispose()
@@ -57,19 +57,19 @@ test('Document compiler uses browser exports, nearest modules, TS paths and filt
   )
   save('node_modules/demo/index.js', 'module.exports="parent"')
   save(
-    'doc.ai/node_modules/demo/package.json',
+    'doc.ax/node_modules/demo/package.json',
     JSON.stringify({ exports: { './run': { browser: './client.js', default: './server.js' } } }),
   )
-  save('doc.ai/node_modules/demo/client.js', 'export default "selected-browser"')
+  save('doc.ax/node_modules/demo/client.js', 'export default "selected-browser"')
   save(
     'src/model.ts',
     "export const model: string = 'original-name'; export const address = new URL('./car.glb',import.meta.url)",
   )
   save('src/car.glb', Buffer.from([0, 1, 2, 3]))
-  save('doc.ai/style.css', '.fixture {color: blue}')
-  save('doc.ai/input.json', '{"n":47}')
+  save('doc.ax/style.css', '.fixture {color: blue}')
+  save('doc.ax/input.json', '{"n":47}')
   save(
-    'doc.ai/main.mdx',
+    'doc.ax/main.mdx',
     `import demo from 'demo/run'
 import {model,address} from '@/model'
 import './style.css'
@@ -90,23 +90,23 @@ import stats from './input.json'
     'export const model="updated-model"; export const address=new URL("data:text/plain,test")',
   )
   assert.match((await call()).code, /updated-model/)
-  assert.deepEqual(await call('doc.ai/main.mdx', true), {})
+  assert.deepEqual(await call('doc.ax/main.mdx', true), {})
 })
 
 test('Only MDX entries compile, failed imports and guarded content cannot leak into bundles', async (t) => {
   const { call, save, root } = fixture(t, {
     filters: [{ slot: 'file.guard', match: (p) => p.endsWith('secret.js'), apply: () => true }],
   })
-  await assert.rejects(call('doc.ai/App.tsx'), /MDX/)
-  await assert.rejects(call('Demo.ai'), /MDX/)
+  await assert.rejects(call('doc.ax/App.tsx'), /MDX/)
+  await assert.rejects(call('Demo.ax'), /MDX/)
   assert((await call('../bad.mdx')).error)
   save('../node_modules/external-only/index.js', 'export default "outside-value"')
-  save('doc.ai/secret.js', 'export default "guarded-value"')
-  save('doc.ai/.env.js', 'export default "secret-value"')
-  save('doc.ai/private.key', 'secret-value')
+  save('doc.ax/secret.js', 'export default "guarded-value"')
+  save('doc.ax/.env.js', 'export default "secret-value"')
+  save('doc.ax/private.key', 'secret-value')
   fs.symlinkSync(
     join(root, '../node_modules/external-only/index.js'),
-    join(root, 'doc.ai/linked.js'),
+    join(root, 'doc.ax/linked.js'),
   )
   for (const name of [
     'external-only',
@@ -117,7 +117,7 @@ test('Only MDX entries compile, failed imports and guarded content cannot leak i
     'node:fs',
     'nonexistent-test-package',
   ]) {
-    save('doc.ai/main.mdx', "import value from '" + name + "'\n\n# {value}")
+    save('doc.ax/main.mdx', "import value from '" + name + "'\n\n# {value}")
     const result = await call()
     assert(result.error, name)
     if (name === './secret.js') assert.equal(result.keepPreview, false)
@@ -126,16 +126,16 @@ test('Only MDX entries compile, failed imports and guarded content cannot leak i
     assert.equal(result.code, undefined)
     assert.doesNotMatch(result.error, /outside-value|guarded-value|secret-value/)
   }
-  save('doc.ai/main.mdx', '# Back')
+  save('doc.ax/main.mdx', '# Back')
   assert.match((await call()).code, /Back/)
 })
 
 test('Detached MDX files render with the embedded React runtime with local imports', async (t) => {
-  const { call, save } = fixture(t, { singleFile: 'doc.ai/main.mdx', detached: true })
+  const { call, save } = fixture(t, { singleFile: 'doc.ax/main.mdx', detached: true })
   const res = await call()
   assert.equal(res.error, undefined)
   assert.match(res.code, /studioReact/)
-  save('doc.ai/other.js', 'export default "sibling"')
-  save('doc.ai/main.mdx', "import value from './other'\n\n{value}")
+  save('doc.ax/other.js', 'export default "sibling"')
+  save('doc.ax/main.mdx', "import value from './other'\n\n{value}")
   assert.match((await call()).code,/sibling/)
 })
