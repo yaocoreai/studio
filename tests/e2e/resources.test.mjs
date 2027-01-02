@@ -506,6 +506,7 @@ test('Verify viewer modes, mapping changes during save, project creation and min
       await embedded.getByText('index.mdx', { exact: true }).first().waitFor()
       assert.equal(await embedded.getByText('index-en.mdx',{exact:true}).count(),0)
       await embedded.getByText('index.mdx', { exact: true }).first().waitFor()
+      await doc.getByRole('treeitem', { name: 'index-en.mdx', exact: true }).waitFor()
       const previewToggle = doc.locator('.content-nav').getByRole('button', { name: 'Preview', exact: true })
       assert.equal(await previewToggle.count(), 0)
       await settings.waitFor()
