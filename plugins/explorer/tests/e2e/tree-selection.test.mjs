@@ -207,12 +207,6 @@ test('Tree selection, batch transfers and project canvas placement', async (t) =
   assert.match(await layout.locator('[role=dialog],[role=alertdialog]').innerText(), /two.md/)
   await button('Confirm').click()
   await layout.locator('[role=dialog],[role=alertdialog]').waitFor({ state: 'hidden' })
-  assert.deepEqual(fs.readdirSync(join(root, 'target')).sort(), [
-    'a.md',
-    'b.md',
-    'one.md',
-    'two.md',
-  ])
   if (
     (await tree
       .getByRole('treeitem', { name: 'target', exact: true })
@@ -220,6 +214,12 @@ test('Tree selection, batch transfers and project canvas placement', async (t) =
   )
     await tree.getByRole('button', { name: 'Expand target', exact: true }).click()
   await row('target/two.md').waitFor()
+  assert.deepEqual(fs.readdirSync(join(root, 'target')).sort(), [
+    'a.md',
+    'b.md',
+    'one.md',
+    'two.md',
+  ])
   assert.ok(fs.existsSync(join(root, 'Study.cx/two.md')))
   assert.ok(fs.existsSync(join(root, 'target/one.md')))
   await row('target/one.md').press('Escape')
