@@ -94,6 +94,20 @@ test(
         },
       ).trim()
     run('install')
+    const saved = JSON.parse(execFileSync(
+      join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+      ['-NoProfile', '-NonInteractive', '-Command', `
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:TEST_LINK)
+        $link | Select-Object TargetPath, Arguments, Description | ConvertTo-Json -Compress
+      `],
+      { env: { ...process.env, TEST_LINK: join(dir, 'Studio.lnk') }, encoding: 'utf8' },
+    ))
+    assert.deepEqual({ ...saved, TargetPath: saved.TargetPath.toLowerCase() }, {
+      TargetPath: process.execPath.toLowerCase(),
+      Arguments: '"' + join(process.cwd(), 'packages/cli/index.mjs') + '" client start --window',
+      Description: '@yaocoreai/studio launcher',
+    })
     assert.equal(run('inspect'), 'window')
     run('install', 'browser')
     assert.equal(run('inspect'), 'browser')
