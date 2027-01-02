@@ -1573,17 +1573,17 @@ function folderItem(d: Desk, path: string) {
     }
   )
 }
-function Create() {
+function FolderActions({ item, readOnly }: { item: Item; readOnly: boolean }) {
   const d = useDesk()
-  const target = directory(d.active) ? d.active : folderItem(d, d.folder)
-  const items = d.actions(target)
+  const t = useLabels()
+  const items = d.actions(item)
   return (
     <MoreMenu
       items={items}
       trigger={
-        <Button variant="primary">
-          <Plus />
-          New
+        <Button variant={readOnly ? 'outline' : 'primary'}>
+          {!readOnly && <Plus />}
+          {readOnly ? t('Folder actions') : t('New')}
         </Button>
       }
     />
@@ -1867,6 +1867,8 @@ function Gallery({ item }: { item: Item }) {
   const t = useLabels()
   const grid = s.config.grid ?? true
   const [order, sort] = useState(false)
+  const settings = useWorkbenchSettings()
+  const readOnly = !!(s.readonly || item.readOnly || item.path.split('/')[0] === '.studio')
   const parts = item.path ? item.path.split('/') : []
   return (
     <div
@@ -1874,7 +1876,7 @@ function Gallery({ item }: { item: Item }) {
       onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => {
         e.preventDefault()
-        if (!item.readOnly) d.upload(Array.from(e.dataTransfer.files), item.path)
+        if (!readOnly) d.upload(Array.from(e.dataTransfer.files), item.path)
       }}
     >
       <div className="crumbs">
@@ -1959,15 +1961,29 @@ function Gallery({ item }: { item: Item }) {
               </Tabs.Trigger>
             </Tabs.List>
           </Tabs.Root>
-          <Create />
+          <FolderActions item={item} readOnly={readOnly} />
         </Toolbar>
       </div>
       {!rows ? (
         <DirectoryStatus rows={rows} />
       ) : (
         !rows.length && (
-          <EmptyState className="min-h-64 h-[70%]" icon={<FolderOpen />} title={'Empty folder'}>
-            Create files or folders here
+          <EmptyState
+            className="min-h-64 h-[70%]"
+            icon={<FolderOpen />}
+            title={entries?.length ? t('All items are hidden by file rules') : t('Empty folder')}
+            action={
+              <div className="flex flex-wrap justify-center gap-2">
+                {!!entries?.length && settings && !s.readonly && (
+                  <Button variant="outline" onClick={() => settings(entries[0].dir ? 'hiddenDirectories' : 'hiddenFiles')}>
+                    {t('Go to settings')}
+                  </Button>
+                )}
+                <Button variant="outline" onClick={d.refresh}>{t('Refresh folder')}</Button>
+              </div>
+            }
+          >
+            {readOnly ? t('Read only') : t('Create files or folders here')}
           </EmptyState>
         )
       )}

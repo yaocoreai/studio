@@ -87,7 +87,7 @@ export function desktopInstances() {
   return findInstances()
 }
 
-export async function findInstances(root, home, selected, all = false) {
+export async function findInstances(root, home, selected, all = false, onBlocked) {
   const dir = directory(false)
   if (!dir) return []
   const prefix = root ? hash(root) + '-' : ''
@@ -131,7 +131,14 @@ export async function findInstances(root, home, selected, all = false) {
             check(response.ok, 'Studio control failed')
             return response.json()
           }
-          const { proof, status } = await post(nonce, 1200)
+          // A denied loopback probe is not proof that the workbench is offline.
+          // Keep unverified addresses out of all authenticated instance results.
+          const probe = await post(nonce, 1200).catch(error => {
+            const code = error.cause?.code ?? error.code
+            if (root && (code === 'EPERM' || code === 'EACCES')) onBlocked?.(url)
+          })
+          if (!probe) return
+          const { proof, status } = probe
           if (proof !== sign(entry.key, 'server:' + nonce)) return
           const grant = (mode, source) =>
             post(

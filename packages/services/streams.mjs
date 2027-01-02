@@ -12,7 +12,7 @@ export function transport(files, singleFile) {
   // Only watch directories validated by the folder resolver. Cap descriptor
   // use and reconcile periodically for network volumes and dropped events.
   const watchers = new Map()
-  let dirty = false
+  let dirty = false, reconcile
   function schedule() {
     if (!clients.size) return
     if (running) {
@@ -22,20 +22,36 @@ export function transport(files, singleFile) {
     clearTimeout(timer)
     timer = setTimeout(scan, 90)
   }
-  function observe(dir, p) {
-    if (watchers.has(dir) || watchers.size >= 128) return
+  function observe(dir, p, identity) {
+    // A rename can leave a live native handle attached to the old inode.
+    const existing = watchers.get(dir)
+    if (existing) {
+      if (existing.identity === identity) return
+      watchers.delete(dir)
+      existing.close()
+    }
+    if (watchers.size >= 128) return
     try {
       const watcher = fs.watch(p, { persistent: false }, schedule)
-      watchers.set(dir, watcher)
+      const entry = { identity, close: () => watcher.close() }
+      watchers.set(dir, entry)
+      // Reconcile once after attaching to a new folder in a live tree.
+      if (!reconcile) reconcile = setTimeout(() => {
+        reconcile = undefined
+        schedule()
+      }, 1000)
       watcher.on('error', () => {
-        watcher.close()
+        if (watchers.get(dir) !== entry) return
         watchers.delete(dir)
+        watcher.close()
         schedule()
       })
     } catch {}
   }
   function clear() {
     clearTimeout(timer)
+    clearTimeout(reconcile)
+    reconcile = undefined
     prior = null
     for (const w of watchers.values()) w.close()
     watchers.clear()
@@ -51,16 +67,16 @@ export function transport(files, singleFile) {
     try {
       const rules = files.indexRulesKey()
       const next = new Map(),
-        queue = [''],
+        queue = [{dir: '', identity: ''}],
         dirs = new Set()
       while (queue.length && clients.size) {
-        const dir = queue.pop()
+        const { dir, identity } = queue.pop()
         let children, directory
         try {
           const { p } = files.locate(dir)
           directory = p
           dirs.add(dir)
-          observe(dir, p)
+          observe(dir, p, identity)
           children = await fs.promises.readdir(p, { withFileTypes: true })
         } catch {
           continue
@@ -82,7 +98,7 @@ export function transport(files, singleFile) {
             if (managed) continue
             const st = await fs.promises.lstat(p)
             if (files.indexExcluded(name, st.isDirectory())) continue
-            if (st.isDirectory()) queue.push(path)
+            if (st.isDirectory()) queue.push({ dir: path, identity: st.dev + ':' + st.ino })
             else if (!st.isFile()) continue
             next.set(path, revision(st))
           } catch {}

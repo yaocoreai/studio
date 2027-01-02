@@ -1,0 +1,40 @@
+{
+  "name": "studio-example-sales-desk",
+  "version": "1.0.0",
+  "private": true,
+  "studio": {
+    "type": "plugin",
+    "id": "sales-desk",
+    "title": "Sales",
+    "apiVersion": 1,
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "permissions": [
+      "read"
+    ],
+    "services": [
+      "list",
+      "read",
+      "watch"
+    ],
+    "contributes": {
+      "slots": [
+        {
+          "slot": "layout.navigation",
+          "id": "sales-desk",
+          "title": "Sales"
+        },
+        {
+          "slot": "layout.content",
+          "id": "sales-desk",
+          "render": true
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

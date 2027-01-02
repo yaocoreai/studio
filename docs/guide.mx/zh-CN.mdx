@@ -23,6 +23,10 @@ CX 目录打开后直接进入无限画布，可切换任务看板。首次适�
 
 用 `stu .` 浏览当前目录，用 `stu client start` 启动所选个人客户端。用 `stu client list` 查看客户端，用 `stu client use ID` 选择。官方 Launcher 单独保存目录。用 `stu launcher list` 查已保存目录，用 `stu status --all --json` 查运行中的会话。用 `stu run NAME` 执行项目脚本。 用 `stu .` 打开目录，在同目录运行 `stu proxy list`。用 `npm run dev` 单独启动服务。预览优先使用项目依赖，不自动安装。
 
+如果希望让 Agent 在当前项目持续开发工具，可以在预览工作台指南时开启「信任本地插件构建」。首次需要你确认。此后，当前目录内普通界面插件的开发和部署可以复用这次授权。构建依赖会以你的系统账号运行，只在可信目录中开启。隐私库解锁独立验证。运行 `studio trust revoke .` 可撤销当前目录信任，不会卸载已安装的插件。
+
+无需额外安装依赖的标签页可以用 `studio extension create brief --tab --json` 创建。编辑 brief/index.ts 后在原目录运行 `studio extension deploy ./brief --dry-run --json`。approval 为 directory 表示可复用开发信任，为 review 表示需要复核。部署时会重新检查。运行 `studio extension deploy ./brief --json` 后刷新工作台。
+
 项目包在 package.json 的 studio.plugins 中声明，用 `stu list --json` 核对。部署项目扩展时运行 `stu extension create ID --local --json`，按返回的 source 路径编辑。部署状态由 CLI 保存在用户目录。原生客户端只能按用户范围注册。执行前审核原生代码，客户端授权用 `stu client revoke ID` 撤销，目录信任用 `stu trust revoke .` 撤销。
 
 在 macOS、Windows 和 Linux 的 x64、arm64 平台上，npm 随 Studio 安装预编译的加密数据库驱动，无需另装数据库、Python 或编译器。媒体复核使用浏览器编解码能力。可选的 AI 复核与翻译需要用户指定的模型服务。远程访问建议使用 HTTPS，发送前请核对目标地址。
@@ -35,7 +39,7 @@ cd "/路径/我的项目"
 studio .
 ```
 
-Studio 会打印目录、环境路径和本地访问地址，并自动打开浏览器。用 `Ctrl+C` 停止当前终端启动的服务。
+`studio .` 启动或复用服务并打印本地地址。将地址粘贴到内置浏览器，或用 `studio . --open` 打开系统默认浏览器。用 `Ctrl+C` 停止当前终端启动的服务。
 
 首次可写启动时，如果项目没有托管环境，Studio 会在用户目录初始化 `~/.studio/`。普通启动不会在项目中创建 `.studio/`、`.agents/` 或 `AGENTS.md`，也不会改写 `package.json`。
 
@@ -46,7 +50,7 @@ Studio 会打印目录、环境路径和本地访问地址，并自动打开浏�
   <tbody>
     <tr><td>打开另一个已有目录</td><td>`studio -w "/路径/另一个项目"`</td></tr>
     <tr><td>只读浏览</td><td>`studio . --readonly`</td></tr>
-    <tr><td>指定端口，手动打开浏览器</td><td>`studio . -p 5287 --no-open`</td></tr>
+    <tr><td>指定端口，手动打开浏览器</td><td>`studio . -p 5287`</td></tr>
     <tr><td>查看当前目录、环境和扩展</td><td>`studio doctor`</td></tr>
     <tr><td>查看版本和命令帮助</td><td>`studio --version`、`studio --help`</td></tr>
   </tbody>

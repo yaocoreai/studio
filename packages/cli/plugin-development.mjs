@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module'
 import { approveWorkers } from './worker-approval.mjs'
 import {packageMeta} from '../contracts/package.mjs'
 import { diagnosePlugin } from '../services/plugin-security.mjs'
@@ -154,6 +155,24 @@ export function developmentSources(home, env, global) {
     })
 }
 
+// Resolve the same peer entry points as buildPlugin without executing package code.
+function buildRequirements(dir, meta) {
+  if (!meta.viewBundle || meta.adapter === 'dom') return {}
+  const local = createRequire(join(dir, 'package.json'))
+  const missing = ['esbuild', 'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].filter(name => {
+    try {
+      local.resolve(name)
+      return false
+    } catch {
+      return true
+    }
+  })
+  return missing.length ? {
+    missingBuildModules: missing,
+    buildHint: 'Review package.json and install the build dependencies in the source directory before deployment.',
+  } : {}
+}
+
 export async function localPlugin(action, target, { opts, env, dry, yes, json, development, silent, projectBuild }) {
   const { home } = opts
   if (development) check(action === 'dev' && opts.dev && !opts.readonly && !opts.detached, 'Invalid development preview')
@@ -192,6 +211,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json, d
     action, skill: initial.meta.skill,
     installed: env.load().entries['plugin:' + policy.id]?.version,
     source: dir, environment: home, version: initial.meta.version, ...policy, security,
+    ...buildRequirements(dir, initial.meta),
   }
   if (dry) {
     if (silent) return plan
@@ -199,6 +219,8 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json, d
     else process.stdout.write(formatDevelopmentPlan(plan))
     return plan
   }
+  if (plan.missingBuildModules)
+    throw Error('Missing build modules: ' + plan.missingBuildModules.join(', ') + '. ' + plan.buildHint)
   if(opts.localApproval) opts.localApproval(initial.meta)
   if (projectBuild) check(scoped && projectBuild.stamp === hash(JSON.stringify([plan,fingerprint(dir)])), 'Review changed source again')
   if (!development) (json ? process.stderr : process.stdout).write(formatDevelopmentPlan(plan) + '\n')
@@ -226,6 +248,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json, d
   try {
     let stamp = action === 'dev' ? fingerprint(dir) : undefined
     let current = await snapshot(dir, initial, temp)
+    opts.localApproval?.(current.meta)
     if (development) {
       const publish = await development.prepare(current)
       publish?.()
@@ -289,9 +312,11 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json, d
           JSON.stringify(policy) === JSON.stringify(descriptor.policy),
           'Permissions or capabilities changed. Review and restart extension dev.',
         )
+        opts.localApproval?.(descriptor.meta)
         const built = await snapshot(dir, descriptor, temp)
         let publish
         try {
+          opts.localApproval?.(built.meta)
           if (!closed && !development && policy.runtime === 'server')
             check(opts.workerGrants?.get(policy.id) === built.hash, 'Restart dev to review the changed worker')
           if (!closed) publish = await development?.prepare(built)

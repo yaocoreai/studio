@@ -10,8 +10,9 @@ const desktop = args[0] === '--desktop'
 if (desktop) {
   args.shift()
   if (args.includes('--no-open')) throw Error('Desktop development requires a window')
+  if (args.includes('--open')) throw Error('Use npm run dev -- --open for the browser')
 }
-if (!args.includes('--no-open')) args.unshift('--no-open')
+if (!args.includes('--no-open') && !args.includes('--open')) args.unshift('--no-open')
 let server,
   builder,
   port,
@@ -139,7 +140,8 @@ async function build(reload = false) {
 }
 
 function start() {
-  const flags = desktop ? ['--desktop', ...args] : args
+  // The existing browser reconnects after a watched server restart.
+  const flags = desktop ? ['--desktop', ...args] : port ? args.filter(arg => arg !== '--open') : args
   const child = launch('./dev-server.mjs', port ? [...flags, '--port', port] : flags)
   server = child
   child.on('message', (message) => {

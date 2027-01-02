@@ -425,3 +425,68 @@ test('An edit during directory watcher startup invalidates even if the OS drops 
     await reader.cancel()
   }
 })
+
+test(
+  'Replacing a directory at the same path rebinds its watcher and releases stale handles',
+  { timeout: 5000 },
+  async (t) => {
+    const { transport } = await import('../../packages/services/streams.mjs')
+    const { EventEmitter } = await import('node:events')
+    const { tmpdir } = await import('node:os')
+    const root = fs.mkdtempSync(join(tmpdir(), 'watch-replace-'))
+    const folder = join(root, 'reports')
+    fs.mkdirSync(folder)
+    const handles = []
+    const stream = transport({
+      driver: {
+        ...fs,
+        watch(path, options, notify) {
+          const handle = Object.assign(new EventEmitter(), {
+            path,
+            notify,
+            closed: false,
+            close() {
+              this.closed = true
+            },
+          })
+          handles.push(handle)
+          return handle
+        },
+      },
+      locate: (path) => ({ p: join(root, path) }),
+      indexRulesKey: () => '',
+      indexExcluded: () => false,
+      applies: () => false,
+    })
+    t.after(() => {
+      stream.closeWatches()
+      fs.rmSync(root, { recursive: true, force: true })
+    })
+    const events = new EventEmitter()
+    const reset = once(events, 'batch')
+    const stop = stream.observeChanges((batch) => events.emit('batch', batch))
+    await reset
+    const old = handles.find((h) => h.path === folder)
+    fs.renameSync(folder, join(root, 'previous'))
+    fs.mkdirSync(folder)
+    const replaced = once(events, 'batch')
+    stream.schedule()
+    await replaced
+    assert(old.closed, 'watcher still follows the old directory')
+    const active = handles.find((h) => h.path === folder && !h.closed)
+    assert(active)
+    // The OS may drop the first event while the replacement watcher attaches.
+    const missed = once(events, 'batch')
+    fs.writeFileSync(join(folder, 'during-attach.json'), '[]')
+    const [recovered] = await missed
+    assert(recovered.some((change) => change.path === join('reports', 'during-attach.json')))
+    old.emit('error', new Error('late error'))
+    const updated = once(events, 'batch')
+    fs.writeFileSync(join(folder, 'new.json'), '[]')
+    active.notify()
+    const [batch] = await updated
+    assert(batch.some((change) => change.path === join('reports', 'new.json')))
+    stop()
+    assert(handles.every((h) => h.closed))
+  },
+)

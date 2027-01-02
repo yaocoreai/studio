@@ -122,7 +122,8 @@ async function fixture(t, mode = 'normal') {
       }
     `)
   }
-  const npm = spawn('npm', ['run', 'dev', ...(desktop ? ['--', '--desktop'] : [])], {
+  const flags = desktop ? ['--', '--desktop'] : mode === 'browser' ? ['--', '--open'] : []
+  const npm = spawn('npm', ['run', 'dev', ...flags], {
     cwd: root,
     detached: true,
     stdio: 'ignore',
@@ -161,6 +162,20 @@ async function fixture(t, mode = 'normal') {
 }
 
 const posix = { skip: process.platform === 'win32' }
+test('Browser development requests an open only on the first launch', posix, async (t) => {
+  const { endpoint, read, write, has } = await fixture(t, 'browser')
+  const first = endpoint()
+  for (const file of ['reuse-args', 'launch-args']) {
+    const args = JSON.parse(read(file))
+    assert(args.includes('--open'))
+    assert(!args.includes('--no-open'))
+  }
+  await until(() => has('scans'), 'Missing development watcher')
+  write('packages/server/change.mjs', 'export default 1')
+  await until(() => endpoint().pid !== first.pid, 'Expected server restart')
+  assert(!JSON.parse(read('launch-args')).includes('--open'))
+})
+
 test('Desktop development replaces its own window on restart and stops on close', posix, async (t) => {
   const { owner, endpoint, read, write, has } = await fixture(t, 'desktop')
   const window = () => JSON.parse(read('window'))

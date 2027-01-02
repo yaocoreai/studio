@@ -17,7 +17,7 @@ import { request } from './request'
 import { AiReview } from './ai'
 import { DocumentReview } from './document-review'
 import { Review } from './review'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useData, useStudio } from '@studio/sdk/react'
 type Key = { kind: string; id: string; key: string }
 type RecordInfo = { id: string; name: string; size: number }
@@ -49,6 +49,7 @@ export function Vault({
   onGranted,
 }: { settings?: boolean; unlockOnly?: boolean; onGranted?: () => void } = {}) {
   const s = useStudio()
+  const passwordHint = useId()
   const [refresh, bump] = useState(0)
   // The previous status can still describe an empty vault after creation.
   const { data: status, error } = useData(
@@ -157,7 +158,17 @@ export function Vault({
           <KeyInput label={"Daily or recovery key"} accept={select} />
         </>
       )}
-      <Input name="password" required autoComplete="off" type="password" placeholder={"Master password"} />
+      <div className="grid gap-1">
+        <Input
+          name="password"
+          required
+          autoComplete="off"
+          type="password"
+          placeholder={create ? "Master password" : "Vault master password"}
+          aria-describedby={create ? undefined : passwordHint}
+        />
+        {!create && <small id={passwordHint}>Enter the password you set when you created the vault.</small>}
+      </div>
       {create ? (
         <Input required type="password" autoComplete="off" name="repeat" placeholder={"Confirm master password"} />
       ) : (

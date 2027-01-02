@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import { dirname, join } from 'node:path'
 import { check } from '../contracts/index.mjs'
-import { atomic, hash, json, userStudioHome } from './files.mjs'
+import { atomic, hash, json, userStudioHome, inside } from './files.mjs'
 
 // A grant belongs to a physical directory. A nearer refusal overrides a tree grant.
 export function developmentTrust(root, home = userStudioHome()) {
@@ -47,13 +47,26 @@ export function developmentTrust(root, home = userStudioHome()) {
     atomic(file(path), { mode, tree: scope === 'parent', identity: identity(path) })
     return current()
   }
-  return { current, set }
+  function allowsSource(source) {
+    try {
+      if (current().mode !== 'develop' || !inside(root, source)) return false
+      if (fs.realpathSync(source) !== source || !fs.lstatSync(source).isDirectory()) return false
+      for (let path = source; path !== root; path = dirname(path)) {
+        if (dirname(path) === path || read(path)?.mode === 'ask') return false
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+  return { current, set, allowsSource }
 }
 
 export function ordinaryBuild(plan) {
   return (
     !!plan &&
     !['server','host'].includes(plan.runtime) &&
+    !plan.host && !plan.server &&
     !plan.rootView &&
     !plan.contributes?.slots?.some(row => row.slot === 'shell.root' && row.render) &&
     !plan.consumes?.length &&

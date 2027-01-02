@@ -23,7 +23,7 @@ export const commands = {
     'install PACKAGE|collection.json [--local] [--dry-run] [--yes]',
     'update ID|--all [--local] [--to VERSION] [--dry-run] [--yes]',
     ...management.slice(2).map((action) => action + ' ID [--local] [--dry-run]'),
-    'create ID --standalone|--ui|--dom|--project',
+    'create ID --standalone|--ui|--dom|--tab|--project',
     'dev PATH --standalone [--uri URI]',
     'build PATH',
     'verify PATH',
@@ -121,8 +121,9 @@ export function registerHost(server, replace = false) {
 export function usage(group) {
   if (!group)
     return [
-      'studio [PATH | URI] [--filesystem ID] [-w DIR] [--readonly] [--no-open] [-p PORT] [--global | --home DIR] [--json]',
-      'studio .    Open the current folder',
+      'studio [PATH | URI] [--filesystem ID] [-w DIR] [--readonly] [--open | --no-open] [-p PORT] [--global | --home DIR] [--json]',
+      'studio .           Start or reuse the current folder service and print its URL',
+      'studio . --open    Also open the URL in the default browser',
       'studio ' + Object.keys(commands).join(' | '),
       'studio COMMAND --help [--json]',
       'studio --version [--json]',

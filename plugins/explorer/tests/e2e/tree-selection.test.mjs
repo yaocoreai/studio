@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { chromium } from 'playwright-core'
 import { isolateStorage } from '../../../../tests/fixtures/storage-env.mjs'
 
-async function fixture(t) {
+async function fixture(t, {readonly = false, hidden = false} = {}) {
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-selection-'))
   const previous = process.env.HOME
   process.env.HOME = temp
@@ -42,6 +42,15 @@ async function fixture(t) {
   ])
     fs.writeFileSync(join(root, name), '# ' + name)
   const opts = { base: process.cwd(), root, home: join(temp, '.studio') }
+  opts.readonly = readonly
+  if (hidden) {
+    fs.writeFileSync(join(root, 'target/filtered.txt'), 'fictional')
+    const config = join(opts.home, 'config.json')
+    fs.writeFileSync(config, JSON.stringify({
+      ...JSON.parse(fs.readFileSync(config, 'utf8')),
+      fileRules: { hiddenFiles: 'filtered.txt' },
+    }))
+  }
   app = await serve(opts, environment(opts), 0, true)
   browser = await chromium.launch(
     process.env.CHROME_BIN ? { executablePath: process.env.CHROME_BIN } : { channel: 'chrome' },
@@ -270,4 +279,30 @@ test('Collapsing a project branch prunes the selection and the header pastes at 
   await layout.locator('[role=dialog],[role=alertdialog]').waitFor({ state: 'hidden' })
   await row('Study.cx/extra.md', tree).waitFor()
   assert.equal(fs.readFileSync(join(root, 'Study.cx/extra.md'), 'utf8'), '# From assets')
+})
+
+test('Read-only folders offer refresh without suggesting creation', async (t) => {
+  const { ws, row, root, menu, page } = await fixture(t, { readonly: true })
+  await row('target').click()
+  const shelf = ws.locator('.shelf:visible')
+  await shelf.getByText('Read only', { exact: true }).waitFor()
+  assert.equal(await shelf.getByText('New', { exact: true }).count(), 0)
+  await shelf.getByRole('button', { name: 'Folder actions' }).click()
+  await menu(ws, 'Refresh folder').waitFor()
+  for (const action of ['New file', 'New folder', 'Import files'])
+    assert(await menu(ws, action).isDisabled())
+  await page.keyboard.press('Escape')
+  await shelf.getByRole('button', { name: 'Refresh folder' }).click()
+  fs.writeFileSync(join(root, 'target/note.md'), '# First note')
+  await shelf.getByText('note.md', { exact: true }).first().waitFor()
+})
+
+test('Hidden-only folder links to the matching rule without revealing entries', async (t) => {
+  const { ws, row, layout } = await fixture(t, { hidden: true })
+  await row('target').click()
+  const shelf = ws.locator('.shelf:visible')
+  await shelf.getByText('All items are hidden by file rules').waitFor()
+  assert.equal(await ws.getByText('filtered.txt', { exact: true }).count(), 0)
+  await shelf.getByRole('button', { name: 'Go to settings' }).press('Enter')
+  await layout.getByLabel('Hidden files').and(layout.locator('input:focus')).waitFor()
 })

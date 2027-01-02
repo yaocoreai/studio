@@ -140,6 +140,16 @@ test('DOM scaffold typechecks and builds with no installed UI peers', async (t) 
       [resolve('packages/cli/index.mjs'), 'extension', ...args],
       options,
     )
+  const created = JSON.parse(cli('create','daily','--tab','--json'))
+  assert.equal(created.source,join(home,'daily'))
+  const tab = JSON.parse(fs.readFileSync(join(created.source,'package.json'))).studio
+  assert.deepEqual(tab.contributes.slots.map(row=>row.slot),['layout.navigation','layout.content'])
+  assert.deepEqual(tab.permissions ?? [],[])
+  assert.throws(()=>cli('create','conflict','--tab','--project'))
+  assert(!fs.existsSync(join(home,'conflict')))
+  execFileSync(process.execPath,[resolve('node_modules/typescript/bin/tsc'),'--noEmit','-p',created.source],options)
+  cli('build','daily')
+  assert(!fs.existsSync(join(created.source,'node_modules')))
   cli('create', 'sample', '--dom')
   const root = join(home, 'sample')
   const pkg = JSON.parse(fs.readFileSync(join(root, 'package.json')))

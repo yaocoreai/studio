@@ -23,6 +23,10 @@ For local files, read only the requested range. `#L25` selects one line, `#L25-L
 
 Use `stu .` for the current directory and `stu client start` for the selected personal client. Inspect clients with `stu client list`. Select one with `stu client use ID`. The official Launcher tracks its own folders. Use `stu launcher list` for saved folders and `stu status --all --json` for running sessions. Run project scripts with `stu run NAME`. Run `stu .` first. Use `stu proxy list` in the same directory. Start project services separately with `npm run dev`. Preview uses project dependencies and never installs them.
 
+To let an agent maintain tools in this project, turn on **Trust local plugin builds** in the workbench guide preview. Confirm once. Development and deployment of ordinary local views in this folder can reuse that decision. Build dependencies run as your OS user. Enable this only in a trusted directory. Vault access stays separate. Run `studio trust revoke .` to revoke trust for the folder without uninstalling existing plugins.
+
+Create a tab without installing dependencies with `studio extension create brief --tab --json`. Edit brief/index.ts and run `studio extension deploy ./brief --dry-run --json` from the original directory. The approval field indicates directory trust (directory) or a required review (review). Deployment checks again. Run `studio extension deploy ./brief --json` and refresh the workbench.
+
 For project packages, edit studio.plugins in package.json and inspect `stu list --json`. For deployed project extensions, use `stu extension create ID --local --json` and edit the returned source path. The CLI stores deployment state in the user directory. Declare native clients only in user packages. Review native code before granting trust. Use `stu client revoke ID` for a client and `stu trust revoke .` for a folder.
 
 Install Node.js 24 or later. Run these commands in a terminal, replacing the example path with an existing project directory.
@@ -35,7 +39,7 @@ studio .
 
 On macOS, Windows and Linux (x64 or arm64), npm installs the prebuilt encrypted database driver with Studio. No separate database, Python or compiler is required. Media review uses browser codecs. Optional AI review requires a user-selected model endpoint. For remote services, prefer HTTPS and confirm the destination before sending data.
 
-Studio prints the current directory, environment path, and local URL, then opens your browser. Press `Ctrl+C` to stop the server started in that terminal.
+`studio .` starts or reuses the service and prints its local URL. Paste the URL into an in-app browser or run `studio . --open` to open your default browser. Press `Ctrl+C` to stop the server started in that terminal.
 
 On the first writable launch, Studio initializes `~/.studio/` if the project has no managed environment. A normal launch leaves the project’s `package.json` untouched and does not create `.studio/`, `.agents/`, or `AGENTS.md` in the project.
 
@@ -46,7 +50,7 @@ On the first writable launch, Studio initializes `~/.studio/` if the project has
   <tbody>
     <tr><td>Open another folder</td><td>`studio -w "/path/to/another-project"`</td></tr>
     <tr><td>Browse in read-only mode</td><td>`studio . --readonly`</td></tr>
-    <tr><td>Choose a port and open the browser yourself</td><td>`studio . -p 5287 --no-open`</td></tr>
+    <tr><td>Choose a port and open the browser yourself</td><td>`studio . -p 5287`</td></tr>
     <tr><td>Inspect the current directory, environment, and extensions</td><td>`studio doctor`</td></tr>
     <tr><td>Check the version or get help</td><td>`studio --version`, `studio --help`</td></tr>
   </tbody>

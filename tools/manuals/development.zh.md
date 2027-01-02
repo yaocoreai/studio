@@ -5,13 +5,20 @@ description: 开发、调试和打包 Studio 插件，注册插槽贡献并验�
 
 # 插件开发
 
+## 从一句需求到可用的标签页
+
+1. 在目标目录执行 `studio status --json` 和 `studio extension list --sources --json`，同时检查项目里的已有源码。复用源码，别编辑安装产物。需要时运行 `studio .` 并保持服务运行。 若状态为 unverified，终端可能无法连接本机服务，不要重复启动。可用桌面内置浏览器确认候选地址对应的项目。源码开发和本地部署可以独立进行。
+2. 独立标签页优先用 `studio extension create brief --tab --json`。只创建一次，编辑返回目录里的 index.ts。轻量模板已配好导航和内容，不需要安装依赖。按需在 package.json 中声明权限。只读日报可用 read 权限、read 和 watch 服务，调用 sdk.request('read', {path:'daily.md'}, signal)，用 sdk.watchFiles 监听变化，卸载时取消订阅。需要 React 组件时可用 `studio extension create brief --project --json`，将目录查看器改为标签页并审核构建依赖。
+3. 回到原工作目录执行 `studio extension deploy ./brief --dry-run --json`。先解决 missingBuildModules。approval 为 directory 时，直接执行 `studio extension deploy ./brief --json`，无需 --yes 或重复确认。为 review 时，核对来源和权限。用户可在工作台指南预览中一次开启「信任本地插件构建」。不要替用户开启信任，不要用 --yes 绕过复核。部署失败后先检查原页面，修复源码再部署。需要恢复时可重新部署上次可用的源码。
+4. 刷新项目地址，打开标签页并独立对账。在临时数据上测试筛选、重复记录、错误记录、文件变化、窄屏与刷新。列出通过项与未验证项。不要用真实业务数据做写入测试。
+
 <!-- philosophy -->
 
 ## 先确定运行范围
 
 用 `stu .` 浏览当前目录，用 `stu client start` 启动所选个人客户端。用 `stu client list` 查看客户端，用 `stu client use ID` 选择。官方 Launcher 单独保存目录。用 `stu launcher list` 查已保存目录，用 `stu status --all --json` 查运行中的会话。用 `stu run NAME` 执行项目脚本。 用 `stu .` 打开目录，在同目录运行 `stu proxy list`。用 `npm run dev` 单独启动服务。预览优先使用项目依赖，不自动安装。
 
-项目包在 package.json 的 studio.plugins 中声明，用 `stu list --json` 核对。先用 `studio extension list --sources --json` 查找并复用已有源码。新建项目扩展时运行 `stu extension create ID --local --json`，按返回的 source 路径编辑。部署状态由 CLI 保存在用户目录。原生客户端只能按用户范围注册。执行前审核原生代码，客户端授权用 `stu client revoke ID` 撤销，目录信任用 `stu trust revoke .` 撤销。
+项目包在 package.json 的 studio.plugins 中声明，用 `stu list --json` 核对。先用 `studio extension list --sources --json` 查找并复用已有源码。源码由用户目录托管时运行 `stu extension create ID --local --json`，按返回的 source 路径编辑。部署状态由 CLI 保存在用户目录。原生客户端只能按用户范围注册。执行前审核原生代码，客户端授权用 `stu client revoke ID` 撤销，目录信任用 `stu trust revoke .` 撤销。
 
 ## 目录和项目插件
 

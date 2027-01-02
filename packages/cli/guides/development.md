@@ -5,6 +5,13 @@ description: Develop, debug and package Studio plugins, register slot contributi
 
 # Plugin development
 
+## From a request to a working tab
+
+1. From the intended folder run `studio status --json` and `studio extension list --sources --json`. Check existing project files too. Reuse the source, never the installed bundle. Keep the workbench running with `studio .` if needed. If status is unverified, do not start a duplicate server. A restricted terminal may be unable to probe loopback. Use the desktop browser if available and confirm the project before relying on a candidate URL. File-based development and local deployment can proceed independently.
+2. For a standalone tab run `studio extension create brief --tab --json` once. Edit index.ts in the returned directory. Navigation and content are wired up without an install. Add only needed grants in package.json. For a daily report use read permission with read and watch services, sdk.request('read', {path:'daily.md'}, signal), and sdk.watchFiles with disposal. For React components use `studio extension create brief --project --json`, adapt the directory viewer to a tab and review build dependencies.
+3. From the original folder run `studio extension deploy ./brief --dry-run --json`. Resolve missingBuildModules first. With approval set to directory run `studio extension deploy ./brief --json` directly, without --yes or another prompt. With review, check the source and grants. The user can opt into Trust local plugin builds once in the workbench guide preview. Never enable trust on their behalf or use --yes to bypass review. If a build fails, check the previous view, repair the source and redeploy. Restore by redeploying the last working source when needed.
+4. Reload the project URL, open the tab and compare figures with independent totals. Exercise filters, a duplicate, a malformed record and file changes in a disposable fixture. Check a narrow viewport and reload. Report what passed and anything unverified. Never change real records for a test.
+
 ## Framework design philosophy
 
 Treat files and directories as resources. A project plugin adds meaning to a resource. Prefer portable formats such as Markdown, HTML and JSON that people and tools can use outside Studio. When an optional viewer is absent, preserve ordinary browsing wherever access rules allow. Never bypass a required filter or authorization check.
@@ -23,7 +30,7 @@ Bundled plugins are defaults. Verify that an independent plugin can perform the 
 
 Use `stu .` for the current directory and `stu client start` for the selected personal client. Inspect clients with `stu client list`. Select one with `stu client use ID`. The official Launcher tracks its own folders. Use `stu launcher list` for saved folders and `stu status --all --json` for running sessions. Run project scripts with `stu run NAME`. Run `stu .` first. Use `stu proxy list` in the same directory. Start project services separately with `npm run dev`. Preview uses project dependencies and never installs them.
 
-For project packages, edit studio.plugins in package.json and inspect `stu list --json`. Check existing development sources with `studio extension list --sources --json` and reuse the returned path when available. For new project extensions, use `stu extension create ID --local --json` and edit the returned source path. The CLI stores deployment state in the user directory. Declare native clients only in user packages. Review native code before granting trust. Use `stu client revoke ID` for a client and `stu trust revoke .` for a folder.
+For project packages, edit studio.plugins in package.json and inspect `stu list --json`. Check existing development sources with `studio extension list --sources --json` and reuse the returned path when available. For sources managed in the user directory, use `stu extension create ID --local --json` and edit the returned source path. The CLI stores deployment state in the user directory. Declare native clients only in user packages. Review native code before granting trust. Use `stu client revoke ID` for a client and `stu trust revoke .` for a folder.
 
 ## Directory projects and sources
 

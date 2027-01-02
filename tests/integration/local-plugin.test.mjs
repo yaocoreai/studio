@@ -67,6 +67,8 @@ test('Local plugin dry runs enforce source and build restrictions', (t) => {
   assert(fs.existsSync(join(dir, 'index.tsx')))
   assert.throws(() => cli('create', 'journal', '--global'))
   assert(!fs.existsSync(join(global, 'extensions.lock.json')))
+  assert.throws(() => cli('deploy','journal','--global'), /Missing build modules/)
+  fs.symlinkSync(resolve('node_modules'), join(dir,'node_modules'), 'dir')
   for (const action of ['dev', 'deploy']) {
     const plan = JSON.parse(cli(action, 'journal', '--global', '--dry-run', '--json'))
     assert.deepEqual(plan.permissions, ['read', 'write'])

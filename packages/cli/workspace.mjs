@@ -512,6 +512,11 @@ export async function dispatch(argv) {
         'Select a directory or --global',
       )
     if (revoke) {
+      if (root !== '*') {
+        const { developmentTrust } = await import('../services/development-trust.mjs')
+        const policy = developmentTrust(root)
+        if (policy.current().mode === 'develop') policy.set('folder', 'ask')
+      }
       if (fs.existsSync(token(root))) fs.unlinkSync(token(root))
       fs.rmSync(join(userStudioHome(), 'trust', 'servers', ...(root === '*' ? [] : [hash(root)])), {
         recursive: true,

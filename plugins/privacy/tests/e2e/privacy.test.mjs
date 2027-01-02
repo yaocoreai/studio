@@ -330,6 +330,8 @@ test('Privacy in the browser: vault, review, export and lock', async (t) => {
   assert(textCopy.includes('Contact ') && !textCopy.includes(secret))
   await button(panel, 'Lock').click()
   await panel.locator('[name=password]').waitFor()
+  assert.equal(await panel.locator('[name=password]').getAttribute('placeholder'), 'Vault master password')
+  await panel.getByText('Enter the password you set when you created the vault.', { exact: true }).waitFor()
   assert.equal(await panel.locator('[name=repeat]').count(), 0)
   assert.equal(await panel.locator('video').count(), 0)
   assert.equal(

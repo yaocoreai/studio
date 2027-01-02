@@ -17,7 +17,7 @@ import { hash, managedProjectEnvironment, json, exists, userStudioHome } from '.
 import { serve } from '../server/index.mjs'
 function parseOptions(argv) {
   const commandArgs = argv.filter(arg => arg !== '--json')
-  return parseArgs({
+  const parsed = parseArgs({
     args: argv,
     allowPositionals: true,
     options: {
@@ -29,12 +29,14 @@ function parseOptions(argv) {
           'project',
           'standalone',
           'dom',
+          'tab',
           'skills',
           'sources',
           'debug',
           'local',
           'global',
           'readonly',
+          'open',
           'no-open',
           'verify',
           'dry-run',
@@ -58,6 +60,9 @@ function parseOptions(argv) {
       help: { type: 'boolean', short: 'h' },
     },
   })
+  check(!(parsed.values.open && parsed.values['no-open']), '--open and --no-open are mutually exclusive')
+  check(!parsed.values.open || !Object.hasOwn(commands, parsed.positionals[0]), 'Use --open with a workspace path')
+  return parsed
 }
 
 export async function main(argv, dev = false, client = null, prepareDevelopment, projectBuild) {
@@ -92,9 +97,10 @@ export async function main(argv, dev = false, client = null, prepareDevelopment,
       Object.keys(v).every(key => ['skills','json','cwd','local','global','home','port','readonly'].includes(key)), usage('extension'))
     args.push('--skills')
   }
-  if (v.dom) {
-    check(extension && args[1]==='create' && args.length===3 && Object.keys(v).every(k=>['dom','json'].includes(k)),usage('extension'))
-    ;(await import('./artifact.mjs')).createExtension(args[2],'dom')
+  if (v.dom || v.tab) {
+    const template = v.tab ? 'tab' : 'dom'
+    check(extension && args[1]==='create' && args.length===3 && Object.keys(v).every(k=>[template,'json'].includes(k)),usage('extension'))
+    ;(await import('./artifact.mjs')).createExtension(args[2],template)
     return report('Extension created',{id:args[2],source:resolve(args[2])},v.json)
   }
   if (v.standalone) {
@@ -213,20 +219,25 @@ export async function main(argv, dev = false, client = null, prepareDevelopment,
       const instances = await findInstances(undefined, undefined, undefined, true)
       return report('Studio instances', { instances: instances.map(describe) }, v.json)
     }
+    const blocked = new Set()
     const lookup = async () => {
       const instances = await findInstances(v.port && !v.cwd ? undefined : root,
-        v.home || v.global ? home : undefined, v.port)
+        v.home || v.global ? home : undefined, v.port, false,
+        cmd === 'status' ? url => blocked.add(url) : undefined)
       const matches = instances.filter((x) => !v.readonly || x.status.readonly)
       check(matches.length <= 1, 'Multiple Studio instances. Select one with -p PORT.')
       return matches[0]
     }
     let client = await lookup()
+    if (!client && blocked.size) {
+      return reportBlocked(blocked, v.json)
+    }
     const reused = !!client
     const linksOnly = !!v['no-open']
     if (v.verify) check(client?.status.clients, 'Verification requires a connected Studio tab')
     if (!client && cmd === 'open') {
       const flags = ['global', 'local', 'readonly'].filter((k) => v[k]).map((k) => '--' + k)
-      if (linksOnly) flags.push('--no-open')
+      flags.push(linksOnly ? '--no-open' : '--open')
       if (v.home) flags.push('--home', home)
       if (v.port) flags.push('-p', v.port)
       const child = spawn(
@@ -343,14 +354,21 @@ export async function main(argv, dev = false, client = null, prepareDevelopment,
     check(!v.readonly, 'Read-only mode')
     const { localPlugin } = await import('./plugin-development.mjs')
     let trusted = false
-    if(!projectBuild && !dry && v.local && ['dev','deploy'].includes(args[0]) && idPattern.test(args[1])){
-      const { developmentTrust, ordinaryBuild }=await import('../services/development-trust.mjs')
-      const trust=developmentTrust(root)
-      if(trust.current().mode==='develop'){
-        const plan=await localPlugin(args[0],args[1],{opts,env,dry:true,silent:true})
-        trusted=ordinaryBuild(plan)
-        if(trusted) opts.localApproval=meta=>{
-          check(trust.current().mode==='develop' && meta.id===plan.id && ordinaryBuild(meta),'TRUST_REVOKED')
+    if (!projectBuild && v.local && ['dev', 'deploy'].includes(args[0])) {
+      const { developmentTrust, ordinaryBuild } = await import('../services/development-trust.mjs')
+      const trust = developmentTrust(root)
+      const managed = idPattern.test(args[1])
+      const allowed = () => managed ? trust.current().mode === 'develop' : trust.allowsSource(resolve(args[1]))
+      if (dry && v.json) {
+        const plan = await localPlugin(args[0], args[1], { opts, env, dry: true, silent: true })
+        const approval = allowed() && ordinaryBuild(plan) ? 'directory' : 'review'
+        return report('Extension plan', { ...plan, approval }, true)
+      }
+      if (!dry && allowed()) {
+        const plan = await localPlugin(args[0], args[1], { opts, env, dry: true, silent: true })
+        trusted = ordinaryBuild(plan)
+        if (trusted) opts.localApproval = meta => {
+          check(allowed() && meta.id === plan.id && ordinaryBuild(meta), 'TRUST_REVOKED')
           return true
         }
       }
@@ -467,8 +485,16 @@ function describe(client) {
     runtime: client.dev ? 'development' : client.product ? 'product' : 'studio' }
 }
 
-async function compatible(opts, v) {
-  const candidates = await findInstances(opts.root, opts.home, v.port)
+function reportBlocked(blocked, json) {
+  return report('Workbench status', {
+    running: null, status: 'unverified', reason: 'loopback-denied',
+    candidateUrls: [...blocked].sort(),
+    hint: 'A workbench is registered. No server was started. Confirm the project in an available browser. Local plugin development and deployment work independently.',
+  }, json)
+}
+
+async function compatible(opts, v, onBlocked) {
+  const candidates = await findInstances(opts.root, opts.home, v.port, false, onBlocked)
   return candidates.find(x => (x.clientId??'')===(opts.clientId??'') && !x.detached && x.dev === !!opts.dev &&
     !!x.product === !!opts.composition && x.status.readonly === !!opts.readonly &&
     x.scope === (opts.scope || 'auto') && x.layout === (opts.layout || '') && x.fileSystemProvider === (opts.fileSystemProvider || '') && (!opts.dev || x.base === hash(opts.base)))
@@ -500,7 +526,7 @@ export async function reuseDevelopment(argv, clientId) {
   const live = await compatible(opts, v)
   if (!live) return false
   announce(opts, { live, url: live.url }, v)
-  if (!v['no-open'] && !live.status.clients) openBrowser(live.url)
+  if (v.open && !live.status.clients) openBrowser(live.url)
   return true
 }
 
@@ -540,9 +566,14 @@ async function launch(opts, runtime, v, t, prepareDevelopment) {
     !(opts.desktop && v.global) &&
     (v.port !== '0' || (opts.desktop && process.send))
   const app = shared ? await withLaunchLock(opts.root, async () => {
-    const live = await compatible(opts, v)
-    return live ? { url: live.url, live } : start()
+    const blocked = new Set()
+    const live = await compatible(opts, v, url => blocked.add(url))
+    if (live) return { url: live.url, live }
+    if (blocked.size && !opts.desktop && !opts.dev && !opts.composition &&
+        !opts.background && !opts.readonly && !opts.client && !v.open) return { blocked }
+    return start()
   }) : await start()
+  if (app.blocked) return reportBlocked(app.blocked, v.json)
   if (app.prepareGuide && process.stdin.isTTY && process.stdout.isTTY && !process.env.CI &&
       !v['no-open'] && !v.json && !opts.dev && !opts.desktop && !opts.background &&
       !opts.composition && !opts.initialUri && !opts.detached && !opts.preview && !opts.readonly) {
@@ -562,7 +593,7 @@ async function launch(opts, runtime, v, t, prepareDevelopment) {
   if (opts.preview || (opts.composition && !app.live) || opts.initialUri) check(app.server, 'Preview port already in use')
   if (opts.composition && opts.desktop && process.send)process.send({port:Number(new URL(app.url).port)})
   if (app.hasLayout === false) console.warn('Studio · ' + t('No active shell.root view. CLI and services are available.'))
-  if (!v['no-open']) {
+  if (v.open || (!v['no-open'] && (opts.composition || opts.preview))) {
     if(opts.composition && opts.desktop){
       const self = app.live ?? await discover(undefined,opts.home,app.server.address().port)
       check(self,'Studio app unavailable')

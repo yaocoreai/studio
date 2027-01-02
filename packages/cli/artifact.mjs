@@ -28,7 +28,8 @@ export function createExtension(id, ui = false) {
     studio: { id, type: 'plugin', apiVersion: 1, title: id },
   }
   if (!ui) return put('package.json', pkg)
-  if (ui === 'dom') {
+  if (ui === 'dom' || ui === 'tab') {
+    const tab = ui === 'tab'
     const types = join(base, 'dist/plugin-types')
     for (const entry of [
       'sdk/core',
@@ -56,7 +57,10 @@ export function createExtension(id, ui = false) {
         adapter: 'dom',
         entry: 'index.ts',
         viewBundle: 'view.js',
-        contributes: { slots: [{ slot: 'dashboard.widgets', id, title: id, render: true }] },
+        contributes: { slots: tab ? [
+          { slot: 'layout.navigation', id, title: id },
+          { slot: 'layout.content', id, render: true },
+        ] : [{ slot: 'dashboard.widgets', id, title: id, render: true }] },
       },
     })
     put('tsconfig.json', {
@@ -72,7 +76,19 @@ export function createExtension(id, ui = false) {
     })
     fs.writeFileSync(
       join(id, 'index.ts'),
-      `import type { View } from '@studio/sdk/dom'
+      tab ? `import type { View } from '@studio/sdk/dom'
+
+export default [{
+  slot: 'layout.content',
+  id: '${id}',
+  mount(element) {
+    const heading = document.createElement('h1')
+    heading.textContent = '${id}'
+    heading.style.padding = '24px'
+    element.append(heading)
+  }
+}] satisfies View[]
+` : `import type { View } from '@studio/sdk/dom'
 
 export default [{
   slot: 'dashboard.widgets',

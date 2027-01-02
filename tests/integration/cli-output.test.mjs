@@ -45,7 +45,11 @@ test('CLI defaults to human-readable English and explicit JSON remains machine-r
   assert(!fs.existsSync(created.source))
   run('extension','create','journal','--local')
   assert.match(run('extension','deploy','journal','--local','--dry-run'), /^Studio · Extension deployment/)
-  assert.equal(json('extension','deploy','journal','--local','--dry-run').id,'journal')
+  const plan = json('extension','deploy','journal','--local','--dry-run')
+  assert.equal(plan.id,'journal')
+  assert(plan.missingBuildModules.includes('esbuild'))
+  assert.match(plan.buildHint, /source directory/)
+  assert.throws(() => run('extension','deploy','journal','--local','--json'), /Missing build modules/)
   const rejected=spawnSync(process.execPath,[cli,'extension','info','missing','--json'],options)
   assert.notEqual(rejected.status,0)
   assert.equal(rejected.stdout,'')
@@ -63,10 +67,70 @@ test('CLI defaults to human-readable English and explicit JSON remains machine-r
   const line=await once(lines,'line')
   const {port,url}=JSON.parse(line[0])
   assert.equal(new URL(url).port,String(port))
+  const probe = join(home, 'blocked.mjs')
+  fs.writeFileSync(probe, "globalThis.fetch = async () => { throw new TypeError('fetch failed', {cause:{code:'EPERM'}}) }")
+  const blocked = JSON.parse(execFileSync(process.execPath,
+    ['--import',probe,cli,'status','--json'],options))
+  assert.equal(blocked.running,null)
+  assert.equal(blocked.status,'unverified')
+  assert.deepEqual(blocked.candidateUrls,[url])
+  assert(!('url' in blocked) && !('key' in blocked))
+  const launch = JSON.parse(execFileSync(process.execPath,
+    ['--import',probe,cli,'.','--no-open','--json'],options))
+  assert.deepEqual(launch,blocked)
+  const unrelated = JSON.parse(execFileSync(process.execPath,
+    ['--import',probe,cli,'status','--json'],{...options,cwd:home}))
+  assert.equal(unrelated.status,'offline')
   const address='studio://file'+join(root,'example.txt')
   assert.equal(json('file','read',address,'-p',String(port)).text,'first line\nsecond line')
   const readable=run('file','read',address,'-p',String(port))
   assert.match(readable,/Text\n\s+first line\n\s+second line/)
   assert.equal(json('status','-p',String(port)).port,port)
   lines.close()
+})
+
+test('Workspace URLs open in the system browser only on explicit request', async (t) => {
+  const { default: processes } = await import('node:child_process')
+  const { syncBuiltinESMExports } = await import('node:module')
+  const { main } = await import('../../packages/cli/main.mjs')
+  const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-browser-'))
+  const root = join(home, 'workspace')
+  fs.mkdirSync(root)
+  const previous = process.env.HOME
+  process.env.HOME = home
+  const urls = []
+  const spawnProcess = processes.spawn
+  const opener = { darwin: 'open', win32: 'explorer' }[process.platform] ?? 'xdg-open'
+  const mock = t.mock.method(processes, 'spawn', (command, args, options) => {
+    if (command !== opener) return spawnProcess(command, args, options)
+    urls.push(args[0])
+    return { on() { return this }, unref() {} }
+  })
+  syncBuiltinESMExports()
+  t.after(() => {
+    mock.mock.restore()
+    syncBuiltinESMExports()
+    if (previous === undefined) delete process.env.HOME
+    else process.env.HOME = previous
+    fs.rmSync(home, { recursive: true, force: true })
+  })
+  await assert.rejects(main([root, '--open', '--no-open']), /mutually exclusive/)
+  await assert.rejects(main(['status', '--open']), /workspace path/)
+  for (const flags of [[], ['--open']]) {
+    const app = await main([root, '-p', '0', ...flags])
+    try {
+      assert.deepEqual(urls.splice(0), flags.length ? [app.url] : [])
+      const target = [root, '-p', String(app.server.address().port)]
+      assert((await main(target)).live)
+      assert((await main([...target, '--no-open'])).live)
+      assert.deepEqual(urls, [])
+      assert((await main([...target, '--open'])).live)
+      assert.deepEqual(urls.splice(0), [app.url])
+    } finally {
+      const closed = once(app.server, 'close')
+      app.server.close()
+      app.server.closeAllConnections()
+      await closed
+    }
+  }
 })
