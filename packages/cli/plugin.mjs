@@ -2,7 +2,7 @@ import {packageMeta} from '../contracts/package.mjs'
 import { localize } from './localize.mjs'
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { check, idPattern, valid } from '../contracts/index.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
@@ -224,7 +224,7 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
   const chunks = []
   for (const [name, result] of outputs) {
     for (const file of result.outputFiles) {
-      const out = file.path.split('/').pop()
+      const out = basename(file.path)
       if (out !== name && out !== '<stdout>') {
         check(/^chunk-[A-Z0-9]{8}\.js$/.test(out), 'Unexpected view output: ' + out)
         chunks.push(out)
