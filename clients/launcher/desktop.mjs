@@ -114,11 +114,11 @@ const shortcut = `
   if ($env:STUDIO_MODE) {
     $link.TargetPath = $env:STUDIO_NODE
     $link.Arguments = $prefix + $env:STUDIO_MODE
-    $link.Description = '@yaocoreai/studio launcher'
+    $link.Description = 'Yaocore Studio launcher'
     $link.IconLocation = $env:STUDIO_ICON
     $link.WindowStyle = 7
     $link.Save()
-  } elseif ($link.Description -eq '@yaocoreai/studio launcher' -and $link.TargetPath -eq $env:STUDIO_NODE) {
+  } elseif ($link.Description -eq 'Yaocore Studio launcher' -and $link.TargetPath -eq $env:STUDIO_NODE) {
     foreach ($m in 'browser','window') {
       if ($link.Arguments -eq ($prefix + $m)) { $m }
     }

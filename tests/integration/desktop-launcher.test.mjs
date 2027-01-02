@@ -106,7 +106,7 @@ test(
     assert.deepEqual({ ...saved, TargetPath: saved.TargetPath.toLowerCase() }, {
       TargetPath: process.execPath.toLowerCase(),
       Arguments: '"' + join(process.cwd(), 'packages/cli/index.mjs') + '" client start --window',
-      Description: '@yaocoreai/studio launcher',
+      Description: 'Yaocore Studio launcher',
     })
     assert.equal(run('inspect'), 'window')
     run('install', 'browser')
