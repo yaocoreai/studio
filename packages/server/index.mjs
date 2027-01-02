@@ -1,3 +1,4 @@
+import { packaged } from '../services/package-source.mjs'
 import {searchResources} from '../services/resource-search.mjs'
 import {mounts} from '../services/resource-mounts.mjs'
 import {mountProvider} from '../services/mount-worker.mjs'
@@ -198,7 +199,7 @@ export async function serve(opts, env, port, fixed) {
         row.path,
         row.installationHome,
         row.packageName,
-        row.registry,
+        row.source, row.repository, row.registry,
         row.localBuild,
         row.installationHome ? undefined : row.global,
         row.permissions,
@@ -268,7 +269,7 @@ export async function serve(opts, env, port, fixed) {
         generation:String(dev ? stamp('plugins/'+id+'/'+(meta.viewBundle || 'package.json')) : useBundled ? nextBuild : row?.hash || nextBuild)})
     }
     for(const row of nextRows){
-      if(row.type!=='plugin'||row.source!=='npm'||!row.meta||row.removed)continue
+      if(row.type!=='plugin'||!packaged(row)||!row.meta||row.removed)continue
       installed.push({row,meta:row.meta,product:env.isProduct?.(row)===true,
         active:row.active,installed:true,directory:row.path,generation:installedGeneration(row)})
     }

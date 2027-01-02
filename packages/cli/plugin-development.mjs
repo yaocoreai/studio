@@ -68,8 +68,8 @@ function describe(dir, id, env) {
   }
   const previous = env.load().entries['plugin:' + meta.id]
   check(
-    !previous ||
-      (previous.packageName === pkg.name && previous.source === 'npm' && !previous.toolkit),
+    !previous || previous.removed ||
+      (previous.packageName === pkg.name && (previous.source === 'local' || previous.localBuild) && !previous.toolkit),
     'Plugin ID already in use',
   )
   const policy = {
@@ -100,7 +100,7 @@ async function snapshot(dir, descriptor, temp) {
     const built = await compileArtifact(dir, path, descriptor)
     return {
       type: 'plugin',
-      source: 'npm',
+      source: 'local',
       preview: true,
       active: true,
       enabled: true,
@@ -196,7 +196,7 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json, d
   const initial = describe(dir, scoped ? target : development?.id, env)
   const { policy } = initial
   const security = diagnosePlugin(
-    { ...policy, source:'npm', localBuild:true, version:initial.meta.version, meta:initial.meta },
+    { ...policy, source:'local', localBuild:true, version:initial.meta.version, meta:initial.meta },
     env.productCatalog(), env.load().entries['plugin:' + policy.id], true, 'en',
   )
   const plan = {

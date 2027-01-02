@@ -1,3 +1,4 @@
+import { packaged } from './package-source.mjs'
 import {packageMeta} from '../contracts/package.mjs'
 import fs from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -170,7 +171,7 @@ export function withStoreRegistration(options, changes, run) {
       json(join(home, 'extensions.lock.json'), { entries: {} }).entries,
     )) {
       if (
-        row.source === 'npm' &&
+        packaged(row) &&
         !row.removed &&
         typeof row.hash === 'string' &&
         digestPattern.test(row.hash)
@@ -200,7 +201,7 @@ export function withStoreRegistration(options, changes, run) {
 }
 
 export function registerOpenedStore(home, state) {
-  if (!Object.values(state.entries).some((row) => row.source === 'npm')) return
+  if (!Object.values(state.entries).some((row) => packaged(row))) return
   if (!readRegistry().environments.some((item) => item.home === home))
     withStoreRegistration({ home }, [], () => {})
 }
@@ -215,7 +216,7 @@ function collect(home, references) {
         typeof row.id === 'string' &&
         idPattern.test(row.id) &&
         key === 'plugin:' + row.id &&
-        ['builtin', 'npm'].includes(row.source) &&
+        (row.source === 'builtin' || packaged(row)) &&
         (row.removed === undefined || typeof row.removed === 'boolean'),
       error,
     )

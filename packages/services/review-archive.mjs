@@ -14,6 +14,7 @@ export async function stageReviewArchive(source, tmp, review) {
 export async function stageLocalArchive(source, tmp, review = {}) {
   const filename = 'review.tgz'
   const digest = createHash('sha512')
+  const github = review.release && createHash('sha256')
   const max = 68 * 1024 * 1024
   const { O_RDONLY, O_NOFOLLOW, O_NONBLOCK } = fs.constants
   const handle = await fs.promises.open(source, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
@@ -27,6 +28,7 @@ export async function stageLocalArchive(source, tmp, review = {}) {
         for await (const bytes of input) {
           size += bytes.length
           check(size <= max, 'INVALID_PACKAGE')
+          github?.update(bytes)
           digest.update(bytes)
           yield bytes
         }
@@ -36,6 +38,7 @@ export async function stageLocalArchive(source, tmp, review = {}) {
     )
     check(size === stat.size, 'INVALID_PACKAGE')
     const integrity = 'sha512-' + digest.digest('base64')
+    if (github) check('sha256:' + github.digest('hex') === review.release.digest, 'GitHub release SHA-256 mismatch')
     if (review.integrity) check(review.integrity === integrity, 'INVALID_PACKAGE')
     return { filename, integrity, name: review.packageName }
   } finally {

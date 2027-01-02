@@ -390,6 +390,8 @@ macOS、Windows 和 Linux 仅按要求运行 `studio launcher install`。裸命�
 
 使用 host.mjs 时，导出异步 execute(request, ctx)。可通过 ctx.services.call 调用已声明的一层下游隔离服务。后台空闲五秒后回收，ctx.keepAlive(reason) 返回释放函数。开发模式自动重建源码，清单变更需要重启。
 
+<!-- include runtime | 从 GitHub 安装和更新插件 -->
+
 ## 外部链接与发行更新
 
 macOS、Windows 和 Linux 仅按要求运行 `studio launcher install`。裸命令 `stu` 显示帮助。`stu .` 在浏览器打开当前目录，不修改桌面记录。`stu client start` 启动所选客户端。Launcher 首次要求选择工作目录，在设置中选择上次目录、固定目录或每次询问。目录失效时重新选择。移除记录保留文件。

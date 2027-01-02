@@ -77,7 +77,7 @@ export async function authorizeInstall(catalog, plan, review) {
         permissions,
         consumes,
         consumesSettings,
-        registry,
+        source, repository, tag, asset, registry,
       }) => ({
         type,
         id,
@@ -88,6 +88,7 @@ export async function authorizeInstall(catalog, plan, review) {
         permissions,
         consumes,
         consumesSettings,
+        source, repository, tag, asset,
         registry: registry && URL.canParse(registry) ? new URL(registry).origin : undefined,
       }),
     )

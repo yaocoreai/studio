@@ -1,4 +1,5 @@
 import { ordinaryBuild, developmentTrust } from '../services/development-trust.mjs'
+import { githubRelease } from '../services/github-release.mjs'
 import { fork } from 'node:child_process'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -40,13 +41,14 @@ export function projectHost(root, server) {
     }
     const env = environment(opts)
     if (action === 'install') {
-      const { stage, integrity, registry } = request
+      const { stage, integrity, registry, source, release } = request
       check(
         typeof stage === 'string' &&
           /^[A-Za-z0-9]{6}$/.test(stage) &&
           typeof integrity === 'string' &&
           /^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity) &&
-          registry === hash(process.env.npm_config_registry || 'https://registry.npmjs.org/'),
+          (source === 'npm' ? registry === hash(process.env.npm_config_registry || 'https://registry.npmjs.org/')
+            : source === 'github' || source === 'local'),
         'INVALID_PACKAGE',
       )
       const folder = join(fs.realpathSync(tmpdir()), 'studio-pack-' + stage)
@@ -62,6 +64,12 @@ export function projectHost(root, server) {
         'INVALID_PACKAGE',
       )
       valid()
+      opts.installReview.source = source
+      if (source === 'github') {
+        const spec = 'github:' + release.repository + '#' + release.tag
+        opts.installReview.release = await githubRelease(spec, AbortSignal.any([signal, AbortSignal.timeout(60000)]))
+        valid()
+      }
       opts.installReview.packageName = request.packageName
       opts.installReview.integrity = integrity
       return env.manage('plugin', 'install', archive, { yes: true, integrity, locale: 'en' })

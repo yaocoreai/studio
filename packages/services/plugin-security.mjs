@@ -1,3 +1,4 @@
+import { packaged } from './package-source.mjs'
 import {validConsumption} from '../contracts/resources.mjs'
 import { allowsViewReplacement } from '../contracts/slot-policy.mjs'
 import { contributions } from '../contracts/contributions.mjs'
@@ -60,7 +61,7 @@ export function diagnosePlugin(row, catalog, previous, candidate = false, locale
   if (row.changed) add('blocked', 'INTEGRITY_FAILED')
   else if (!meta) add('blocked', row.validationIssue || 'INVALID_MANIFEST_OR_ENTRY')
   else {
-    if (source !== (Object.hasOwn(catalog,id) ? 'builtin':'npm')) add('blocked','SOURCE_CONFLICT')
+    if (Object.hasOwn(catalog,id) ? source !== 'builtin' : !packaged(row)) add('blocked','SOURCE_CONFLICT')
     const grants = source === 'builtin' ? catalog[id] ?? {} : row
     if (!matchesGrants(grants, meta)) add('blocked', 'GRANT_MISMATCH')
     services = grantedHostServices(meta, grants.permissions)

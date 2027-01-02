@@ -128,6 +128,7 @@ export async function extensionQuery(
         title: row.title,
         status: row.changed ? "Modified" : row.pending ? "Approval required" : row.active ? "Active" : row.type === "collection" ? "Collection" : row.enabled === false ? "Disabled" : "Inactive",
         source: row.source,
+        repository: row.repository, tag: row.tag, asset: row.asset,
         collection: row.collection,
       })));
     } else report("Extension " + args[0], value, opts.json);
@@ -180,6 +181,7 @@ export async function queryRegistry(
         id: row.id,
         active: !!row.active,
         source: row.source,
+        repository: row.repository, tag: row.tag, asset: row.asset,
         enabled: row.enabled,
         pending: !!row.pending,
         changed: !!row.changed,

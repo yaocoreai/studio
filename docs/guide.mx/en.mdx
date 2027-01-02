@@ -327,7 +327,7 @@ Read the relevant revision before a write and send expectedRevision. On conflict
 
 [Personal and project plugins](#personal-and-project-plugins) · [Package a plugin](#build-and-package) · [Publish to npm](#publish-to-npm)
 
-This walkthrough builds an editor for `.outline` projects. To use a published plugin, skip to [Install from npm](#install-from-npm). Teams can also share a `.tgz` directly and follow [Test a local package](#test-a-local-package) without publishing it.
+This walkthrough builds an editor for `.outline` projects. To use a published plugin, skip to [GitHub Releases](#install-and-update-plugins-from-github) or [Install from npm](#install-from-npm). Teams can also share a `.tgz` directly and follow [Test a local package](#test-a-local-package) without publishing it.
 
 ### Personal and project plugins
 
@@ -452,6 +452,18 @@ npm publish ./outline-1.0.0.tgz --access public
 ```
 
 For updates, increment `version` in `package.json`, then rebuild, test, and publish the new version.
+
+### Install and update plugins from GitHub
+
+Run these commands in the target folder. Review each plan before authorizing it. For global use, replace every `--local` with `--global`. See [release requirements and version selection](../runtime.mx/en.mdx#install-and-update-plugins-from-github).
+
+```sh
+studio extension install github:yaocoreai/studio-plugin-photos --local --dry-run
+studio extension install github:yaocoreai/studio-plugin-photos --local --yes
+studio extension info photos --local --json
+studio extension update photos --local --dry-run
+studio extension update photos --local --yes
+```
 
 ### Install from npm
 

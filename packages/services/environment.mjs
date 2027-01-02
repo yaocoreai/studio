@@ -1,5 +1,7 @@
+import { packaged } from './package-source.mjs'
 import {hostRecord,withHosts} from './host-profile.mjs'
 import {packageMeta} from '../contracts/package.mjs'
+import { githubSpec, downloadRelease } from './github-release.mjs'
 import { randomUUID } from 'node:crypto'
 import { authorizeInstall } from './install-trust.mjs'
 import { formatTerminalPlan } from './terminal-plan.mjs'
@@ -35,10 +37,10 @@ import { digest, storePath, verifyStored, publishStored, withStoreRegistration }
 export { digest, storePath, verifyStored }
 export function environment(options) {
   const { home, readonly } = options
-  // A project lock alone cannot authorize npm code on a different machine or in a copied folder.
+  // A project lock alone cannot authorize installed code on a different machine or in a copied folder.
   function approval(row) {
     const trustDir = options.trustDir
-    if (!trustDir || row.source !== 'npm') return
+    if (!trustDir || !packaged(row)) return
     const fingerprint = hash(
       JSON.stringify([
         home,
@@ -68,7 +70,7 @@ export function environment(options) {
       check(
         typeof r?.id === 'string' && idPattern.test(r.id) &&
           (r.type === 'plugin' || r.type === 'skill') &&
-          ['builtin', 'npm'].includes(r.source) &&
+          (r.source === 'builtin' || packaged(r)) &&
           k === key(r.type, r.id),
         "Invalid extension record in " + lock,
       )
@@ -83,7 +85,7 @@ export function environment(options) {
       if (meta[field])
         check(fs.lstatSync(join(path, meta[field])).isFile(), 'Invalid entry point')
     }
-    if (row.source === 'npm') {
+    if (packaged(row)) {
       const pkg = json(join(path, 'package.json'))
       check(
         !Object.hasOwn(catalog, row.id) && pkg.name === row.packageName &&
@@ -167,14 +169,14 @@ export function environment(options) {
     return [...bundled,...hosts.filter(accept), ...installed.filter(row=>!hosts.some(h=>h.id===row.id))]
   }
   function verifyBackup(row, catalog) {
-    check(row.source === 'npm', 'Snapshot mismatch')
+    check(packaged(row), 'Snapshot mismatch')
     const path = verifyStored(row.hash)
     readInstalled(path, row, catalog)
     return path
   }
   function diagnose(row, catalog, locale) {
     let previous
-    if (row.grantSnapshot && row.source === 'npm' && row.meta) {
+    if (row.grantSnapshot && packaged(row) && row.meta) {
       try {
         check(typeof row.grantSnapshot === 'string' && /^[a-z0-9-]+$/.test(row.grantSnapshot))
         const snapshot = join(home, 'backups', row.grantSnapshot)
@@ -185,9 +187,9 @@ export function environment(options) {
         check(
           installed.id === row.id && installed.type === 'plugin' &&
             installed.version === row.version && installed.packageName === row.packageName &&
-            installed.registry === row.registry && installed.integrity === row.integrity &&
+            installed.source === row.source && installed.repository === row.repository && installed.registry === row.registry && installed.integrity === row.integrity &&
             matchesGrants(installed, row.meta) && old?.type === 'plugin' && old.id === row.id &&
-            old.source === 'npm' && !old.removed && old.packageName === row.packageName,
+            packaged(old) && !old.removed && old.packageName === row.packageName,
         )
         verifyBackup(old, catalog)
         previous = old
@@ -316,7 +318,7 @@ export function environment(options) {
   }
   async function authorize(action, changes) {
     check(!readonly, 'Read-only mode')
-    const members = changes.filter(c=>!c.remove && c.row.source==='npm').map(c=>{
+    const members = changes.filter(c=>!c.remove && packaged(c.row)).map(c=>{
       const actual = digest(c.from)
       const previous = load().entries[key(c.row.type,c.row.id)]?.hash
       check(!c.reviewedHash || (c.reviewedHash===actual && c.previousHash===previous),'Package changed after preview. Review again.')
@@ -460,8 +462,8 @@ export function environment(options) {
         seen.add(memberKey(member))
         assertCompatible(state, member, meta.id)
         const prior = load().entries[key(member.type, member.id)]
-        if (prior && !prior.removed && prior.source === 'npm')
-          check(prior.packageName === member.package, "Member source mismatch")
+        if (prior && !prior.removed)
+          check(prior.source === 'npm' && prior.packageName === member.package, "Member source mismatch")
 
         if (prior && !prior.removed && prior.version === member.version) {
           checkPrevious(prior, flags.locale)
@@ -569,7 +571,7 @@ export function environment(options) {
         check(!references(load(), { type, id }).length, "Extension still referenced by a toolkit")
       if (action==='enable' && !dry) {
         const candidate=inspect(r=>r.type===type && r.id===id)[0]
-        if(candidate?.meta && candidate.source==='npm' && (candidate.pending || (approval(candidate) && !exists(approval(candidate))))) {
+        if(candidate?.meta && packaged(candidate) && (candidate.pending || (approval(candidate) && !exists(approval(candidate))))) {
           const row=load().entries[key(type,id)]
           await authorize('enable',[{row,from:candidate.path}])
           check(JSON.stringify(load().entries[key(type,id)])===JSON.stringify(row) && digest(candidate.path)===row.hash,'Installation changed')
@@ -611,51 +613,59 @@ export function environment(options) {
       if (!dry) apply([{ row: old, remove: true }], type + '-' + id + '-' + Date.now())
       return { uninstall: id, path: storePath(old.hash) }
     }
+    check(action !== 'update' || !old?.localBuild, 'Use studio extension deploy for a local build')
     check(
-      action === 'install' || (action === 'update' && old?.source === 'npm' && !old.removed),
-      "Select an independent npm extension",
+      action === 'install' || (action === 'update' && ['npm','github'].includes(old?.source) && !old.removed),
+      "Select an independent npm or GitHub extension. Reinstall local archives from disk.",
     )
-    check(action !== 'update' || !old.localBuild, 'Use studio extension deploy for a local build')
     if (action === 'update') {
       check(!old.toolkit && !references(load(), old).length, 'Managed by toolkit')
       checkPrevious(old, flags.locale)
     }
-    const spec = action === 'install' ? id : old.packageName + '@' + (flags.to || 'latest')
+    const spec = action === 'install' ? id : old.source === 'github'
+      ? 'github:' + old.repository + (flags.to && flags.to !== 'latest' ? '#' + flags.to : '')
+      : old.packageName + '@' + (flags.to || 'latest')
     let retained = false
     const tmp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-pack-'))
     try {
-      const local = spec.endsWith('.tgz') && exists(resolve(spec))
+      const github = githubSpec(spec)
+      const local = !github && spec.endsWith('.tgz') && exists(resolve(spec))
+      const source = options.installReview?.source ?? (github ? 'github' : local ? 'local' : 'npm')
       check(
-        local || /^(?:@[\w.-]+\/)?[a-z0-9][\w.-]*(?:@[\w.-]+)?$/.test(spec),
-        "Only npm package names or local tgz files are supported",
+        local || github || /^(?:@[\w.-]+\/)?[a-z0-9][\w.-]*(?:@[\w.-]+)?$/.test(spec),
+        "Expected an npm package, github:OWNER/REPO or local .tgz",
       )
-      const registry = process.env.npm_config_registry || 'https://registry.npmjs.org/'
-      const url = new URL(registry)
-      check(!url.username && !url.password && !url.search && !url.hash, "Registry URL cannot include credentials")
+      const registry = source === 'npm' ? process.env.npm_config_registry || 'https://registry.npmjs.org/' : undefined
+      if (registry) {
+        const url = new URL(registry)
+        check(!url.username && !url.password && !url.search && !url.hash, "Registry URL cannot include credentials")
+      }
       if (old?.registry && action === 'update') check(old.registry === registry, "Registry source changed")
       if (options.installReview) check(local && action === 'install', 'INVALID_PACKAGE')
-      // A local archive is already packed. Stage and bound it without launching npm.
-      const staging = local && await import('./review-archive.mjs')
-      const data = local
-        ? await (options.installReview ? staging.stageReviewArchive : staging.stageLocalArchive)(resolve(spec), tmp, options.installReview)
-        : JSON.parse(
-        (await runPackageTool(
-          'npm',
-          [
-            'pack',
-            spec,
-            '--ignore-scripts',
-            '--json',
-            '--registry',
-            registry,
-          ],
-          { cwd: tmp, encoding: 'utf8', timeout: 60000, signal:options.installReview?.signal },
-        )).stdout,
-      )[0]
+      let data, release
+      if (github || local) {
+        const { stageReviewArchive, stageLocalArchive } = await import('./review-archive.mjs')
+        if (options.installReview) {
+          release = options.installReview.release
+          data = await stageReviewArchive(resolve(spec), tmp, options.installReview)
+        } else if (github) {
+          const download = await downloadRelease(spec, tmp)
+          release = download.release
+          data = await stageLocalArchive(download.path, tmp, { release })
+        } else {
+          data = await stageLocalArchive(resolve(spec), tmp)
+        }
+      } else {
+        const result = await runPackageTool(
+          'npm', ['pack', spec, '--ignore-scripts', '--json', '--registry', registry],
+          { cwd: tmp, encoding: 'utf8', timeout: 60000 },
+        )
+        data = JSON.parse(result.stdout)[0]
+      }
       check(typeof data.filename === 'string' && !/[\\/]/.test(data.filename) && data.filename.endsWith('.tgz'), 'Invalid package file')
       const tar = await import('tar')
       const maxSize = 64 * 1024 * 1024
-      check(local || data.unpackedSize <= maxSize, "Package too large")
+      check(local || github || data.unpackedSize <= maxSize, "Package too large")
       let expanded = 0, count = 0
       let unsafeEntry = false
       await tar.x({
@@ -675,11 +685,21 @@ export function environment(options) {
         pkg = json(join(src, 'package.json'))
       check(pkg.studio?.type === type && idPattern.test(pkg.studio.id), "Missing Studio declaration")
       const m = valid(readMeta(src), type)
-      if(local && !options.installReview){
+      if((local || github) && !options.installReview){
         check(typeof pkg.name==='string' && /^(?:@[a-z0-9_.-]+\/)?[a-z0-9][a-z0-9_.-]*$/i.test(pkg.name),'Invalid package name')
         data.name=pkg.name
       }
       check(m.version === pkg.version && pkg.name === data.name, "Version mismatch")
+      if (release) {
+        check(pkg.version === release.tag.replace(/^v/,''), 'GitHub tag does not match package version')
+        if (action === 'update' && (!flags.to || flags.to === 'latest')) {
+          const numeric = value => value.split('-')[0].split('.').map(Number)
+          const prior = numeric(old.version)
+          const next = numeric(pkg.version)
+          const index = next.findIndex((part,i) => part !== prior[i])
+          check(index < 0 || next[index] > prior[index], 'GitHub latest release is older than installed version')
+        }
+      }
       check(validGrantRecord(m), 'Invalid grants')
       checkInstalledView(m, src)
       for (const field of ['host', 'view', 'viewScript', 'viewBundle'])
@@ -691,7 +711,11 @@ export function environment(options) {
       if (action === 'update')
         check(JSON.stringify(prev) === JSON.stringify(old), 'Package changed after preview. Review again.')
       check(
-        !prev || (prev.packageName === pkg.name && prev.source === 'npm'),
+        !prev || prev.removed || (
+          prev.packageName === pkg.name &&
+          (prev.source === source || (prev.localBuild && flags.localBuild)) &&
+          (source !== 'github' || prev.repository === release.repository)
+        ),
         "ID in use by another source",
       )
       check(action === 'install' || m.id === id, "Extension ID mismatch")
@@ -700,7 +724,7 @@ export function environment(options) {
           check(!prev.toolkit && !references(load(), prev).length, 'Managed by toolkit')
         checkPrevious(prev, flags.locale)
       }
-      if (prev && !prev.removed && prev.registry)
+      if (prev && !prev.removed && prev.registry && source === 'npm')
         check(prev.registry === registry, 'Registry source changed')
       const row = {
         type,
@@ -713,7 +737,8 @@ export function environment(options) {
         permissions: m.permissions || [],
         ...(m.consumes?.length ? { consumes: m.consumes } : {}),
         ...(m.consumesSettings?.length ? { consumesSettings: m.consumesSettings } : {}),
-        source: 'npm',
+        source,
+        ...release,
         enabled: prev?.removed ? true : (prev?.enabled ?? true),
       }
       check(
@@ -759,7 +784,10 @@ export function environment(options) {
         const change={ row: { ...row, toolkit: undefined }, from: src, ...review }
         if (options.submitPackage && action==='install') {
           if(data.filename!=='review.tgz') fs.renameSync(join(tmp,data.filename),join(tmp,'review.tgz'))
-          return await options.submitPackage({id:m.id, packageName:pkg.name, stage:tmp.slice(-6), integrity:data.integrity, registry:hash(registry)})
+          return await options.submitPackage({
+            id: m.id, packageName: pkg.name, stage: tmp.slice(-6), integrity: data.integrity,
+            source, release, registry: registry && hash(registry),
+          })
         }
         const delegated = action==='install' && row.localBuild && options.inherited &&
           (options.installReview?.localBuild ? options.installReview.allowLocal?.(m) : options.localApproval?.(m))

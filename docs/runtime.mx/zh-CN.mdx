@@ -779,11 +779,27 @@ macOS 可选安装 `~/Applications/Studio.app`，重复安装可切换模式。
 
 文件插件的 ONLYOFFICE 转换仅限对应服务所有者的视图。个人地址保存在 `~/.studio/office-preview.json`，默认为空。HTTP 和 HTTPS 支持域名、IPv4 或 IPv6 地址，拒绝重定向。需要 ONLYOFFICE Docs 10.0 及以上并启用 `/converter/from-file`。Studio 以 multipart 先发送转换参数或 JWT，再发送文件，直接读取响应中的 PDF。仅可确认发送普通目录文件，限制 64 MiB，核对文件版本与导出过滤结果。转换超时为 60 秒，不开放监听端口，不接受下载链接。
 
+## 从 GitHub 安装和更新插件
+
+使用公开仓库的 GitHub Releases。发布者用 `studio extension pack .` 打包，每个发行版上传一个编译好的 `.tgz`。标签应与包版本一致，允许添加 `v` 前缀。Studio 核对 GitHub 提供的 SHA-256 和包身份，不运行仓库的构建脚本。安装前检查仓库、版本、权限和依赖，确认后再运行带 `--yes` 的命令并完成授权。全局安装和更新时，将下列命令中的 `--local` 都改为 `--global`。
+
+```sh
+studio extension install github:yaocoreai/studio-plugin-photos --local --dry-run
+studio extension install github:yaocoreai/studio-plugin-photos --local --yes
+studio extension info photos --local --json
+studio extension update photos --local --dry-run
+studio extension update photos --local --yes
+```
+
+也可以传入仓库地址 `https://github.com/yaocoreai/studio-plugin-photos` 或发行版的 `.tgz` 直链。安装指定标签用 `github:yaocoreai/studio-plugin-photos#0.2.1`，更新指定标签用 `--to 0.2.1`。省略标签时，更新按插件 ID 从原仓库取最新正式版。安装时指定标签不会锁定后续更新。
+
+在 `info` 中核对 `source`、`repository`、`tag` 和 `asset`。GitHub 来源为 `github`，npm 来源为 `npm`，本地压缩包和本地构建为 `local`。批量更新跳过本地来源。旧版本的安装记录不会自动识别为 GitHub 来源。切换来源前，先在同一范围卸载原插件，再从新来源安装。
+
 ## 全局更新
 
 用 npm 全局安装的 Studio 执行 `studio update --dry-run` 预演。执行 `studio update` 安装 npm 的 latest 版本，并按原有模式刷新已安装的 macOS 启动器。保存工作后重启运行中的服务和窗口。
 
-执行 `studio update --all --dry-run` 可同时检查全局第三方 npm 扩展和工具包。核对权限和工具包变更后执行 `studio update --all --yes`。本地部署的插件会跳过，工具包成员按清单更新。主程序、已安装的启动器和本次涉及的全局扩展在同一事务中更新。准备阶段检查失败或缺少授权会取消整次更新。切换或最终校验失败时自动还原旧文件和安装记录。如进程中断，再次执行 `studio update` 会先处理未完成的事务，恢复后再执行更新。恢复失败时请保留恢复记录。项目扩展使用 `studio extension update ID --local` 单独更新。
+执行 `studio update --all --dry-run` 可同时检查全局 npm 和 GitHub 扩展及工具包。核对权限和工具包变更后执行 `studio update --all --yes`。本地部署的插件会跳过，工具包成员按清单更新。主程序、已安装的启动器和本次涉及的全局扩展在同一事务中更新。准备阶段检查失败或缺少授权会取消整次更新。切换或最终校验失败时自动还原旧文件和安装记录。如进程中断，再次执行 `studio update` 会先处理未完成的事务，恢复后再执行更新。恢复失败时请保留恢复记录。项目扩展使用 `studio extension update ID --local` 单独更新。
 
 更新进程、恢复进程或已登记的子进程仍在工作时，其他写入和恢复请求会被拒绝。中断后请用原全局安装执行 `studio update`。本次只处理恢复，未提交的事务还原旧版本，已提交的事务只完成清理。若文件发生变化或备份无法验证，请保留 `~/.studio/.updating/` 和 npm 暂存目录，排除冲突后重试。不要手动删除锁或备份。
 

@@ -326,7 +326,7 @@ function useTasks(project: string) {
 
 [个人与项目插件](#个人插件与项目插件) · [打包分发](#构建和打包) · [发布到 npm](#发布到-npm)
 
-下面用 `outline` 演示如何从零开发一个能打开和保存 `.outline` 工程的插件。只想安装插件的用户可直接跳到[从 npm 安装](#从-npm-安装)。团队内部也可以直接分发 `.tgz`，按[本地试装](#本地试装)操作，无需发布到 npm。
+下面用 `outline` 演示如何从零开发一个能打开和保存 `.outline` 工程的插件。只想安装插件的用户可直接跳到 [GitHub Releases](#从-github-安装和更新插件) 或[从 npm 安装](#从-npm-安装)。团队内部也可以直接分发 `.tgz`，按[本地试装](#本地试装)操作，无需发布到 npm。
 
 ### 个人插件与项目插件
 
@@ -451,6 +451,18 @@ npm publish ./outline-1.0.0.tgz --access public
 ```
 
 发布更新时，递增 `package.json` 的 `version`，重新构建、试装并发布新版本。
+
+### 从 GitHub 安装和更新插件
+
+进入目标项目目录，用下面的命令预览并授权安装。全局使用时将所有 `--local` 改为 `--global`。详见[发行包要求与指定版本](../runtime.mx/zh-CN.mdx#从-github-安装和更新插件)。
+
+```sh
+studio extension install github:yaocoreai/studio-plugin-photos --local --dry-run
+studio extension install github:yaocoreai/studio-plugin-photos --local --yes
+studio extension info photos --local --json
+studio extension update photos --local --dry-run
+studio extension update photos --local --yes
+```
 
 ### 从 npm 安装
 

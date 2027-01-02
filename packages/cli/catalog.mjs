@@ -1,3 +1,4 @@
+import { packaged } from '../services/package-source.mjs'
 import { descriptor, grantedHostServices } from '../contracts/descriptors.mjs'
 import { contributions } from '../contracts/contributions.mjs'
 import { check } from '../contracts/index.mjs'
@@ -22,11 +23,11 @@ export function interfaces(runtime, base, kind, id) {
     active:
       rows.find((r) => r.id === m.id)?.active ?? false,
   }))
-  const providers = [...product.filter(p=>p.active),...rows.filter(r=>r.source==='npm'&&r.active&&r.meta).map(r=>r.meta)].filter(p=>p.viewDefaults).sort((a,b)=>a.id.localeCompare(b.id))
+  const providers = [...product.filter(p=>p.active),...rows.filter(r=>packaged(r)&&r.active&&r.meta).map(r=>r.meta)].filter(p=>p.viewDefaults).sort((a,b)=>a.id.localeCompare(b.id))
   const plugins = [
     ...product,
     ...rows
-      .filter((r) => r.source === 'npm' && r.meta)
+      .filter((r) => packaged(r) && r.meta)
       .map((r) => ({
         ...r.meta,
         active: r.active,

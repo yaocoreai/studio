@@ -490,6 +490,22 @@ macOS、Windows 和 Linux 仅按要求运行 `studio launcher install`。裸命�
 
 使用 host.mjs 时，导出异步 execute(request, ctx)。可通过 ctx.services.call 调用已声明的一层下游隔离服务。后台空闲五秒后回收，ctx.keepAlive(reason) 返回释放函数。开发模式自动重建源码，清单变更需要重启。
 
+## 从 GitHub 安装和更新插件
+
+使用公开仓库的 GitHub Releases。发布者用 `studio extension pack .` 打包，每个发行版上传一个编译好的 `.tgz`。标签应与包版本一致，允许添加 `v` 前缀。Studio 核对 GitHub 提供的 SHA-256 和包身份，不运行仓库的构建脚本。安装前检查仓库、版本、权限和依赖，确认后再运行带 `--yes` 的命令并完成授权。全局安装和更新时，将下列命令中的 `--local` 都改为 `--global`。
+
+```sh
+studio extension install github:yaocoreai/studio-plugin-photos --local --dry-run
+studio extension install github:yaocoreai/studio-plugin-photos --local --yes
+studio extension info photos --local --json
+studio extension update photos --local --dry-run
+studio extension update photos --local --yes
+```
+
+也可以传入仓库地址 `https://github.com/yaocoreai/studio-plugin-photos` 或发行版的 `.tgz` 直链。安装指定标签用 `github:yaocoreai/studio-plugin-photos#0.2.1`，更新指定标签用 `--to 0.2.1`。省略标签时，更新按插件 ID 从原仓库取最新正式版。安装时指定标签不会锁定后续更新。
+
+在 `info` 中核对 `source`、`repository`、`tag` 和 `asset`。GitHub 来源为 `github`，npm 来源为 `npm`，本地压缩包和本地构建为 `local`。批量更新跳过本地来源。旧版本的安装记录不会自动识别为 GitHub 来源。切换来源前，先在同一范围卸载原插件，再从新来源安装。
+
 ## 外部链接与发行更新
 
 macOS、Windows 和 Linux 仅按要求运行 `studio launcher install`。裸命令 `stu` 显示帮助。`stu .` 在浏览器打开当前目录，不修改桌面记录。`stu client start` 启动所选客户端。Launcher 首次要求选择工作目录，在设置中选择上次目录、固定目录或每次询问。目录失效时重新选择。移除记录保留文件。

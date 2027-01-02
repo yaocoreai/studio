@@ -34,7 +34,7 @@ export function assertCompatible(state, member, toolkit) {
 export function independentUpdates(state) {
   return Object.values(state.entries).filter(
     (row) =>
-      row.source === 'npm' &&
+      ['npm', 'github'].includes(row.source) &&
       !row.removed &&
       !row.localBuild &&
       !row.toolkit &&

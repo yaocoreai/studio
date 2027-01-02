@@ -476,11 +476,27 @@ The Files ONLYOFFICE conversion endpoint is internal. Third-party views must not
 
 The Files plugin loads SheetJS from its bundled worker and renders DOCX in a sandbox. Keep workbook content and model targets out of shared snapshots.
 
+## Install and update plugins from GitHub
+
+Use a public GitHub release. Publishers run `studio extension pack .` and attach one compiled `.tgz` per release. The tag must match the package version, optionally prefixed with `v`. Studio checks GitHub’s SHA-256 digest and package identity without running repository build scripts. Review the repository, version, permissions and dependencies before running each `--yes` command and authorizing it. For a global installation, replace every `--local` with `--global`.
+
+```sh
+studio extension install github:yaocoreai/studio-plugin-photos --local --dry-run
+studio extension install github:yaocoreai/studio-plugin-photos --local --yes
+studio extension info photos --local --json
+studio extension update photos --local --dry-run
+studio extension update photos --local --yes
+```
+
+You can also supply the repository URL `https://github.com/yaocoreai/studio-plugin-photos` or its release asset URL ending in `.tgz`. Select a tag with `github:yaocoreai/studio-plugin-photos#0.2.1` on install or `--to 0.2.1` on update. Without a tag, updates use the plugin ID to find the latest stable release in the original repository. An install tag does not pin subsequent updates.
+
+Check `source`, `repository`, `tag` and `asset` with `info`. Sources are `github`, `npm` and `local`. Batch updates skip local archives and builds. Existing installation records retain their original source. To switch sources, uninstall in the same scope before installing from the new source.
+
 ## Global updates
 
 Run `studio update --dry-run` from the npm global installation to preview the latest release. Run `studio update` to install it and refresh an existing macOS launcher in its current mode. Save your work and restart running servers and windows.
 
-Use `studio update --all --dry-run` to include global npm extensions and toolkits. Review permissions and toolkit changes before running `studio update --all --yes`. Local builds are skipped. Toolkit members follow their manifest. The program, installed launcher and selected global extensions update in one transaction. Studio stages changes before switching files. A failed check or missing approval cancels the update. A failure during the switch restores the previous files and installation records. If interrupted, run `studio update` again to recover before retrying. Keep the recovery files if restoration fails. Project extensions are updated separately.
+Use `studio update --all --dry-run` to include global npm and GitHub extensions and toolkits. Review permissions and toolkit changes before running `studio update --all --yes`. Local builds are skipped. Toolkit members follow their manifest. The program, installed launcher and selected global extensions update in one transaction. Studio stages changes before switching files. A failed check or missing approval cancels the update. A failure during the switch restores the previous files and installation records. If interrupted, run `studio update` again to recover before retrying. Keep the recovery files if restoration fails. Project extensions are updated separately.
 
 Concurrent writers and recovery attempts are refused while the owner or a registered worker is active. After an interruption, run `studio update` using the same global installation. A recovery run only restores an uncommitted update or finishes cleanup for a committed one. If a file has changed or a backup cannot be verified, preserve `~/.studio/.updating/` and the npm staging directory. Resolve the conflict and retry. Do not delete the lock or the backups.
 

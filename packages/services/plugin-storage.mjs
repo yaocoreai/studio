@@ -1,3 +1,4 @@
+import { packaged } from './package-source.mjs'
 import fs from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { isAbsolute, join, resolve } from 'node:path'
@@ -29,6 +30,8 @@ export function storageLocations(env = process.env) {
 
 // Trust, private storage and vault domains must agree on the installation source.
 export function pluginSource(row) {
+  if (row.source === 'github') return ['github', row.packageName, row.repository]
+  if (row.source === 'local' && !row.localBuild) return ['archive', row.packageName]
   return [row.localBuild ? 'local' : 'package', row.packageName, row.registry]
 }
 
@@ -150,7 +153,7 @@ export function pluginStorageRequest(opts, locations, plugin, row, request) {
       row.id === plugin.id &&
       !row.preview &&
       !opts.preview &&
-      (row.source === 'builtin' || row.source === 'npm' && !!row.packageName) &&
+      (row.source === 'builtin' || packaged(row) && !!row.packageName) &&
       plugin.services?.includes('pluginStorage'),
     'STORAGE_DENIED',
   )
