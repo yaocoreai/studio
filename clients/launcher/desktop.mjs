@@ -110,16 +110,17 @@ export function desktopEntry(node, entry, mode, icon) {
 
 const shortcut = `
   $link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:STUDIO_LINK)
+  $prefix = [string][char]34 + $env:STUDIO_ENTRY + [char]34 + ' client start --'
   if ($env:STUDIO_MODE) {
     $link.TargetPath = $env:STUDIO_NODE
-    $link.Arguments = '"' + $env:STUDIO_ENTRY + '" client start --' + $env:STUDIO_MODE
+    $link.Arguments = $prefix + $env:STUDIO_MODE
     $link.Description = '@yaocoreai/studio launcher'
     $link.IconLocation = $env:STUDIO_ICON
     $link.WindowStyle = 7
     $link.Save()
   } elseif ($link.Description -eq '@yaocoreai/studio launcher' -and $link.TargetPath -eq $env:STUDIO_NODE) {
     foreach ($m in 'browser','window') {
-      if ($link.Arguments -eq ('"' + $env:STUDIO_ENTRY + '" client start --' + $m)) { $m }
+      if ($link.Arguments -eq ($prefix + $m)) { $m }
     }
   }`
 
