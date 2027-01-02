@@ -1,6 +1,7 @@
 import {packageMeta} from '../contracts/package.mjs'
 import { localize } from './localize.mjs'
 import fs from 'node:fs'
+import { pathToFileURL } from 'node:url'
 import { join, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 import { check, idPattern, valid } from '../contracts/index.mjs'
@@ -194,7 +195,7 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
               name: 'mdx',
               setup(build) {
                 build.onLoad({ filter: /\.mdx$/ }, async ({ path }) => {
-                  const { compile } = await import(require.resolve('@mdx-js/mdx'))
+                  const { compile } = await import(pathToFileURL(require.resolve('@mdx-js/mdx')))
                   const source = fs.readFileSync(path, 'utf8')
                   return { contents: String(await compile({ value: source, path })), loader: 'js' }
                 })

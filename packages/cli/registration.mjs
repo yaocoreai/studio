@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import vm from 'node:vm'
+import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { sourceFile } from './plugin.mjs'
@@ -10,7 +11,7 @@ export async function registration(dir, meta) {
   const entry = sourceFile(dir, meta.entry)
   const { build } = meta.adapter==='dom'?await import('esbuild'):createRequire(join(dir, 'package.json'))('esbuild')
   if (fs.existsSync(join(dir, 'capabilities.mjs')))
-    capabilities(meta, (await import(sourceFile(dir, 'capabilities.mjs'))).default)
+    capabilities(meta, (await import(pathToFileURL(sourceFile(dir, 'capabilities.mjs')))).default)
   const opts = { target: 'es2022', format: 'cjs', minify: true, jsx: 'automatic' }
   // Registration is evaluated by the extension process. JSX handles stay in the UI realm.
   const registration = await build({
