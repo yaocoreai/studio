@@ -45,15 +45,12 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
     write(join(dir, 'package.json'), {
       name: 'demo',
       version,
-      studio: { type: 'plugin', manifest: 'plugin.json' },
-    })
-    write(join(dir, 'plugin.json'), {
-      type: 'plugin',
-      version,
+      studio: {type: 'plugin',
+
       apiVersion: 1,
       id: 'demo',
       host: 'host.js',
-      ...fields,
+      ...fields,}
     })
     fs.writeFileSync(join(dir, 'host.js'), "require('node:fs').writeFileSync('executed','bad')")
     await tar.c({ cwd: home, file: join(home, 'demo.tgz') }, ['package'])
@@ -79,7 +76,8 @@ echo '[{"name":"demo","unpackedSize":2048,"filename":"demo.tgz"}]'
   assert.equal(demo().scope, 'global')
   const audit=doctor()
   assert.equal(audit.summary.blocked,0)
-  assert.equal(audit.summary.clear,1)
+  assert.equal(audit.summary.clear,12)
+  for(const id of ['authorization','privacy-contract','resource-contract','web-contract','service-contract','theme-zinc','language-en','language-ja','language-zh-cn','language-de','language-ko']) assert.equal(audit.plugins.find(p=>p.id===id).level,'clear')
   assert(audit.plugins.find(p=>p.id==='explorer').findings.some(f=>f.code==='FILE_OR_MANAGEMENT_ACCESS'))
   assert.deepEqual(JSON.parse(run('doctor', '--global', '--json')).security, doctor())
   await pack('1.1.0', {

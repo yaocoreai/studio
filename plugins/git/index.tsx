@@ -14,30 +14,8 @@ import {
   useExtensionServices,
   useExtensionEvents,
   type Item,
-} from '@studio/sdk'
-import {
-  Copy,
-  X,
-  TriangleAlert,
-  Pencil,
-  Trash2,
-  ArrowDown,
-  ArrowUp,
-  ChevronDown,
-  GitMerge,
-  Archive,
-  CheckCircle2,
-  Files,
-  GitBranch,
-  GitCommitHorizontal,
-  History as Clock,
-  RefreshCw,
-  Tag,
-  Plus,
-  Minus,
-  FileDiff,
-  Cloud,
-} from 'lucide-react'
+} from '@studio/sdk/react'
+import { GlyphCopy as Copy, GlyphX as X, GlyphTriangleAlert as TriangleAlert, GlyphPencil as Pencil, GlyphTrash2 as Trash2, GlyphArrowDown as ArrowDown, GlyphArrowUp as ArrowUp, GlyphChevronDown as ChevronDown, GlyphGitMerge as GitMerge, GlyphArchive as Archive, GlyphCheckCircle2 as CheckCircle2, GlyphFiles as Files, GlyphGitBranch as GitBranch, GlyphGitCommitHorizontal as GitCommitHorizontal, GlyphHistory as Clock, GlyphRefreshCw as RefreshCw, GlyphTag as Tag, GlyphPlus as Plus, GlyphMinus as Minus, GlyphFileDiff as FileDiff, GlyphCloud as Cloud } from '@studio/ui'
 import { History, Path, Stats, type Decorations } from './history'
 import { styles } from './styles'
 import {
@@ -47,11 +25,12 @@ import {
   ConfirmDialog,
   Input,
   InlineMessage,
+  EmptyState,
   LoadingState,
   Progress,
 } from '@studio/ui'
 import { messages, type Label } from './languages/messages'
-import manifest from './plugin.json'
+import {studio as manifest} from './package.json'
 
 const warnings = new Set<Label>([
   'busy',
@@ -476,7 +455,7 @@ function Workspace({ project }: { project: string }) {
           set((old) => merge(old, value, stream))
         } catch (error) {
           if (!signal.aborted && !(error instanceof Error && error.name === 'AbortError')) {
-            const denied = error instanceof Error && error.message.startsWith('NATIVE_')
+            const denied = error instanceof Error && error.message.startsWith('WORKER_')
             if (denied) set(undefined)
             fail(denied ? 'authorization' : 'failed')
           }
@@ -506,11 +485,6 @@ function Workspace({ project }: { project: string }) {
     }
   }, [project, page, detail, side, file, tick, changing, listPage, filesPage, reference, visible, cache])
   const [progress, report] = useState<Label>()
-  useEffect(() => {
-    if (!progress || busy) return
-    const timer = window.setTimeout(() => report(undefined), 3000)
-    return () => clearTimeout(timer)
-  }, [progress, busy])
   const [writeStatus, setStatus] = useState<OperationStatus>()
   const status = writeStatus ?? (dialog ? undefined : query)
   const [cancelling, setCancelling] = useState(false)
@@ -570,7 +544,8 @@ function Workspace({ project }: { project: string }) {
   ) {
     if (!data || busy) return
     cache.invalidate(['git', project], true)
-    report(action === 'branch' ? 'newBranch' : action === 'tag' ? 'newTag' : action)
+    const label = action === 'branch' ? 'newBranch' : action === 'tag' ? 'newTag' : action
+    report(label)
     const task = { operation: crypto.randomUUID(), controller: new AbortController() }
     active.current = task
     setStatus(
@@ -610,11 +585,11 @@ function Workspace({ project }: { project: string }) {
         ),
       )
       if (result.error) {
-        report(undefined)
         block(result.file ?? '')
-        if (result.error === 'cancelled') report('cancelled')
+        if (result.error === 'cancelled') studio.notice(t('cancelled'))
         else fail(result.error)
       } else {
+        studio.notice(t(label) + ' · ' + t('done'), 'success')
         announce()
         promptRef(undefined)
         if (action === 'commit') edit('')
@@ -625,9 +600,9 @@ function Workspace({ project }: { project: string }) {
         }
       }
     } catch {
-      report(undefined)
       fail('failed')
     } finally {
+      report(undefined)
       active.current = null
       setStatus(undefined)
       setCancelling(false)
@@ -992,17 +967,6 @@ function Workspace({ project }: { project: string }) {
           </Button>
         </InlineMessage>
       )}
-      {!paused && !status && progress && !error && (
-        <InlineMessage
-          kind="status"
-          tone={progress === 'cancelled' ? 'cancelled' : busy ? 'pending' : 'success'}
-          className="git-progress"
-        >
-          <span>
-            {t(progress)} {progress === 'cancelled' ? '' : busy ? '…' : ' · ' + t('done')}
-          </span>
-        </InlineMessage>
-      )}
       {error && !dialog && (
         <InlineMessage kind="alert" tone={issueTone} className="git-progress">
           <span>
@@ -1010,7 +974,7 @@ function Workspace({ project }: { project: string }) {
           </span>
           <div className="git-bar git-push">
             {(!data || error === 'stale' || error === 'busy') && (
-              <Button size="xs" disabled={busy} onClick={reload}>
+              <Button variant="outline" size="xs" disabled={busy} onClick={reload}>
                 {t('reload')}
               </Button>
             )}
@@ -1319,7 +1283,7 @@ function Workspace({ project }: { project: string }) {
                 </section>
               ) : null
             })}
-            {!refs?.length && <p className="git-notice">{t(reference ? 'noMatch' : 'empty')}</p>}
+            {!refs?.length && <EmptyState compact>{t(reference ? 'noMatch' : 'empty')}</EmptyState>}
             {pager}
           </div>
           {data.headers.oid !== '(initial)' && (
@@ -1374,7 +1338,7 @@ function Workspace({ project }: { project: string }) {
             )}
           </VirtualRows>
           {pager}
-          {!data.stash?.length && <p className="git-notice">{t('empty')}</p>}
+          {!data.stash?.length && <EmptyState compact>{t('empty')}</EmptyState>}
         </div>
       )}
     </main>

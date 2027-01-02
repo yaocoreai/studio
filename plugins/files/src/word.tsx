@@ -1,4 +1,4 @@
-import { useData } from '@studio/sdk'
+import { useData } from '@studio/sdk/react'
 import { LoadingState } from '@studio/ui'
 import { UnsupportedFile } from './file-summary'
 

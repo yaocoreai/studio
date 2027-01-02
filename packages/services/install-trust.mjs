@@ -1,10 +1,9 @@
 import fs from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { Writable } from 'node:stream'
-import { randomUUID } from 'node:crypto'
 import { check, idPattern } from '../contracts/index.mjs'
 import { hash } from './files.mjs'
-import { loadProvider } from './providers.mjs'
+import { authenticate } from './verification.mjs'
 import { formatInstallPlan } from './terminal-plan.mjs'
 
 // Credentials are hidden by default. The verifier may opt in to ordinary
@@ -38,12 +37,12 @@ export function approvalTerminal(input, output) {
   return { terminal, prompt }
 }
 
-// Only a verifier from the installed distribution may handle credentials.
+// Verifiers come from the pre-authorized host profile or the distribution, never the candidate.
 // An extension being staged never participates in this decision.
 export async function authorizeInstall(catalog, plan, review) {
   const candidates = Object.values(catalog).filter((p) => p.server?.verifier === true)
   const file = new URL('../../dist/providers/verifier.json', import.meta.url)
-  if (fs.existsSync(file)) {
+  if (!candidates.length && fs.existsSync(file)) {
     const id = JSON.parse(fs.readFileSync(file, 'utf8'))
     check(typeof id === 'string' && idPattern.test(id), 'Invalid verifier')
     candidates.push({ id, server: { verifier: true } })
@@ -61,15 +60,11 @@ export async function authorizeInstall(catalog, plan, review) {
     )
   } else
     check(process.stdin.isTTY && process.stderr.isTTY, 'Install approval requires a local terminal')
-  const { verifyInstall } = await loadProvider(candidates[0])
-  check(typeof verifyInstall === 'function', 'Verifier unavailable')
-  const digest = hash(JSON.stringify(plan))
-  const challenge = randomUUID()
   const terminal = review ? undefined : approvalTerminal(process.stdin, process.stderr)
   try {
-    if (!review && plan.members?.some((m) => m.runtime === 'native'))
+    if (!review && plan.members?.some((m) => m.runtime === 'server'))
       process.stderr.write(
-        'Native code can run programs and access files and network with your OS privileges.\n',
+        'Worker code can run programs and access files and network with your OS privileges.\n',
       )
     const members = plan.members?.map(
       ({
@@ -98,44 +93,9 @@ export async function authorizeInstall(catalog, plan, review) {
     )
     const details = formatInstallPlan({ ...plan, members })
     if (!review) process.stderr.write(details + '\n')
-    let repeated,
-      prompted = false
-    const permit = await verifyInstall({
-      digest,
-      challenge,
-      prompt: async (label, options) => {
-        if (!review)
-          return terminal.prompt(label + (options?.echo === true ? '' : ' (input hidden)'), options)
-        if (repeated && repeated.label === label) {
-          const answer = repeated.value
-          repeated = undefined
-          return answer
-        }
-        const answer = await review.ask({
-          stage: 'install',
-          id: review.id,
-          details,
-          label,
-          repeat: options?.repeat,
-          native: members.some((m) => m.runtime === 'native'),
-        })
-        prompted = true
-        if (options?.repeat) {
-          repeated = { label: options.repeat, value: answer.repeat }
-          return answer.value
-        }
-        return answer
-      },
-      root: plan.root,
-      recovery: plan.action === 'restore',
+    const digest=await authenticate(candidates[0],plan,{
+      review,prompt:terminal?.prompt,details,id:review?.id,worker:members?.some(m=>m.runtime==='server')
     })
-    check(
-      (!review || prompted) &&
-        permit?.digest === digest &&
-        permit.challenge === challenge &&
-        hash(JSON.stringify(plan)) === digest,
-      'Install approval refused',
-    )
     const expires = Date.now() + 30000
     let consumed = false
     return () => {

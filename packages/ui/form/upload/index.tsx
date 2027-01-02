@@ -2,7 +2,7 @@ import { downloadFile } from '../../index'
 import { type ChangeEvent, useEffect, useRef, useState } from 'react'
 import type { FieldValues } from 'react-hook-form'
 import { useFormContext } from 'react-hook-form'
-import { Plus, X, Eye, Download } from 'lucide-react'
+import { GlyphPlus as Plus, GlyphX as X, GlyphEye as Eye, GlyphDownload as Download } from '../../glyphs'
 
 import { getBooleanProp, getNumberProp, getStringProp } from '../form-control-utils'
 import type { FormControlComponentProps, FormValueFieldSchema } from '../types'

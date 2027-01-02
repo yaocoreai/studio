@@ -1,6 +1,7 @@
 import { maskSensitiveText } from './fields.mjs'
 // Public inspection is stateless. Never instantiate a vault or expose a private rule oracle.
 export function execute(id, { text, path }, { files, invoke }) {
+  if (id === 'download-bearer' || id === 'read-bearer' || id === 'request-bearer') return invoke({ resource: true })
   if (!['get-capabilities', 'inspect-resource', 'inspect-text', 'redact-text', 'validate-redaction'].includes(id))
     return invoke()
   if (id === 'get-capabilities') return { localOnly: true, privateRules: false, reveal: false }

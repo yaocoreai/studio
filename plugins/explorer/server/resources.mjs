@@ -177,8 +177,14 @@ export function resources(id, input, { entries, files, identify, delegate, confi
     check(!Object.keys(x).some((k) => k.startsWith('$')))
     return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, expand(v)]))
   }
+  // Use the same project templates for preview, creation and the folder menu.
+  const localized = row.match.dir && types.find(type => key(type) === key(row))?.templatesByLanguage
+  const language = config.language || 'en'
+  const defaultTemplate = localized
+    ? localized[language] ?? localized[language.split(/[-_]/)[0]] ?? template
+    : template
   const source =
-    variants && Object.hasOwn(variants, values.template) ? variants[values.template] : template
+    variants && Object.hasOwn(variants, values.template) ? variants[values.template] : defaultTemplate
   const text = (x) => (typeof x === 'string' ? x : JSON.stringify(x, null, 2))
   const plan = row.match.dir
     ? {

@@ -151,8 +151,7 @@ export function pluginStorageRequest(opts, locations, plugin, row, request) {
       !row.preview &&
       !opts.preview &&
       (row.source === 'builtin' || row.source === 'npm' && !!row.packageName) &&
-      plugin.services?.includes('pluginStorage') &&
-      plugin.permissions?.includes('plugin.storage.read'),
+      plugin.services?.includes('pluginStorage'),
     'STORAGE_DENIED',
   )
   check(
@@ -170,7 +169,6 @@ export function pluginStorageRequest(opts, locations, plugin, row, request) {
   if (request.action !== 'list')
     check(typeof request.key === 'string' && keyPattern.test(request.key), 'STORAGE_INVALID')
   if (request.action === 'write' || request.action === 'remove') {
-    check(plugin.permissions.includes('plugin.storage.write'), 'STORAGE_DENIED')
     check(!opts.readonly && !opts.dryRun && !opts.preview, 'STORAGE_READ_ONLY')
     check(request.revision === null || typeof request.revision === 'string', 'STORAGE_INVALID')
   }

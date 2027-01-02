@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { CircleIcon } from 'lucide-react'
+import { GlyphCircleIcon as CircleIcon } from '../glyphs'
 import { RadioGroup as RadioGroupPrimitive } from 'radix-ui'
 
 import { cn } from './cn'

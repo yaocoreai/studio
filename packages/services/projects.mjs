@@ -1,11 +1,11 @@
 import { allowsProjectEntry, projectMetadata } from '../contracts/project.mjs'
 import { zipSync } from 'fflate'
 import { inflateRawSync, crc32 } from 'node:zlib'
-import fs from 'node:fs'
+import disk from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { check } from '../contracts/index.mjs'
-import { exists, reservedName } from './files.mjs'
+import { reservedName } from './files.mjs'
 
 const marker = '.studio-package.json'
 const limit = 128 * 1024 * 1024
@@ -99,6 +99,7 @@ function decode(bytes, project = true, includeHidden = []) {
   return files
 }
 function collectEntries(files, path, rows, skipManaged = false, includeHidden = []) {
+  const fs = files.driver ?? disk
   let size = 0,
     count = Object.keys(rows).length
   function collect(dir) {
@@ -132,6 +133,7 @@ function collectEntries(files, path, rows, skipManaged = false, includeHidden = 
 }
 
 export function directoryArchive(files, path, level = 0, includeHidden = []) {
+  const fs = files.driver ?? disk
   const { p, managed } = files.locate(path)
   check(!managed && fs.lstatSync(p).isDirectory(), "Cannot export folder")
   const rows = Object.create(null)
@@ -140,6 +142,8 @@ export function directoryArchive(files, path, level = 0, includeHidden = []) {
 }
 
 export function exchange(files, path, format, bytes, types = []) {
+  const fs = files.driver ?? disk
+  const exists = path => !!fs.lstatSync(path, {throwIfNoEntry:false})
   const { extension, plugin, entry: primary, alternateEntries = [] } = format
   const entries = [primary, ...alternateEntries]
   const schema = format.metadata
@@ -150,7 +154,7 @@ export function exchange(files, path, format, bytes, types = []) {
     )
     const fields = projectMetadata(metadata, schema)
     check(fields, "Project metadata mismatch")
-    return fields[schema.entryField]?.replace(/^\.\//, '')
+    return schema.entryField === undefined ? schema.file : fields[schema.entryField]?.replace(/^\.\//, '')
   }
   check(path.toLowerCase().endsWith(extension) && allowed(basename(path)), "Invalid project name")
   const p = bytes ? files.writeTarget(path, true) : files.locate(path).p
@@ -253,6 +257,8 @@ export function archiveOperation(
   readonly = false,
   includeHidden = [],
 ) {
+  const fs = files.driver ?? disk
+  const exists = path => !!fs.lstatSync(path, {throwIfNoEntry:false})
   check(!readonly && typeof path === 'string', "Read-only window")
   const parent = path && dirname(path) !== '.' ? dirname(path) : ''
   const relative = (leaf) => (parent ? parent + '/' + leaf : leaf)

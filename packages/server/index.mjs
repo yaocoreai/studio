@@ -1,8 +1,14 @@
+import {searchResources} from '../services/resource-search.mjs'
+import {mounts} from '../services/resource-mounts.mjs'
+import {mountProvider} from '../services/mount-worker.mjs'
+import { publishers, declarationGroup } from '../contracts/registry.mjs'
 import { developmentTrust } from '../services/development-trust.mjs'
+import {authenticate,describeVerifier} from '../services/verification.mjs'
 import { installReview } from '../services/install-review.mjs'
-import { nativeTrust } from '../services/native-trust.mjs'
-import { projectList, exportTexts } from '../services/project-list.mjs'
+import { digest } from '../services/extension-store.mjs'
+import { projectBinary, projectText, projectList, verifyProjectEntry, exportTexts } from '../services/project-list.mjs'
 import { granted, validateViewGrants } from '../contracts/view-grants.mjs'
+import { contractCatalog, definition, resolveAll } from '../contracts/registry.mjs'
 import {fileOpener,resolveResource} from '../contracts/resources.mjs'
 import {validateFont} from '../contracts/appearance.mjs'
 import {resourceBridge} from '../services/resource-bridge.mjs'
@@ -16,12 +22,14 @@ import {
   storageLocations,
 } from '../services/plugin-storage.mjs'
 import { publicSettings } from '../services/plugin-settings.mjs'
-import { rememberOpened, waitForFolderChange } from '../services/recent-folders.mjs'
 import { controlChannel, registerControl } from '../services/control.mjs'
 import { languageSettings, saveLanguage, validLanguage } from '../services/language.mjs'
-import { guideCatalog } from '../cli/extension-query.mjs'
+import { proactiveCatalog, guidePaths } from '../cli/extension-query.mjs'
 import { connectDiscovery, discoveryState, guideRevision } from '../services/skill-guide.mjs'
 import { identifyProject } from '../services/project-types.mjs'
+import { createRouter, selectExport } from './router.mjs'
+import {resourceRouter} from '../services/resource-router.mjs'
+import { hostSignature } from '../services/host-profile.mjs'
 import { serverProviders } from '../services/providers.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
 import { archiveOperation, directoryArchive, projectTransfer } from '../services/projects.mjs'
@@ -38,21 +46,41 @@ import { check, idPattern } from '../contracts/index.mjs'
 import { pool } from '../extension-host/index.mjs'
 import { toolsFor } from '../services/tools.mjs'
 import { base, version } from '../services/environment.mjs'
-import { filesystem, atomic, json, exists, hash, userStudioHome } from '../services/files.mjs'
+import { atomic, json, exists, hash, userStudioHome } from '../services/files.mjs'
 export async function serve(opts, env, port, fixed) {
   const { root, home, readonly, dev } = opts
+  const sources=(opts.workspaceSources??[]).flatMap(p=>p.row?[p.row]:[])
+  if(opts.client?.view){
+    const row=opts.client.view
+    check(!sources.some(p=>p.id===row.id),'Client view conflict')
+    sources.push(row)
+  }
+  if(sources.length){
+    const original=env
+    const reserved=original.productCatalog()
+    for(const row of sources)check(!Object.hasOwn(reserved,row.id),'Reserved plugin ID '+row.id)
+    env={...original,inspect(predicate=()=>true){
+      const installed=original.inspect(predicate).filter(r=>!sources.some(s=>s.id===r.id))
+      return [...installed,...sources.filter(predicate)]
+    }}
+  }
   // A discovered project cannot supply its own trusted copy of the bundled host or UI.
   const useBundled = dev || opts.inherited
   const title = (opts.product?.name || 'Studio').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   const icon = opts.product?.icon ? '/product.icns' : exists(join(base,'dist/product-logo.svg')) ? '/product-logo.svg' : 'data:,'
   const serverCatalog=opts.serverCatalog??env.productCatalog()
-  const providers = await serverProviders(serverCatalog, opts)
-  const files = filesystem({ ...opts, filters: providers.filters, fileRules: () => config.fileRules }),
-    hosts = pool({root,native:trustedNative}),
+  const bundledCatalog = !opts.serverCatalog && Object.keys(serverCatalog).length > 0
+  const replacements = new Set(sources.filter(r=>r.meta?.runtime==='server').map(r=>r.meta.server.namespace).filter(Boolean))
+  const dormant = new Set(replacements.size ? env.inspect().filter(r=>r.source==='builtin' && !r.active &&
+    replacements.has(serverCatalog[r.id]?.server?.namespace)).map(r=>r.id) : [])
+  const providers = await serverProviders(serverCatalog, opts, dormant)
+  const {files,service:localProvider} = resourceRouter(providers,{ ...opts, projectBoundaries: () => plugins.flatMap(p => p.active ?
+    (p.contributions || []).filter(row => row.slot === 'project.types' && row.disallowNested).flatMap(row => row.match.extensions) : []), filters: providers.filters, fileRules: () => config.fileRules }),
+    hosts = pool(),
     token = randomUUID(),
     nonce = randomUUID()
   const user = join(home, 'config.json'),
-    session = join(home, 'cache', hash(opts.singleFile ? resolve(root, opts.singleFile) : root), 'state.json')
+    session = join(home, 'cache', hash(opts.singleFile ? resolve(root, opts.singleFile) : root), opts.clientId ? hash(opts.clientId+'|'+(opts.client?.profile??'main'))+'.json':'state.json')
   const storage = storageLocations()
   const instance = hash(
     JSON.stringify([
@@ -63,7 +91,8 @@ export async function serve(opts, env, port, fixed) {
       !!readonly,
       version,
       dev,
-      opts.layout,
+      opts.layout,opts.clientId,
+      opts.fileSystemProvider,
       !!opts.inherited,
       !!opts.preview,
       !!opts.desktop,
@@ -73,6 +102,7 @@ export async function serve(opts, env, port, fixed) {
   )
   const stamp = (file = 'app.js') => fs.statSync(join(base, 'dist', file)).mtimeMs
   const devSession = dev || opts.preview ? randomUUID() : undefined
+  let mounted
   let temporaryLanguage
   let config = json(user, {}),
     state = json(session, {}),
@@ -80,12 +110,62 @@ export async function serve(opts, env, port, fixed) {
     rows = [],
     revision = '',
     build = stamp()
+  const extensions=()=>Array.from(providers.modules.values()).filter(p=>p.active&&p.host)
+  let listeningHost
+  const router=createRouter([root,home])
+  const bindHost=p=>{
+    const active=()=>p.active&&listeningHost
+    return p.host.bind?.({
+      get files(){check(active()&&p.owner.permissions.includes('read'),'PERMISSION_DENIED');return files},
+      origin(id){check(active(),'Inactive provider');return router.allocate(p,id,listeningHost.address().port)},
+      ancestors:()=>['http://127.0.0.1:'+listeningHost.address().port,...plugins.filter(x=>x.active&&x.viewBundle).map(x=>viewOrigin(x.id)).filter(Boolean)],
+      contract(contract,version=1){
+        const id={contract,version}
+        check(active()&&p.owner.consumes?.some(d=>d.contract===contract&&d.version===version),'PERMISSION_DENIED')
+        try{resolveAll(plugins,id,contractBindings)}
+        catch(error){if(['CONTRACT_NOT_FOUND','SERVICE_NOT_FOUND'].includes(error.message))return;throw error}
+        return payload=>capabilities.call(p.owner,{id,payload},services)
+      },
+      provide(name, binding = name, version = 1) {
+        check(active(), 'Inactive provider')
+        const resolve = () => selectExport(extensions(), contractBindings(), name, binding, version)
+        const entry = resolve()
+        if (!entry) return
+        return (...args) => {
+          check(active() && entry.active && resolve() === entry, 'Inactive provider')
+          return entry.host.exports[name](...args)
+        }
+      }
+    })
+  }
+  const closeHosts=()=>{listeningHost=undefined;for(const p of extensions()){router.revoke(p);p.host.close?.()}}
+  const routeHost=router.dispatch
+  const runHost=async(p,action,target)=>{
+    check(p?.active&&typeof p.host?.manage==='function'&&(!readonly||action==='list'),'PROVIDER_UNAVAILABLE')
+    const value=await p.host.manage(action,target)
+    check(p.active,'PROVIDER_UNAVAILABLE')
+    return value
+  }
   const activated = lifecycle(hosts)
   const installations = new WeakMap()
   const viewGrants = opts.composition ? opts.viewGrants ?? {} :
-    validateViewGrants(json(join(base,'presets/view-grants.json'),{}),new Set(Object.keys(env.productCatalog())))
+    validateViewGrants(json(join(base,'presets/view-grants.json'),{}),new Set(Object.keys(json(join(base,'dist/catalog.json'),{}))))
   function bindInstallation(plugin, row, directory, product) {
     installations.set(plugin, {row, directory})
+    if(row&&row===opts.client?.view)plugin.viewGrants=['commands.send','commands.receive']
+    if (plugin.runtime === 'server') {
+      if (!plugin.active || readonly || opts.detached || opts.dryRun || process.platform === 'win32') return
+      if (providers.worker(row)) providers.bind(plugin)
+      else {
+        const approved = row?.preview && opts.workerGrants?.get(plugin.id)
+        check(row && (product || approved) && (!row.preview || approved), 'Server grant required')
+        const actual = digest(directory)
+        check(actual === row.hash &&
+          (!approved || approved === actual), 'Server package changed')
+        providers.bindWorker(plugin, {...row, path:directory, hash:actual})
+      }
+      return
+    }
     if(product){
       providers.bind(plugin)
       if (plugin.viewBundle && Object.hasOwn(viewGrants,plugin.id)) plugin.viewGrants = viewGrants[plugin.id]
@@ -104,9 +184,9 @@ export async function serve(opts, env, port, fixed) {
   const development = developmentTrust(root)
   const review = installReview()
   const reviewer = () => plugins.find(p => granted(p,'install.approve') &&
-    p.runtime !== 'native' && p.services?.includes('installReview') && p.contributions.some(r=>r.slot==='shell.root' && r.render))
+    p.runtime !== 'server' && p.services?.includes('installReview') && p.contributions.some(r=>r.slot==='shell.root' && r.render))
   function reviewBinding(site) {
-    check(opts.reviewProject && !readonly && !opts.preview && !opts.detached &&
+    check(!readonly && !opts.preview && !opts.dryRun && !opts.detached &&
       site && site === reviewer(), 'PERMISSION_DENIED')
     currentInstallation(site)
     return sessions.get(site.id)
@@ -155,37 +235,39 @@ export async function serve(opts, env, port, fixed) {
       const revision = guideRevision(files, selected)
       if (revision) connectDiscovery(files, root, {
         connect: false, revision,
-        catalog: selected.size ? guideCatalog(rows.filter(row => selected.has(row.id)), preferences().language) : [],
+        catalog: selected.size ? proactiveCatalog(rows.filter(row => selected.has(row.id)), preferences().language) : [],
       })
     } catch {
       console.warn('Studio · AGENTS.md discovery instructions could not be refreshed.')
     }
   }
   function refresh() {
+    // An in-place installation can replace the shell and catalog separately.
+    // Only publish a revision after every plugin and provider has been prepared.
+    const nextBuild = stamp()
+    const catalogStamp = bundledCatalog || dev ? stamp('catalog.json') : ''
     const next = hash(
-      JSON.stringify(env.load()) +
-        (dev ? ':' + stamp('catalog.json') + ':' + stamp('style.css') : ''),
+      JSON.stringify(env.load()) + ':' + catalogStamp + (dev ? ':' + stamp('style.css') : ''),
     )
-    if (revision === next && build === stamp()) return
-    if (build !== stamp()) providers.refresh([])
-    build = stamp()
+    if (revision === next && build === nextBuild) return
     const updating = !!revision
-    revision = next
     const previous = plugins
     const catalog = env.productCatalog()
-    rows = env.inspect()
-    plugins = []
+    if(!opts.serverCatalog)check(hostSignature(serverCatalog)===hostSignature(catalog),'Host profile changed. Restart Studio.')
+    check(!bundledCatalog || Object.keys(catalog).length, 'Bundled catalog unavailable')
+    const nextRows = env.inspect()
+    const nextPlugins = []
     // Resolve installation provenance once. Every view uses the same public manifest below.
     const installed = []
     for (const [id, meta] of Object.entries(catalog)) {
-      const row=rows.find(r=>r.type==='plugin' && r.id===id)
+      const row=nextRows.find(r=>r.type==='plugin' && r.id===id)
       if(row && row.source!=='builtin')continue
       const active=!!row?.active
       installed.push({row,product:true,meta,active,installed:row?!row.removed:active,
         directory:join(base,'dist/plugins',id),
-        generation:String(dev ? stamp('plugins/'+id+'/'+(meta.viewBundle || 'plugin.json')) : useBundled ? build : row?.hash || build)})
+        generation:String(dev ? stamp('plugins/'+id+'/'+(meta.viewBundle || 'package.json')) : useBundled ? nextBuild : row?.hash || nextBuild)})
     }
-    for(const row of rows){
+    for(const row of nextRows){
       if(row.type!=='plugin'||row.source!=='npm'||!row.meta||row.removed)continue
       installed.push({row,meta:row.meta,product:env.isProduct?.(row)===true,
         active:row.active,installed:true,directory:row.path,generation:installedGeneration(row)})
@@ -195,7 +277,7 @@ export async function serve(opts, env, port, fixed) {
     for (const {row,meta:m,product,active,installed:present,directory,generation} of installed) {
       const r=row??{}
       const permissions=product?m.permissions:r.permissions
-      plugins.push({
+      nextPlugins.push({
         id: r.id ?? m.id,
         title: m.title || m.id,
         description: m.description,
@@ -206,6 +288,7 @@ export async function serve(opts, env, port, fixed) {
         generation, installed:present,
         active,
         source: r.source,
+        trustedCatalog: product && (!opts.composition || !!opts.viewGrants),
         requires: m.requires,
         permissions,
         view: m.view ? fs.readFileSync(join(directory, m.view), 'utf8') : null,
@@ -219,26 +302,42 @@ export async function serve(opts, env, port, fixed) {
         apiVersion: m.apiVersion,
         exposes: m.exposes,
         consumesSettings: m.consumesSettings,
+        declarationGroup: declarationGroup(m),
+        contracts: active && (product || !catalog[m.id]) ? m.contracts ?? [] : [],
         provides: m.provides || [],
         consumes: m.consumes || [],
         lifecycle: m.lifecycle || {},
         viewBundle: m.viewBundle,
         viewStyles:m.viewStyles===true,
         portable: installedFormat(m,product && Object.hasOwn(serverCatalog,m.id)),
-        server: product ? serverCatalog[m.id]?.server : undefined,
+        server: m.runtime === 'server' ? m.server : product ? serverCatalog[m.id]?.server : undefined,
         viewDefaults:m.viewDefaults,
         assetNames: viewAssets(m),
         services: grantedHostServices(m, permissions),
 
-        layout: m.layout === true,
         ext: m.ext,
         host: m.host,
         runtime:m.runtime,
         externalOpen:m.externalOpen,
       })
-      bindInstallation(plugins.at(-1),row,directory,product)
+      bindInstallation(nextPlugins.at(-1),row,directory,product)
     }
-    providers.refresh(plugins)
+    check(stamp() === nextBuild && (!(bundledCatalog || dev) || stamp('catalog.json') === catalogStamp),
+      'Studio installation changed during refresh')
+    const bound=new Map(extensions().map(p=>[p,p.generation]))
+    if (build !== nextBuild) {for(const p of bound.keys())router.revoke(p);providers.refresh([]);bound.clear()}
+    publishers(nextPlugins)
+    providers.refresh(nextPlugins)
+    for(const [p,generation] of bound)if(!p.active||generation!==p.generation)router.revoke(p)
+    rows = nextRows
+    plugins = nextPlugins
+    mounted?.reconcile()
+    if(listeningHost)for(const p of extensions()){
+      if(bound.has(p)&&bound.get(p)===p.generation)continue
+      Promise.resolve().then(()=>bindHost(p)).catch(error=>{router.revoke(p);p.host.close?.();console.error(error)})
+    }
+    build = nextBuild
+    revision = next
     if (updating) reconcileDiscovery()
     for (const [id, session] of sessions) {
       if (plugins.some((p) => p.active && p.id === id && p.generation === session.generation))
@@ -268,32 +367,9 @@ export async function serve(opts, env, port, fixed) {
         )
       )
         continue
-      trust.cancel(old.id)
-      if (old.runtime === 'native') hosts.stop(old.id)
       void activated.deactivate(old).catch(() => console.warn('Plugin shutdown failed', old.id))
     }
   }
-  const trust = nativeTrust({
-    available: !readonly && !opts.detached && !opts.preview && !opts.dryRun && process.platform !== 'win32',
-    stop: id => hosts.stop(id),
-    resolve(id) {
-      const plugin = plugins.find(p => p.id === id && p.active && p.runtime === 'native')
-      check(plugin?.permissions?.includes('system.native.run'), 'NATIVE_UNAVAILABLE')
-      const row = currentInstallation(plugin)
-      const product = env.isProduct?.(row) === true
-      const builtin = row.source === 'builtin'
-      const code = fs.readFileSync(sourceFor(plugin), 'utf8')
-      const installed = !builtin && !product && !row.preview && row.source === 'npm' &&
-        row.runtime === 'native'
-      check((builtin || product || installed) &&
-        row.hostDigest === hash(code), 'NATIVE_UNAVAILABLE')
-      return {
-        code, installed: true, version: plugin.version, permissions: plugin.permissions,
-        source: builtin ? 'Studio' : product ? opts.product?.id ?? 'Signed product' : row.packageName,
-        identity: builtin ? 'builtin' : product ? ['signed', home] : ['npm', row.registry, row.hash],
-      }
-    },
-  })
   refresh()
   const initialOwner=opts.initialUri?resolveResource(plugins,opts.initialUri,undefined,opts.protocols).owner:null
   const receiver=initialOwner?.contributions.find(c=>c.acceptsUri)
@@ -301,9 +377,11 @@ export async function serve(opts, env, port, fixed) {
   function preferences() {
     return {
       ...config,
-      ...languageSettings(temporaryLanguage),
+      ...languageSettings(temporaryLanguage, plugins.flatMap(plugin => plugin.active
+        ? plugin.contributions.filter(row => row.slot === 'ui.languages').map(row => row.id)
+        : [])),
       ...(opts.layout ? { layout: opts.layout } : {}),
-      ...(receiver?(receiver.slot==='shell.root'?{layout:receiver.id}:{startPage:receiver.id}):{}),
+      ...(receiver?(receiver.slot==='shell.root'?{layout:initialOwner.id + ':' + receiver.id}:{startPage:receiver.id}):{}),
     }
   }
   function discoveryStamp() {
@@ -351,16 +429,14 @@ export async function serve(opts, env, port, fixed) {
       devSession,
       styles: dev ? stamp('style.css') : undefined,
       catalog: plugins.map(descriptor),
-      providerBindings: Object.fromEntries([
-        ...plugins.filter(p=>p.active).flatMap(p=>(p.server?.roles??[]).map(role=>[role,p.id])),
-        ...Object.entries(opts.providers??{}).filter(([,id])=>plugins.some(p=>p.active && p.id===id))
-      ]),
+      contractCatalog: contractCatalog(plugins, contractBindings),
       plugins: plugins.map((p) => {
         const row = rows.find((r) => r.type === 'plugin' && r.id === p.id)
         return {
           ...p,
           ...installation('plugin', p.id, row),
           hasGuide: !!row?.meta?.skill,
+          guidePaths: row?.active && row.meta?.skill ? guidePaths(row.meta) : undefined,
           tools: toolsFor(row?.meta),
           toolkits: membership.get('plugin:' + p.id),
           origin: p.viewBundle ? viewOrigin(p.id) : undefined,
@@ -379,22 +455,52 @@ export async function serve(opts, env, port, fixed) {
   }
   const archiveFiles = () =>
     plugins.filter((p) => p.active && p.services?.includes('pack')).flatMap((p) => p.portable?.includeHidden || [])
-  function trustedNative(id,code) {
-    if(readonly)return false
-    if(opts.nativeHosts?.has(id))return opts.nativeHosts.get(id)===hash(code)
-    return trust.trusted(id,code)
-  }
   function sourceFor(plugin) {
     check(plugin.host,'No host entry')
     return join(installations.get(plugin).directory,plugin.host)
   }
   async function invoke(plugin, request, scope={}) {
     currentInstallation(plugin)
-    const code = fs.readFileSync(sourceFor(plugin), 'utf8')
-    if(plugin.runtime==='native') check(trustedNative(plugin.id,code),'NATIVE_AUTHORIZATION_REQUIRED')
+    const worker = plugin.runtime === 'server' ? providers.modules.get(plugin.id) : undefined
+    if (plugin.runtime === 'server') check(!readonly && worker?.active && worker.owner === plugin &&
+      worker.consent?.allowed(), 'WORKER_AUTHORIZATION_REQUIRED')
+    const code = worker ? undefined : fs.readFileSync(sourceFor(plugin), 'utf8')
     const generation = revision
+    let verifiedProject
     const call=async args=>{
       check(!scope.nested && generation===revision && plugins.includes(plugin),'PROVIDER_INACTIVE')
+      if (worker) currentInstallation(plugin, 'PROVIDER_INACTIVE')
+      if (args.id?.projectBinary === true) {
+        check(worker && verifiedProject && request.kind==='service-call' &&
+          ['cli','mcp'].includes(request.resourceChannel) && scope.resourceOperation===request.command &&
+          scope.effect===(request.command==='stat'?'read':request.command), 'PERMISSION_DENIED')
+        verifiedProject()
+        return projectBinary({plugin, projectAt, files, readonly, hasDraft:hasFileDraft,
+          operation:scope.effect, uri:request.payload.uri, payload:request.payload,
+          base:args.payload.base, save:args.payload.save})
+      }
+      if (args.id?.projectText === true) {
+        check(request.kind === 'service-call' && ['cli','mcp'].includes(request.resourceChannel) &&
+          scope.resourceOperation === request.command && scope.effect === request.command, 'PERMISSION_DENIED')
+        return projectText({ plugin, projectAt, files, readonly, hasDraft: hasFileDraft,
+          operation: scope.resourceOperation, uri: request.payload.uri, payload: request.payload, create: args.payload.create === true, base: args.payload.base })
+      }
+      if (args.id?.projectVerify === true) {
+        check(!readonly && request.resourceChannel && scope.resourceOperation && request.kind === 'service-call',
+          'PERMISSION_DENIED')
+        const { base, name, revision, text } = args.payload
+        const verify = () => verifyProjectEntry({plugin, uri:request.payload.uri, base, name, revision, projectAt, files})
+        verify()
+        if (text !== undefined) {
+          check(typeof text === 'string' && text.length <= 524288, 'INVALID_INPUT')
+          const uri = request.payload.uri
+          const read = files.filter('file.afterRead', uri, {text, editableText:false})
+          check(!read.protectedFields && read.text === text &&
+            files.filter('file.afterRead',uri,read,{snapshotPreview:true}).text === text, 'PROTECTED_RESOURCE')
+        }
+        verifiedProject = verify
+        return text === undefined ? true : hash(text)
+      }
       if(args.id?.projectList === true){
         check(scope.resourceOperation === 'list' && request.kind === 'service-call' &&
           !scope.nested, 'PERMISSION_DENIED')
@@ -403,7 +509,7 @@ export async function serve(opts, env, port, fixed) {
       }
       if(args.id?.localResource){
         const path=args.payload?.path
-        check(plugin.runtime==='native' && plugin.services?.includes('resource') && plugin.permissions?.includes('read'),
+        check(worker && plugin.services?.includes('resource') && plugin.permissions?.includes('read'),
           'PERMISSION_DENIED')
         if(['savedBytes','verifySaved'].includes(args.id.localResource)){
           check(scope.effect==='write' && plugin.permissions.includes('write') && !readonly,'PERMISSION_DENIED')
@@ -411,7 +517,7 @@ export async function serve(opts, env, port, fixed) {
           return args.id.localResource==='savedBytes' ? files.savedBytes(args.payload.paths,options) : files.verifySaved(args.payload.entries,options)
         }
         if(args.id.localResource==='checkWrites'){
-          check(plugin.permissions.includes('write') && !readonly,'PERMISSION_DENIED')
+          check(scope.effect==='write' && plugin.permissions.includes('write') && !readonly,'PERMISSION_DENIED')
           return files.checkWrites(args.payload.paths)
         }
         if(args.id.localResource==='previewFile') return files.previewFile(path)
@@ -428,18 +534,26 @@ export async function serve(opts, env, port, fixed) {
         }
         return files.list(path).filter(item=>!item.blocked && !item.guarded).map(({name,dir})=>({name,dir}))
       }
+      verifiedProject?.()
+      if (args.id?.contract && definition(plugins,args.id).selection !== 'single') {
+        const targets = resolveAll(plugins,args.id,contractBindings).rows
+        check(targets.every(r => r.owner !== plugin && r.row.effect === 'pure'), 'PERMISSION_DENIED')
+        const result = await capabilities.call(plugin,args,services,true)
+        check(generation === revision && plugins.includes(plugin), 'PROVIDER_INACTIVE')
+        return result
+      }
       const target=capabilities.resolve(plugin,args)
       check(target.owner!==plugin && ((target.row.runtime??'host')==='host' || (target.row.runtime==='server' && providers.modules.has(target.owner.id))) && target.row.input && target.row.output,'UNSUPPORTED')
       check(!['write','interactive'].includes(target.row.effect)||scope.effect==='write','PERMISSION_DENIED')
       const result=target.row.runtime==='server'
-        ? await capabilities.call(plugin,args,services,true)
+        ? await capabilities.call(plugin,args,services,worker ? "worker" : true,verifiedProject && request.resourceChannel)
         : await services.call(plugin,args.id,args.payload,true)
       check(generation===revision && plugins.includes(plugin),'PROVIDER_INACTIVE')
       return result
     }
-    await activated.activate(plugin, code,call)
+    if (!worker) await activated.activate(plugin, code,call)
     check(generation === revision && plugins.includes(plugin), 'Plugin changed')
-    const result = await hosts.run(plugin.id, code, request, true,call,plugin.lifecycle?.deactivate,scope.signal)
+    const result = worker ? await worker.request(request, call, scope.signal) : await hosts.run(plugin.id, code, request, true,call,plugin.lifecycle?.deactivate,scope.signal)
     refresh()
     check(generation === revision, 'Plugin changed')
     return result
@@ -453,12 +567,17 @@ export async function serve(opts, env, port, fixed) {
       item,
       item.dir ? projectChoices[resolve(root,item.path)] : undefined,
     )
+  if(opts.fileSystemProvider){
+    const provider=providers.modules.get(opts.fileSystemProvider)
+    check(provider?.active&&provider.scheme==='file','FILESYSTEM_UNAVAILABLE')
+  }
   const projectAt = (path) => {
     const item = files.list(dirname(path) === '.' ? '' : dirname(path)).find((i) => i.path === path)
     check(item?.dir && !item.blocked && !item.guarded, 'Access denied')
     return identify(item)
   }
-  const services = extensionServices(() => plugins, invoke, opts.contracts)
+  const contractBindings = () => ({ ...opts.contracts, ...config.contractBindings })
+  const services = extensionServices(() => plugins, invoke, contractBindings)
   // Ephemeral editor claims, scoped to one browser tab and server instance.
   const dirtyTabs = new Map()
   function editorState() {
@@ -476,7 +595,7 @@ export async function serve(opts, env, port, fixed) {
     changed: () => events.notify({}),
     eventStamp: events.stamp,
     modules: providers.modules,
-    bindings: opts.contracts,
+    bindings: contractBindings,
     identify,
     projectAt,
     snapshot: () => {
@@ -516,7 +635,15 @@ export async function serve(opts, env, port, fixed) {
               : 'Custom',
         namespace: installationNamespace(home, caller, opts.composition ? {...installation,path:undefined} : installation ?? {}),
         permissions: caller.permissions ?? [],
-        consumes: caller.consumes ?? [],
+        // Private providers verify the caller's actual granted endpoints, never
+        // unresolved names or another implementation's permissions.
+        consumes: (caller.consumes ?? []).flatMap(dep => {
+          if (typeof dep === 'string') return [dep]
+          try {
+            return resolveAll(plugins, dep, contractBindings).rows
+              .filter(r => r.owner === owner).map(r => owner.id + '.' + r.row.id)
+          } catch { return [] }
+        }),
         authorizations: caller.contributes?.authorizations ?? [],
       })
     },
@@ -541,27 +668,24 @@ export async function serve(opts, env, port, fixed) {
         kind: 'action',
       })
       check(row.runtime === 'view' && sessions.has(owner.id), 'VIEW_UNAVAILABLE')
+      const resolveItem=async path=>{
+        const virtual=path.startsWith('studio://resource/')
+        if(virtual)check(row.acceptsMounted===true,'INVALID_INPUT')
+        const item=virtual?await mounted.call(path,'stat'):(await localProvider().list(dirname(path)==='.'?'':dirname(path))).find(i=>i.path===path)
+        check(item&&!item.blocked&&!item.guarded&&!item.sourceBlob,'PROTECTED_RESOURCE')
+        return virtual?item:identify(item)
+      }
       let actionInput = a.payload || {}
       if (row.permissions?.includes('read') && Array.isArray(actionInput.paths)) {
         check(actionInput.paths.length > 0 && actionInput.paths.length <= 32, 'INVALID_INPUT')
-        const items = actionInput.paths.map((path) => {
-          const item = files
-            .list(dirname(path) === '.' ? '' : dirname(path))
-            .find((i) => i.path === path)
-          check(item && !item.blocked && !item.guarded, 'PROTECTED_RESOURCE')
-          return identify(item)
-        })
+        const items=await Promise.all(actionInput.paths.map(resolveItem))
         actionInput = { ...actionInput, items }
       }
       if (
         row.permissions?.includes('read') &&
         typeof actionInput.path === 'string'
       ) {
-        const item = files
-          .list(dirname(actionInput.path) === '.' ? '' : dirname(actionInput.path))
-          .find((i) => i.path === actionInput.path)
-        check(item && !item.blocked && !item.guarded, 'PROTECTED_RESOURCE')
-        actionInput = { ...actionInput, item: identify(item) }
+        actionInput={...actionInput,item:await resolveItem(actionInput.path)}
       }
       return {
         output: row.output,
@@ -586,6 +710,7 @@ export async function serve(opts, env, port, fixed) {
         build,
         discoveryStamp: discoveryStamp(),
         config: JSON.stringify(prefs) === a.current ? undefined : prefs,
+        contractCatalog: JSON.stringify(prefs) === a.current ? undefined : contractCatalog(plugins, contractBindings),
       }
     }
     if (op === 'overview') {
@@ -593,7 +718,7 @@ export async function serve(opts, env, port, fixed) {
     }
     if (op === 'connectDiscovery') {
       if (a.action === 'inspect')
-        return discoveryState(files, opts.detached ? null : root, guideCatalog(env.inspect(), preferences().language))
+        return discoveryState(files, opts.detached ? null : root, proactiveCatalog(env.inspect(), preferences().language))
       check(canConnect, 'DIRECTORY_REQUIRED')
       if (a.action === 'dismiss') {
         atomic(dismissed, true)
@@ -605,7 +730,7 @@ export async function serve(opts, env, port, fixed) {
       check(typeof a.id === 'string' && idPattern.test(a.id) && typeof a.enabled === 'boolean')
       const result = connectDiscovery(files, root, {
         id: a.id, enabled: a.enabled, preview, token: a.token,
-        catalog: guideCatalog(env.inspect(), preferences().language),
+        catalog: proactiveCatalog(env.inspect(), preferences().language),
       })
       if (preview) return result
       if (!a.enabled) atomic(dismissed, true)
@@ -639,25 +764,47 @@ export async function serve(opts, env, port, fixed) {
       projectChoices = next
       return projectAt(a.path)
     }
+    if(typeof a.path==='string' && a.path.startsWith('studio://resource/')){
+      if(op==='list'||op==='read')return mounted.call(a.path,op)
+      if(op==='save')return mounted.call(a.path,'write',a)
+      throw Error('UNSUPPORTED')
+    }
     if (op === 'list') {
       const generation = revision
-      const items = await files.listAsync(a.path, a.metadata === true)
+      const items = await localProvider().list(a.path,a)
       check(generation === revision, 'Plugin changed')
-      return items.map(identify)
+      return Promise.all(items.map(item=>mounted.localItem(identify(item))))
     }
-    if (op === 'read')
-      return a.previewStep === undefined
-        ? files.read(a.path)
-        : files.readPreview(a.path, a.previewStep, a.version)
+    if (op === 'read') return localProvider().read(a.path,a)
     if (op === 'search') {
-      return files.search(a.query, a, identify)
+      return resourceSearch(a.query,a)
     }
-    if (op === 'save') return files.save(a)
-    if (op === 'transfer') return files.transfer(a)
-    if (op === 'rename') return files.rename(a)
+    if (op === 'save') return localProvider().write(a.path,a)
+    if (op === 'transfer') return localProvider().transfer(a)
+    if (op === 'rename') return localProvider().rename(a)
     if (op === 'state' || op === 'config') {
       check(typeof a.key === 'string' && /^[a-zA-Z][\w.-]{0,80}$/.test(a.key), 'Invalid key')
       if (op === 'config' && !readonly) refreshConfig()
+      if (op === 'config' && a.key === 'contractBindings') {
+        check(!readonly, 'READ_ONLY')
+        const { contract, version, provider } = a.value ?? {}
+        const dep = { contract, version }
+        const schema = definition(plugins, dep)
+        check(schema.selection === 'single', 'Invalid provider')
+        const key = (schema.group ?? contract) + '@' + version
+        const next = { ...config.contractBindings }
+        if (provider === null) delete next[key]
+        else {
+          check(typeof provider === 'string' && provider, 'Invalid provider')
+          next[key] = provider
+          const { definition, rows } = resolveAll(plugins, dep, next)
+          check(definition.selection === 'single' && rows[0].owner.id === provider, 'Invalid provider')
+        }
+        const updated = { ...config, contractBindings: next }
+        atomic(user, updated)
+        refreshConfig(updated)
+        return next
+      }
       if (op === 'config' && a.key === 'fileRules') {
         const fields = [
           'directories', 'files', 'deletionDirectories', 'deletionFiles', 'hiddenDirectories', 'hiddenFiles',
@@ -728,6 +875,13 @@ export async function serve(opts, env, port, fixed) {
         config = updated
         return next
       }
+      if (op === 'config' && a.key === 'languageProviders') {
+        check(a.value && typeof a.value === 'object' && !Array.isArray(a.value) &&
+          Object.entries(a.value).every(([key, values]) => validLanguage(key) &&
+            Array.isArray(values) && values.length <= 128 && new Set(values).size === values.length &&
+            values.every(v => typeof v === 'string' && /^[a-z0-9.-]+:[a-zA-Z0-9-]+$/.test(v))),
+          'Invalid language providers')
+      }
       if (op === 'config' && a.key === 'language') {
         if (readonly) {
           check(validLanguage(a.value), 'Invalid setting option')
@@ -786,7 +940,7 @@ export async function serve(opts, env, port, fixed) {
               .map((row) => ({ ...row, owner: p.id })),
           )
           .sort((a, b) => (a.order || 0) - (b.order || 0))
-        const selected = roots.find((row) => row.id === (opts.layout || config.layout)) || roots[0]
+        const selected = roots.find((row) => row.owner + ':' + row.id === (opts.layout || config.layout)) || roots[0]
         check(
           !plugin || selected?.owner !== plugin.id,
           'Cannot disable or uninstall the current layout',
@@ -853,12 +1007,27 @@ export async function serve(opts, env, port, fixed) {
     config = next
     if (before !== files.indexRulesKey()) transfer.schedule()
   }
-  const dispatchResource=resourceBridge({snapshot:()=>{refresh();return plugins},files,root,readonly,services,bindings:opts.protocols,projectAt,
-    external:capabilities.external.bind(capabilities),
-    canConfirm:()=>!!root && !opts.detached && !opts.preview && !opts.dryRun,
-    allowed:()=>!!root && !opts.detached && !opts.preview && !opts.dryRun && ['develop','edit'].includes(development.current().mode),
-    hasDraft:path=>Object.entries(editorState()).some(([key,value])=>
+  const projectServicesAvailable = () => !!root && !opts.detached && !opts.preview && !opts.dryRun
+  function hasFileDraft(path) {
+    return Object.entries(editorState()).some(([key,value])=>
       value && key.startsWith('dirty:') && resolve(root,key.slice(6))===path)
+  }
+  const mountProviders = (opts.workspaceSources ?? [])
+    .filter(p => p.row?.meta?.mount && !opts.preview && !opts.detached && !opts.dryRun && !readonly && process.platform !== 'win32')
+    .map(mountProvider)
+  mounted=mounts({root,files,readonly,plugins:()=>plugins,
+    providers:()=>mountProviders.filter(m=>plugins.some(p=>p.active && installations.get(p)?.row === m.row))})
+  const resourceSearch=(query,options,signal)=>searchResources({files,mounted,root,identify,signal,local:localProvider(),
+    projectSearch(item,entries,request){
+      const provider=providers.modules.get(item.projectType?.split(':')[0])
+      check(provider?.active && provider.search,'SEARCH_UNAVAILABLE')
+      return provider.search(item,entries,request)
+    }
+  },query,options)
+  const dispatchResource=resourceBridge({mounted,snapshot:()=>{refresh();return plugins},files,root,readonly,services,bindings:opts.protocols,projectAt,
+    external:capabilities.external.bind(capabilities),
+    allowed: projectServicesAvailable,
+    hasDraft:hasFileDraft
   })
   const control = controlChannel(
     files,
@@ -878,6 +1047,32 @@ export async function serve(opts, env, port, fixed) {
     opts.desktop || opts.terminal,
     root,
     async (request,signal)=>{
+      if(request.manage){
+        check(request.channel==='cli','PERMISSION_DENIED')
+        const {action,target,provider}=request
+        refresh()
+        if(request.manage==='search')return resourceSearch(target,request.options,signal)
+        if(request.manage!=='contract'){
+          const hosts=extensions().filter(p=>p.namespace===request.manage)
+          check(hosts.length===1,'PROVIDER_UNAVAILABLE')
+          const args=request.args??[]
+          const verb=hosts[0].owner.server.cli?.find(r=>(r.action??r.usage.split(' ')[0])===action)
+          check(verb,'Unknown service command')
+          const parameters=verb.usage.split(' ').slice(1)
+          check(args.length<=parameters.length && args.length>=parameters.filter(p=>!p.startsWith('[')).length,'Invalid service arguments')
+          return runHost(hosts[0],action,args)
+        }
+        check(request.manage==='contract','UNSUPPORTED')
+        refresh()
+        const all=contractCatalog(plugins,contractBindings)
+        if(action==='list')return all
+        const d=all.find(d=>[d.contract,d.contract+'@'+d.version].includes(target))
+        check(d,'CONTRACT_NOT_FOUND')
+        if(action==='providers')return d.providers
+        if(action==='info')return d
+        check(action==='bind' && provider && !readonly,'INVALID_INPUT')
+        return api('config',{key:'contractBindings',value:{contract:d.contract,version:d.version,provider:provider==='--reset'?null:provider}})
+      }
       if(request.project){
         check(request.channel==='cli' && opts.reviewProject && !readonly && !opts.preview && !opts.detached,'PERMISSION_DENIED')
         refresh()
@@ -916,7 +1111,7 @@ export async function serve(opts, env, port, fixed) {
     async (viewer,project)=>{
       const plugin=plugins.find(p=>p.id===viewer && p.active)
       if(!plugin?.server || !plugin.provides.some(r=>r.id==='verify-resource' && r.effect==='read' && r.expose?.includes('cli')) ||
-        !['develop','edit'].includes(development.current().mode)) return
+        !projectServicesAvailable()) return
       return dispatchResource({channel:'cli',id:viewer+'.verify-resource',payload:{project}})
     },
   )
@@ -924,6 +1119,8 @@ export async function serve(opts, env, port, fixed) {
   const awaitingRequest = new Set()
   let retiring = false
   const server = createServer(async (req, res) => {
+    try { if (routeHost(req,res)) return }
+    catch { res.writeHead(400).end(); return }
     // close() only sweeps connections that are already idle. A watch or a
     // transfer can finish later and leave its socket waiting for keep-alive.
     if (autoRetire) {
@@ -1079,6 +1276,27 @@ export async function serve(opts, env, port, fixed) {
         refresh()
         check(sessions.get(site.id) === session, 'View authorization expired')
       }
+      function verifier(){
+        const selected=Object.values(serverCatalog).filter(p=>p.server?.verifier)
+        check(selected.length===1&&providers.modules.get(selected[0].id)?.active,'Verifier unavailable')
+        if(!opts.serverCatalog)check(hostSignature(serverCatalog)===hostSignature(env.productCatalog()),'Restart Studio')
+        return selected[0]
+      }
+      async function verifyChange(plan,fields){
+        const owner=verifier()
+        const binding=reviewBinding(reviewer())
+        const abort=new AbortController()
+        res.once('close',()=>{if(!res.writableEnded)abort.abort()})
+        return review.run(binding,abort.signal,async context=>{
+          const valid=()=>{
+            context.valid()
+            verifySite()
+            check(binding===reviewBinding(reviewer())&&verifier()===owner,'PERMISSION_DENIED')
+          }
+          valid()
+          await authenticate(owner,{root,scope:'global',...plan},{...fields,review:{...context,valid}})
+        })
+      }
       if (path === '/install-review') {
         check(site && (!req.headers['sec-fetch-site'] || req.headers['sec-fetch-site'] === 'same-origin'), 'PERMISSION_DENIED')
         let payload = ''
@@ -1091,7 +1309,23 @@ export async function serve(opts, env, port, fixed) {
         check(reviewBinding(site) === session, 'PERMISSION_DENIED')
         const input = JSON.parse(payload)
         payload = ''
+        if(input.action==='verification'){
+          const meta=verifier()
+          if(input.method!==undefined){
+            check(typeof input.method==='string'&&input.method.length<=80,'INVALID_INPUT')
+            await verifyChange({action:'authorization.change',method:input.method,provider:meta.id},
+              {method:input.method,details:meta.id+' → '+input.method})
+          }
+          return reply({value:(await describeVerifier(meta)).public})
+        }
         if(input.action==='development'){
+          check(opts.reviewProject,'PERMISSION_DENIED')
+          if(input.mode==='develop'){
+            check(['folder','parent'].includes(input.scope),'INVALID_INPUT')
+            const target=input.scope==='parent'?dirname(root):root
+            await verifyChange({action:'development.trust',scope:'project',target},
+              {id:'development',details:'Trust local builds · '+JSON.stringify(target)})
+          }
           const policy=input.mode===undefined ? development.current() : development.set(input.scope,input.mode)
           return reply({value:{mode:policy.mode,path:policy.path,parent:dirname(root)}})
         }
@@ -1121,25 +1355,41 @@ export async function serve(opts, env, port, fixed) {
         check(provider.active, 'Service unavailable')
         // Bind private provider calls to the authenticated view and the same registry
         // checks as view calls. Never accept a caller identity from the request body.
-        const call = async (id, payload, version) => {
+        const call = async (id, payload, version, expectedProvider) => {
           verifySite()
-          check(
-            provider.active && site.consumes?.includes(id) && Number.isInteger(version),
-            'Access denied',
-          )
-          const args = { id, payload, version }
-          check(capabilities.resolve(site, args).row.runtime === 'server', 'Service unavailable')
-          const result = await capabilities.call(site, args, services)
+          check(provider.active && Number.isInteger(version), 'Access denied')
+          const args = { id, payload, version, expectedProvider }
+          const { owner } = capabilities.resolve(site, args)
+          const value = await capabilities.call(site, args, services)
           verifySite()
-          return result
+          return { provider: owner.id, value }
         }
-        const out = await provider.handle(files, Buffer.concat(chunks), upload, call)
+        const out = await provider.handle(files, Buffer.concat(chunks), upload, call, identify,
+          path => hasFileDraft(resolve(root, path)),
+          dep => resolveAll(plugins, dep, contractBindings).rows.some(r => r.owner === site))
         verifySite()
         check(provider.active && provider.owner===site,'Service unavailable')
         return Buffer.isBuffer(out) ? send(200, 'application/octet-stream', out) : reply(out)
       }
       if (site && path !== '/api')
         check(site.services?.includes(path.slice(1)), 'Transfer not authorized')
+      if(path==='/download'){
+        const q=new URL(req.url,origin).searchParams
+        const uri=q.get('path')
+        if(uri?.startsWith('studio://resource/')){
+          verifySite()
+          const result=await mounted.call(uri,'read')
+          verifySite()
+          check(!result.protectedFields && !q.has('guarded'),'PROTECTED_RESOURCE')
+          const data=Buffer.from(result.text,result.encoding==='base64'?'base64':'utf8')
+          check(files.filter('file.beforeExport',uri,data).equals(data),'FILTER_CHANGED')
+          const start=Number(q.get('start')??0),end=Number(q.get('end')??data.length)
+          check(Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>=start,'INVALID_RANGE')
+          res.setHeader('X-Size',String(data.length))
+          res.setHeader('X-Revision',result.revision)
+          return send(200,'application/octet-stream',data.subarray(start,end))
+        }
+      }
       if (path === '/archive') {
         check(site?.services?.includes('archive') && site.permissions?.includes('read'), 'Transfer not authorized')
         verifySite()
@@ -1188,11 +1438,24 @@ export async function serve(opts, env, port, fixed) {
       )
         server.emit('dev-edit', args.tab, args.dirty === true)
       if (site) {
-        if (op === 'nativeTrust') {
-          check(site.services?.includes(op) && granted(site, 'native.approve') &&
-            site.runtime !== 'native', 'PERMISSION_DENIED')
-          if (args?.action !== 'pending') currentInstallation(site)
-          return reply({ value: trust.manage(args, site.id) })
+        if (op === 'workerTrust') {
+          check(site === reviewer() && site.services.includes(op) && !readonly, 'PERMISSION_DENIED')
+          currentInstallation(site)
+          const provider = providers.modules.get(args.id)
+          check(provider?.active && provider.consent, 'PERMISSION_DENIED')
+          currentInstallation(provider.owner)
+          const info = provider.consent.inspect()
+          if (args.action === 'inspect') return reply({value: info})
+          check(args.binding === info.binding && ['restore','revoke'].includes(args.action), 'PERMISSION_DENIED')
+          if (args.action === 'restore')
+            await verifyChange({action:'server.restore', info, permissions:['system.native.run']},
+              {id:info.id,worker:true,details:info.id+' · '+info.version+' · '+info.digest})
+          check(provider.active && providers.modules.get(args.id) === provider, 'PROVIDER_INACTIVE')
+          currentInstallation(provider.owner)
+          provider.consent.change(args.action, args.binding)
+          if (args.action === 'revoke') { router.revoke(provider); provider.host.suspend() }
+          else await bindHost(provider)
+          return reply({value:provider.consent.inspect()})
         }
         if (op === 'pluginStorage') {
           check(site.services?.includes(op), 'STORAGE_DENIED')
@@ -1223,7 +1486,7 @@ export async function serve(opts, env, port, fixed) {
             verifySite()
             if (topic.kind === 'setting') return setting({ ...topic, action: 'read' }).revision
             const { owner, row } = capabilities.resolve(site, topic)
-            // Host events are explicitly published. Never run a native host to establish a subscription.
+            // Host events are explicitly published. Never start a worker to establish a subscription.
             if (row.runtime !== 'server') {
               explicit()
               return owner.generation
@@ -1241,7 +1504,10 @@ export async function serve(opts, env, port, fixed) {
         }
         if (op === 'canCall') {
           try {
-            capabilities.resolve(site, { id: args.id, version: args.version }, true)
+            if (args.id?.contract) {
+              const { rows } = resolveAll(plugins,args.id,contractBindings)
+              for (const row of rows) capabilities.resolve(site, { id: args.id }, true, row.owner)
+            } else capabilities.resolve(site, { id: args.id, version: args.version }, true)
             return reply({ value: true })
           } catch {
             return reply({ value: false })
@@ -1249,21 +1515,9 @@ export async function serve(opts, env, port, fixed) {
         }
         if (op === 'services') return reply({ value: services.list() })
         if (op === 'callService') {
-          if (site.runtime === 'native' && !opts.nativeHosts?.has(site.id)) {
-            const { owner, row } = capabilities.resolve(site, args)
-            if (owner === site && (row.runtime ?? 'host') === 'host' &&
-                !trustedNative(site.id, fs.readFileSync(sourceFor(site), 'utf8'))) {
-              check(plugins.some(p => granted(p, 'native.approve') && p.services.includes('nativeTrust')),
-                'NATIVE_AUTHORIZATION_REQUIRED')
-              const controller = new AbortController()
-              res.once('close', () => controller.abort())
-              check(await trust.request(site.id, controller.signal), 'NATIVE_AUTHORIZATION_REQUIRED')
-              verifySite()
-            }
-          }
           if (args.controlled === true) {
             const { owner, row } = capabilities.resolve(site, args)
-            check(owner === site && owner.runtime === 'native' && row.visibility === 'private' &&
+            check(owner === site && owner.runtime === 'server' && row.visibility === 'private' &&
               ['read', 'write'].includes(row.effect) && (row.runtime ?? 'host') === 'host', 'PERMISSION_DENIED')
             const controller = new AbortController()
             const abort = () => controller.abort()
@@ -1294,33 +1548,32 @@ export async function serve(opts, env, port, fixed) {
       }
       if (op === 'appClaim') {
         const value = control.claim(args.ticket, args.mode)
-        if (root && !opts.detached && !readonly && !opts.initialUri) rememberOpened(root)
+        if (root && !opts.detached && !readonly && !opts.initialUri) opts.client?.opened?.(root)
         return reply({ value })
       }
-      if (op === 'appFolders') {
+      if (op === 'clientMessage') {
         const { origin: caller, session, mode, request, tab } = args
         const plugin = plugins.find((p) => p.active && sessions.has(p.id) && viewOrigin(p.id) === caller)
         check(
-          opts.manageFolders &&
-            plugin?.services?.includes('manageFolders') &&
+          opts.client?.request && opts.client.view && plugin?.id===opts.client.view.id &&
+            plugin?.services?.includes('clientRequest') &&
             control.authorized(session, mode),
           'Access denied',
         )
-        if (request?.action === 'child') {
-          check(plugin.permissions?.includes('read') && !readonly && !opts.detached && typeof request.id === 'string', 'Access denied')
-          const entry = files.locate(request.id)
-          check(!entry.managed && !entry.guard && !entry.protectedPath, 'Access denied')
-        }
-        if (request?.action === 'watch') {
-          const changed = await waitForFolderChange(request.version, res)
+        if (request?.watch === true) {
+          check(opts.client.watch && !request.navigate,'Invalid client subscription')
+          const changed = await opts.client.watch?.(request.version, res)
           if (!res.destroyed) reply({ value: changed })
           return
         }
-        const value = await opts.manageFolders(
+        const value = await opts.client.request(
           { root: opts.detached ? '' : root, readonly, mode, port: req.socket.localPort },
           request,
         )
-        if (value.destination) control.leave(tab)
+        if (value.destination) {
+          check(request.navigate === true,'Unexpected client navigation')
+          control.leave(tab)
+        }
         return reply({ value })
       }
       if (op === 'controlResource') return reply({ value: control.resource(args?.id) ?? null })
@@ -1336,7 +1589,6 @@ export async function serve(opts, env, port, fixed) {
       if (op === 'poll') {
         value.control = control.poll(args || {})
         if (review.pending) value.reviewPending = true
-        if (trust.revision) value.nativeRevision = trust.revision
       }
       reply({ value })
     } catch (e) {
@@ -1354,17 +1606,20 @@ export async function serve(opts, env, port, fixed) {
     })
   }
   const revocations = setInterval(() => {
-    for (const [id, entry] of hosts.children)
-      if (entry.native && !trustedNative(id, entry.code)) hosts.stop(id)
+    for (const p of extensions()) if (p.running?.() && !p.consent.allowed()) {
+      router.revoke(p)
+      p.host.suspend()
+    }
   }, 1000).unref()
   server.on('close', () => {
+    transfer.closeWatches()
+    events.close()
+    mounted.close()
     clearInterval(revocations)
     review.cancel()
-    trust.close()
     providers.refresh([])
     control.close()
     const closing = plugins.filter((p) => p.active)
-    for (const plugin of closing) if (plugin.runtime === 'native') hosts.stop(plugin.id)
     plugins = []
     for (const plugin of closing)
       void activated
@@ -1387,6 +1642,10 @@ export async function serve(opts, env, port, fixed) {
       server.listen(port, '127.0.0.1')
     })
     if (!result) {
+      server.on('upgrade',(req,socket,head)=>{if(!routeHost(req,socket,head))socket.destroy()})
+      listeningHost=server
+      try { for(const p of extensions())await bindHost(p);server.once('close',closeHosts) }
+      catch (error) { closeHosts(); server.close(); throw error }
       // Reconcile only this connected folder after binding the port. Never opt it in.
       reconcileDiscovery()
       try {
@@ -1411,6 +1670,7 @@ export async function serve(opts, env, port, fixed) {
       }
       return {
         server,
+        closeHosts,
         prepareGuide,
         hasLayout: plugins.some(p => p.active && p.contributions.some(c => c.slot === 'shell.root' && c.render)),
         hosts,

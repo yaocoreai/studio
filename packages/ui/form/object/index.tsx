@@ -1,6 +1,6 @@
 import type { FieldValues } from 'react-hook-form'
 import { useFormContext } from 'react-hook-form'
-import { SquarePen } from 'lucide-react'
+import { GlyphSquarePen as SquarePen } from '../../glyphs'
 import { useCompositeAgentControl } from '../composite-agent'
 
 import {

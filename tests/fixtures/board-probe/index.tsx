@@ -5,9 +5,9 @@ import {
   useExtensionServices,
   useExtensionEvent,
   type Item,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { Button } from '@studio/ui'
-import manifest from './plugin.json'
+import {studio as manifest} from './package.json'
 
 function check(ok: unknown, message: string) {
   if (!ok) throw Error(message)
@@ -35,28 +35,15 @@ function Probe({ item }: { item: Item }) {
   const limited = !manifest.permissions.includes('project.info.read')
   const log = (key: string, value: string) => record((prev) => ({ ...prev, [key]: value }))
   const failed = (e: unknown) => fail(e instanceof Error ? e.message : String(e))
-  const status = () => api.call('document.get-project-status', { project })
-  const board = () => api.call('document.get-board', { project })
-  const tasks = () => api.call('document.list-tasks', { project })
-  const summary = () => api.call('document.get-board-summary', { project })
+  const board = () => api.call('canvas.get-board', { project })
+  const tasks = () => api.call('canvas.list-tasks', { project })
+  const summary = () => api.call('canvas.get-board-summary', { project })
   useExtensionEvent(
-    'document.status-changed',
-    () =>
-      status()
-        .then((r) => log('status', r.status))
-        .catch(failed),
-    (e) =>
-      limited && e instanceof Error && e.message === 'PERMISSION_DENIED'
-        ? log('status', 'denied')
-        : failed(e),
-    { project },
-  )
-  useExtensionEvent(
-    'document.project-changed',
+    'canvas.project-changed',
     () =>
       api
-        .call('document.get-project', { project })
-        .then((r) => log('project', r.status))
+        .call('canvas.get-project', { project })
+        .then((r) => log('project', r.title))
         .catch(failed),
     (e) =>
       limited && e instanceof Error && e.message === 'PERMISSION_DENIED'
@@ -65,7 +52,7 @@ function Probe({ item }: { item: Item }) {
     { project },
   )
   useExtensionEvent(
-    'document.board-changed',
+    'canvas.board-changed',
     () =>
       summary()
         .then((r) => log('board', r.total + '/' + r.completed))
@@ -74,7 +61,7 @@ function Probe({ item }: { item: Item }) {
     { project },
   )
   useExtensionEvent(
-    'document.task-changed',
+    'canvas.task-changed',
     () =>
       tasks()
         .then((r) =>
@@ -85,7 +72,7 @@ function Probe({ item }: { item: Item }) {
     { project },
   )
   useExtensionEvent(
-    'document.completion-changed',
+    'canvas.completion-changed',
     () =>
       summary()
         .then((r) => log('completed', String(r.completed)))
@@ -96,24 +83,16 @@ function Probe({ item }: { item: Item }) {
   async function run() {
     wait(true)
     try {
-      const { revision, columns } = await api.call('document.list-columns', { project })
+      const { revision, columns } = await api.call('canvas.list-columns', { project })
       check(columns.map((c) => c.id).join(',') === 'todo,in-progress,done', 'columns')
       const create = { project, columnId: 'todo', title: 'Draft', expectedRevision: revision }
       if (limited) {
-        check(!(await api.canCall('document.get-board')), 'board permission')
-        await rejects(board(), 'PERMISSION_DENIED')
-        await rejects(status(), 'PERMISSION_DENIED')
+        check(await api.canCall('canvas.get-board'), 'board permission')
+        check((await board()).tasks.length === 0, 'read board')
+        await rejects(api.call('canvas.get-project', { project }), 'PERMISSION_DENIED')
+        await rejects(api.call('canvas.create-task', create), 'PERMISSION_DENIED')
         await rejects(
-          api.call('document.set-project-status', {
-            project,
-            status: 'done',
-            expectedRevision: 'new',
-          }),
-          'PERMISSION_DENIED',
-        )
-        await rejects(api.call('document.create-task', create), 'PERMISSION_DENIED')
-        await rejects(
-          actions.run('document.delete-task', {
+          actions.run('canvas.delete-task', {
             path: project,
             id: 'missing',
             expectedRevision: revision,
@@ -123,37 +102,26 @@ function Probe({ item }: { item: Item }) {
         check((await tasks()).tasks.length === 0, 'read')
         next('Restricted')
       } else if (step === 'Check') {
-        const initial = await status()
-        check(initial.status === 'todo' && (await board()).status === initial.status, 'initial')
-        const set = (value: string) =>
-          api.call('document.set-project-status', {
-            project,
-            expectedRevision: initial.revision,
-            status: value,
-          })
-        await rejects(set('Unknown'), 'INVALID_INPUT')
-        await set('in-progress')
-        await rejects(set('done'), 'VERSION_CONFLICT')
         const current = await board()
-        check(current.status === 'in-progress' && current.revision !== revision, 'project/board')
+        check(!('status' in current) && current.revision === revision, 'board revision')
         next('Create')
       } else if (step === 'Create') {
         await rejects(
-          api.call('document.create-task', { ...create, title: '  ' }),
+          api.call('canvas.create-task', { ...create, title: '  ' }),
           'INVALID_INPUT',
         )
         await rejects(
-          api.call('document.create-task', { ...create, columnId: 'unknown' }),
+          api.call('canvas.create-task', { ...create, columnId: 'unknown' }),
           'INVALID_INPUT',
         )
-        const { id } = await api.call('document.create-task', create)
+        const { id } = await api.call('canvas.create-task', create)
         setTask(id)
         check(
-          (await api.call('document.get-task', { project, id })).task.title === 'Draft',
+          (await api.call('canvas.get-task', { project, id })).task.title === 'Draft',
           'create',
         )
         await rejects(
-          api.call('document.update-task', {
+          api.call('canvas.update-task', {
             project,
             id,
             title: 'Stale',
@@ -165,24 +133,24 @@ function Probe({ item }: { item: Item }) {
       } else if (step === 'Update') {
         const args = { project, id: task, expectedRevision: revision }
         await rejects(
-          api.call('document.update-task', { ...args, title: '  ' }),
+          api.call('canvas.update-task', { ...args, title: '  ' }),
           'INVALID_INPUT',
         )
         await rejects(
-          api.call('document.move-task', { ...args, columnId: 'other' }),
+          api.call('canvas.move-task', { ...args, columnId: 'other' }),
           'INVALID_INPUT',
         )
-        const saved = await api.call('document.update-task', {
+        const saved = await api.call('canvas.update-task', {
           ...args,
           title: 'Review',
           notes: 'Sample',
         })
-        await api.call('document.move-task', {
+        await api.call('canvas.move-task', {
           ...args,
           expectedRevision: saved.revision,
           columnId: 'in-progress',
         })
-        const found = await api.call('document.list-tasks', {
+        const found = await api.call('canvas.list-tasks', {
           project,
           query: 'Review',
           columnId: 'in-progress',
@@ -191,21 +159,21 @@ function Probe({ item }: { item: Item }) {
         check(found.tasks.length === 1 && found.tasks[0].notes === 'Sample', 'filter')
         next('Complete')
       } else if (step === 'Complete') {
-        await api.call('document.complete-task', {
+        await api.call('canvas.complete-task', {
           project,
           id: task,
           expectedRevision: revision,
         })
-        check((await summary()).completed === 1 && (await status()).status === 'in-progress', 'complete')
+        check((await summary()).completed === 1, 'complete')
         next('Delete')
       } else if (step === 'Verify') {
-        await rejects(api.call('document.get-task', { project, id: task }), 'NOT_FOUND')
+        await rejects(api.call('canvas.get-task', { project, id: task }), 'NOT_FOUND')
         const final = await board()
-        check(final.tasks.length === 0 && final.status === 'done', 'final state')
+        check(final.tasks.length === 0 && !('status' in final), 'final state')
         next('Verified')
       } else if (step === 'Delete') {
         const request = (expectedRevision: string) =>
-          actions.run('document.delete-task', {
+          actions.run('canvas.delete-task', {
             path: project,
             id: task,
             expectedRevision,

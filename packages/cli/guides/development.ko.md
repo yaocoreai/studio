@@ -5,6 +5,34 @@ description: Studio 플러그인을 개발, 디버깅 및 패키징하고 슬롯
 
 # 플러그인 개발
 
+## 설계 원칙과 구현 위치 결정
+
+파일과 디렉터리는 리소스이며 플러그인이 용도를 정의합니다. Markdown, HTML, JSON을 우선 사용합니다. 선택적 뷰어가 없어도 권한과 필터가 허용하는 범위에서 기본 탐색을 유지합니다.
+
+1. OS, 브라우저, npm과 기존 프로젝트 의존성을 먼저 활용합니다. 복잡한 앱은 독립적으로 실행하고 컴포넌트, 서비스 또는 프록시로 연결합니다.
+2. 데이터와 쓰기 규칙을 관리하는 플러그인을 확장합니다. Dashboard는 위젯을 배치하고 CX는 작업을 표시하고 카드를 이동합니다.
+3. 기능을 독립적으로 비활성화해야 할 때 플러그인을 분리합니다.
+4. 공개 계약을 재사용합니다. 새 계약은 제공자와 사용자의 구체적인 요구가 있을 때만 만들고 권한, 오류, 제공자가 없을 때의 동작을 기록합니다.
+5. 범용 확장 기능이 부족한 경우에만 이유를 밝히고 코어를 변경합니다. 업무 규칙과 플러그인 ID는 코어에 넣지 않습니다.
+
+기본 제공자를 끄고 같은 권한을 가진 독립 플러그인으로 공개 SDK를 통한 대체, 접근 거부, 제거 시 정리를 검증합니다. 대체가 불가능하면 설계상 원인을 조사합니다.
+
+## 실행 방식과 적용 범위
+
+현재 폴더는 `stu .`으로 엽니다. `stu client list`로 확인하고 `stu client use ID`로 선택한 뒤 `stu client start`로 실행합니다. 저장된 폴더는 `stu launcher list`, 실행 중인 세션은 `stu status --all --json`으로 확인합니다. 프로젝트 스크립트는 `stu run NAME`으로 실행합니다. `stu .` 실행 후 같은 폴더에서 `stu proxy list`를 실행합니다. 서비스는 `npm run dev`로 시작합니다. 프로젝트 의존성은 자동 설치하지 않습니다.
+
+프로젝트 패키지는 package.json의 studio.plugins에 선언하고 `stu list --json`으로 확인합니다. `stu extension create ID --local --json`이 반환한 소스 경로를 편집합니다. 배포 상태는 사용자 폴더에 저장됩니다. 네이티브 클라이언트는 사용자 범위에서만 등록하고 코드를 검토합니다. 클라이언트 승인은 `stu client revoke ID`, 폴더 신뢰는 `stu trust revoke .`으로 취소합니다.
+
+clientView로 화면을 등록하고 clientSessions로 세션을 찾은 뒤 navigateTo로 전환합니다. 서명된 제품에서 createClient(product, sdk)는 네이티브 창을 여는 openSession(session)을 반환할 수 있습니다. launchUrl 티켓은 공개하지 마세요. Studio 저장소에서 `npm run test:mac:orbit`으로 독립 클라이언트를 검증합니다.
+
+모든 폴더에서 `studio .`을 실행할 수 있습니다. package.json의 studio 필드에서 plugins 및 applications를 선택적으로 선언합니다. 기존 명령은 `studio run dev`, 로컬 소스는 `studio link ./tools/outline`을 사용합니다. 신뢰한 코드는 사용자 권한으로 실행됩니다. 계약 전용 플러그인은 contractNamespace를 선언할 수 있습니다. 가상 리소스의 경계는 !/입니다.
+
+계약 전용 플러그인(`contracts`)은 플러그인 계약에 표시합니다. 한 종류의 슬롯(`ui.languages`, `ui.themes`, `ui.icons`, `ui.fonts`)에만 기여하는 팩은 모양에서 관리합니다. 같은 슬롯의 여러 항목은 한 팩으로 집계합니다. 설정, 실행 코드 또는 여러 기능이 있는 플러그인은 사이드바에 남습니다. 비활성화된 팩도 검색하거나 `pluginId`를 지정한 `layout.open-settings`로 열 수 있습니다.
+
+기본 프리셋의 모든 플러그인은 `package.json`에 `studio.description`을 지정해야 합니다. 외부 플러그인에서는 선택 사항입니다. 사용자가 할 수 있는 일을 짧은 영어 한 문장으로 설명하고 그 문장을 키로 사용해 영어를 포함한 모든 언어 팩에 번역을 추가합니다. 설정의 도구 설명, 검색, 상세 화면에서 공유하며 사용 절차와 스킬 요약은 별도로 관리합니다.
+
+package.json에서 `skill`로 가이드를 선언합니다. `"proactiveSkill": true`를 추가하면 AI 스킬에 스위치가 표시되며 사용자가 프로젝트 지침에 요약을 포함할지 선택할 수 있습니다.
+
 검토 후 `studio extension deploy ID --yes --json`을 실행합니다. 미리보기만 필요하면 `studio extension dev ID --yes --json`을 사용합니다. 신뢰한 일반 로컬 빌드는 자동 실행됩니다. 요청할 때만 승인합니다. Mac 앱에는 터미널이 필요하지 않습니다. 비밀번호를 요청하지 마세요. 미리보기는 교체, 같은 ID 배포 또는 종료 시까지 유지됩니다. 연결된 탭에서 `studio open PATH --verify --json`으로 뷰의 가시성 보고를 확인하고 상호작용은 별도로 테스트하세요.
 
 기본 범위는 프로젝트입니다. 승인 전에 소스와 종속 항목을 검토하세요.
@@ -20,33 +48,26 @@ description: Studio 플러그인을 개발, 디버깅 및 패키징하고 슬롯
 
 explorer.canvas와 explorer.difference는 탭 아래에 단일 보기를 표시합니다. 파일 내용은 전달되지 않습니다. 자체 권한으로 탭과 파일을 조회하세요.
 
-제목 위치는 `item.fragment`로, 반복 이동은 `item.navigationId`로 확인합니다. 두 값을 저장하지 마세요. 내부 링크 전달에는 resource.links 권한이 필요합니다.
+제목 위치는 `item.fragment`로, 반복 이동은 `item.navigationId`로 확인합니다. 두 값을 저장하지 마세요.
 
-## 개인용 및 프로젝트용 개발
+`project.types`에 `linkFiles: true`를 선언하면 프로젝트에서 파일 링크를 엽니다. `item.linkedFile`과 `item.navigationId`는 이동할 때만 사용하고 저장하지 않습니다.
 
-개인용은 `--global`과 `~/.studio/plugins/outline`, 프로젝트용은 `--local`과 `./.studio/plugins/outline`을 사용합니다. 작업 공간 루트에서 실행하세요. 기존 소스는 생성 단계를 건너뛰고 dev와 deploy에 경로를 전달하세요. 소스, 의존성, 권한과 대상을 확인한 뒤에만 `--yes`를 사용하세요. 미리보기는 실제 작업 공간에 접근하므로 가상 데이터로 테스트하세요. 요청한 경우에만 배포하세요.
+## UI 디자인 패턴
 
-`studio extension store list`로 용량과 참조를 확인하고 `studio extension store prune --dry-run`으로 미리 본 후 `studio extension store prune`으로 직접 정리합니다.
+`@studio/ui`와 테마 변수를 사용합니다. 모양 설정에서 컴포넌트 표시를 켜고 디자인 패턴을 엽니다. `studio docs ui PreferenceRow --json`으로 속성을 확인합니다.
 
-```sh
-studio extension create outline --local
-npm --prefix ./.studio/plugins/outline install
-studio extension dev outline --local --dry-run
-studio extension dev outline --local --yes
-# Ctrl+C
-npm --prefix ./.studio/plugins/outline run typecheck
-studio extension deploy outline --local --dry-run
-studio extension deploy outline --local --yes
-studio extension info outline --local
-```
+- `SettingsExample`. `settings.content`에서 `PreferenceGroup`으로 관련 설정을 묶습니다. 적용 범위는 `description`, 각주는 `footer`에 둡니다. 스위치는 `PreferenceSwitch`, 왼쪽 설명과 오른쪽 컨트롤은 `PreferenceRow`, 조밀한 목록은 `compact`를 사용합니다.
+- `ResultsExample`. 로딩 중에는 `LoadingState`, 오류에는 복구 동작이 있는 `ErrorState`, 성공했지만 결과가 없을 때만 `EmptyState`를 사용합니다. `Disclosure` 안에서는 `compact`를 사용합니다. 영역 상태는 `ViewState`, 필드 피드백은 `InlineMessage`로 표시합니다. 화면이 닫히면 진행 중인 작업을 정리합니다.
+- 쉼표로 구분한 이름은 `TagInput`의 `value`와 `onChange`로 관리합니다. Enter, 쉼표, 여러 줄 붙여넣기로 태그를 추가하고 저장 전 입력 중인 값도 검증하세요.
+- `ActionsExample`. `Button`의 주요 동작에는 `primary`, 단독 동작에는 `outline`, 도구 모음에는 `ghost`를 사용합니다. `IconButton`에 레이블을 지정하고 삭제는 `ConfirmDialog`로 확인합니다. 좁은 행에서 독립 버튼의 긴 번역 문구를 줄바꿈하려면 `<Button variant="outline" wrap>`을 사용하세요.
 
-빌드 오류 복구 및 저장하지 않은 편집 내용을 확인하세요. 권한 변경 시 다시 검토하고 미리보기를 재시작하세요. 업데이트에도 deploy를 사용합니다. 로컬 사용에는 공개가 필요 없습니다.
+문구를 번역하고 키보드, 포커스 복귀, 좁은 화면, 밝고 어두운 테마, 읽기 전용 및 공급자 부재를 확인합니다. 색상이나 호버에만 의존하지 않습니다.
 
 ## 구현과 배포
 
-1. 슬롯 제공자, 기여 ID, 입력, 권한을 검사하는 위치, 의존성이 없을 때의 동작을 확인합니다. `docs/runtime.ax/index.mdx`, 공개 SDK와 제공자의 매니페스트를 확인합니다. 고유한 ID를 사용하고 공식 프리셋은 그대로 유지합니다.
-2. [명령 플러그인 템플릿](templates/command-ko/plugin.json) 폴더를 복사하고 패키지 이름, ID, 제목 및 명령을 바꿉니다. `package.json`의 `studio.manifest`를 `plugin.json`으로 지정하고 두 버전을 일치시킵니다. 필요한 권한과 서비스만 선언합니다.
-3. `contributes.slots`에 화면을 등록합니다. 홈 카드는 `dashboard.widgets`, 설정은 `settings.content`를 사용합니다. 공개 화면을 교체하려면 동일한 슬롯과 기여 ID에 `render`를 true로 설정하고 별도로 권한을 요청합니다. React 화면에는 `@studio/ui`와 `@studio/sdk`를 사용합니다. `entry`와 `viewBundle`을 선언하고 등록 순서를 매니페스트와 맞춘 후 개발 의존성을 설치하고 `studio extension build <dir>`을 실행합니다. 프로젝트 플러그인은 `studio extension create <id>`로 생성합니다.
+1. 슬롯 제공자, 기여 ID, 입력, 권한을 검사하는 위치, 의존성이 없을 때의 동작을 확인합니다. `docs/runtime.mx/en.mdx`, 공개 SDK와 제공자의 매니페스트를 확인합니다. 고유한 ID를 사용하고 공식 프리셋은 그대로 유지합니다.
+2. [명령 플러그인 템플릿](templates/command-ko/package.json) 폴더를 복사하고 패키지 이름, ID, 제목 및 명령을 바꿉니다. `package.json` 최상위에 name과 version을 작성하고 플러그인 설정은 studio에 넣습니다. 필요한 권한과 서비스만 선언합니다.
+3. `contributes.slots`에 화면을 등록합니다. 홈 카드는 `dashboard.widgets`, 설정은 `settings.content`를 사용합니다. 공개 화면을 교체하려면 동일한 슬롯과 기여 ID에 `render`를 true로 설정하고 별도로 권한을 요청합니다. React 화면에는 `@studio/ui`와 `@studio/sdk/react`를 사용합니다. `entry`와 `viewBundle`을 선언하고 등록 순서를 매니페스트와 맞춘 후 개발 의존성을 설치하고 `studio extension build <dir>`을 실행합니다. 프로젝트 플러그인은 `studio extension create <id>`로 생성합니다.
 4. 호스트 파일 서비스와 필터를 사용하고 검증 실패 시 접근을 거부합니다. 다른 플러그인의 DOM, 내부 코드 또는 디스크에 직접 접근하지 않습니다. 비활성화 시 구독, 화면, 타이머 및 작업을 정리합니다.
 5. `npm pack --dry-run`으로 확인 후 `npm pack`을 실행합니다. 임시 HOME과 작업 공간에서 `studio extension install ./package.tgz --local`과 `studio doctor`을 실행합니다. 승인 전후, 선택적 의존성 누락, 반복 활성화, 제거 후 복구, 좁은 화면을 검사합니다. 명시적인 요청이 있을 때만 게시합니다.
 
@@ -93,7 +114,7 @@ studio docs ui ViewerSwitcher --json
 
 플러그인별 설정, 캐시 및 데이터에는 `pluginStorage(useStudio(), area)`를 사용합니다. 호스트가 위치와 소유자를 결정합니다. 자격 증명을 저장하지 마세요.
 
-`config | cache | data` · `services: ["pluginStorage"]` · `permissions: ["plugin.storage.read", "plugin.storage.write"]` · `studio docs sdk pluginStorage --json`
+`config | cache | data` · `services: ["pluginStorage"]` · `studio docs sdk pluginStorage --json`
 
 ## 프로젝트 식별과 뷰어 기능
 
@@ -106,41 +127,36 @@ studio docs ui ViewerSwitcher --json
 ]
 ```
 
-### .ax 프로젝트 및 작업 상태
+### CX · 보드 작업
 
-프로젝트 상태는 `index.json`의 `project.status`에만 저장하며 생성 양식, 설정 및 카드에서 공유합니다. 작업의 `column`은 고정된 세 열 중 하나입니다. 작업을 이동해도 프로젝트 상태는 바뀌지 않습니다.
+CX는 대시보드에 미완료 작업을 표시합니다. 캔버스 이름을 누르면 캔버스가 열리고 제목을 누르면 카드로 이동합니다. 상태를 바꾸면 카드가 이동하며 완료된 작업은 목록에서 사라집니다.
+
+작업 상태는 카드의 `column`에만 기록합니다. `canvas.get-board`에는 `project.tasks.read`가 필요하며 쓰기에는 `project.tasks.write`와 index.json의 최신 리비전이 필요합니다. 변경 시 다시 읽고 삭제는 `get-task`로 확인하세요.
 
 `todo` · `in-progress` · `done`
 
-고정 열 ID는 이름과 완료 표시보다 우선합니다. 프로젝트 상태를 인식할 수 없으면 카드와 SDK는 파일을 변경하지 않고 기본값을 표시합니다. 프로젝트 설정을 저장하기 전에 유효한 상태를 선택하세요.
-
-`document.get-board`에는 `project.tasks.read`와 `project.info.read`가 필요합니다. status는 프로젝트 상태이고 revision은 보드용입니다. 상태 변경에는 get-project-status의 revision을 사용하세요.
-
-작업 조회는 `project.tasks.read`로 `list-tasks` 또는 `get-board-summary`를 사용합니다. 작업 변경에는 `project.tasks.write`도 필요합니다. 상태 변경에는 `project.info.read`와 `project.info.write`가 필요합니다. 초기값을 읽고 프로젝트와 보드 변경을 각각 구독한 뒤 알림이 오면 다시 읽으세요. 열린 보드에서 삭제를 요청하면 true는 접수만 의미합니다. 취소 시 작업은 유지됩니다. `get-task`로 확인하세요.
-
 ```tsx
-useExtensionEvent('document.status-changed', refreshStatus, onError, { project })
-useExtensionEvent('document.board-changed', refreshTasks, onError, { project })
+useExtensionEvent('canvas.board-changed', refreshTasks, onError, { project })
 const actions = useExtensionActions()
-const requestDelete = () => actions.run('document.delete-task', {
+const requestDelete = () => actions.run('canvas.delete-task', {
   path: project, id, expectedRevision: board.revision,
 })
 ```
 
 ## 필요한 기능만 조회
 
-studio docs service document.list-tasks --json 명령으로 계약을 확인합니다. consumes에 전체 ID를 선언하고 필요한 permissions만 요청합니다. useExtensionEvent 알림 후 다시 읽고 저장 시 expectedRevision을 전달합니다. 독립 프로젝트에서 타입과 권한 거부를 검증합니다.
+studio docs service canvas.list-tasks --json 명령으로 계약을 확인합니다. consumes에 전체 ID를 선언하고 필요한 permissions만 요청합니다. useExtensionEvent 알림 후 다시 읽고 저장 시 expectedRevision을 전달합니다. 독립 프로젝트에서 타입과 권한 거부를 검증합니다.
 
 ## 마인드맵 뷰어 API
 
 파일은 프로젝트 폴더용 mindmap, XMind·FreeMind·OPML용 mindmap.exchange, Markdown 선택 뷰어 mindmap.markdown을 제공합니다. 폴더 선언을 조회하려면 dir을 true로 설정하세요. 열기 전에 실제 프로젝트 유형과 권한을 확인하세요.
 
-사용하는 API만 `consumes`에 선언합니다. `files.list-formats`, `files.list-viewers`, `files.detect-format` 및 `files.viewers-changed` 이벤트는 기본적으로 파일을 대상으로 합니다. 폴더에는 `{ "dir": true }`를 전달합니다. 확장자는 후보만 알려 줍니다. `explorer.projects.read` 권한으로 `explorer.list-projects`를 호출하여 `projectType`이 `files:mindmap`이고 진입점이 `map.json`인 프로젝트를 확인합니다. 같은 확장자의 파일과 빈 폴더는 제외됩니다. `files.get-capabilities`는 권한을 부여하지 않습니다. 사용자 조작 시에만 `explorer.tabs.run` 및 `read` 권한으로 `explorer.open-with`를 호출합니다. 외부 형식은 사본으로 변환해 편집합니다. `mindmap`을 플러그인 ID로 사용하거나 매핑을 직접 변경하지 마세요.
+사용하는 API만 `consumes`에 선언합니다. `files.list-formats`, `files.list-viewers`, `files.detect-format` 및 `files.viewers-changed` 이벤트는 기본적으로 파일을 대상으로 합니다. 폴더에는 `{ "dir": true }`를 전달합니다. 확장자는 후보만 알려 줍니다. `explorer.projects.read` 권한으로 `explorer.list-projects`를 호출하여 `projectType`이 `files:mindmap`이고 진입점이 `map.json`인 프로젝트를 확인합니다. 같은 확장자의 파일과 빈 폴더는 제외됩니다. `files.get-capabilities`는 권한을 부여하지 않습니다. 사용자 조작 시에만 `read` 권한으로 `explorer.open-with`를 호출합니다. 외부 형식은 사본으로 변환해 편집합니다. `mindmap`을 플러그인 ID로 사용하거나 매핑을 직접 변경하지 마세요.
 
 ```json
 {
   "consumes": ["files.detect-format", "files.get-capabilities", "explorer.open-with"],
-  "permissions": ["explorer.tabs.run", "read"]
+  "permissions": ["read"]
 }
 ```
 
@@ -156,16 +172,17 @@ const openOutline = () => actions.run('explorer.open-with', {
 
 ## 중첩 iframe의 전역 대화 상자
 
-아래 필드를 `plugin.json`에 병합합니다. 사용자 동작으로 `@studio/ui`의 `GlobalPrompt`를 열고 `onConfirm`, `onCancel`, `onError`에서 닫습니다.
+아래 필드를 `package.json`에 병합합니다. 사용자 동작으로 `@studio/ui`의 `GlobalPrompt`를 열고 `onConfirm`, `onCancel`, `onError`에서 닫습니다.
 
 ```json
 {
-  "consumes": ["layout.show-prompt"],
-  "permissions": ["layout.prompts.run"]
+  "studio": { "consumes": ["layout.show-prompt"] }
 }
 ```
 
-`@studio/sdk`의 `useExtensionActions()`로 `layout.show-prompt`를 호출하면 `confirmed`, `value`, `choice`를 받습니다. 취소와 권한 거부를 구분하고 한 번에 하나만 요청합니다. 암호, 토큰, 보호된 원문은 보내지 마세요.
+기본 레이아웃 예제입니다. 다른 공급자의 작업 ID 또는 버전이 있는 계약을 `studio.consumes`에 선언하고 `GlobalPrompt.action` 또는 `ViewerSwitcher.settingsAction`에 전달하세요.
+
+`@studio/sdk/react`의 `useExtensionActions()`로 `layout.show-prompt`를 호출하면 `confirmed`, `value`, `choice`를 받습니다. 취소와 권한 거부를 구분하고 한 번에 하나만 요청합니다. 암호, 토큰, 보호된 원문은 보내지 마세요.
 
 ## 리소스 생성 및 변환
 
@@ -239,7 +256,7 @@ explorer.get-create-schema 결과를 JSON.parse로 읽고 @studio/ui의 SchemaFo
 
 ```tsx
 import { useState } from 'react'
-import { useExtensionServices, useData } from '@studio/sdk'
+import { useExtensionServices, useData } from '@studio/sdk/react'
 import { Button, SchemaForm } from '@studio/ui'
 
 function CreateMap() {
@@ -289,28 +306,9 @@ const importMap = () => services.call('explorer.import-resource', {
 
 ## 다국어 문서
 
-기본 영어 문서 index.mdx 옆에 index-zh.mdx 또는 index-zh-CN.mdx를 추가하세요. 플러그인 설정의 인터페이스 언어 따르기는 기본으로 켜져 있으며 지역 언어, 기본 언어, 원본 순으로 선택합니다. 끄면 원본을 사용합니다. 유효한 플러그인 경로가 index.json의 entry보다 우선합니다. docs/home.mdx에는 docs/home-ko.mdx를 사용하세요. MDX만 지원하며 자동 번역하지 않습니다. 표시된 파일을 편집하고 명시한 경로와 원래 설정을 유지하세요. 캔버스, 보드, 자료를 공유하고 모든 언어를 함께 내보냅니다.
+CX는 무한 캔버스와 작업 보드로 구성됩니다. 처음에는 전체를 표시하고 이후에는 위치와 배율을 복원합니다. 하위 폴더에도 CX를 중첩할 수 없습니다. File 노드의 `props.src`를 `./Manual.mx`로 지정하세요.
 
-`followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
-
-```json
-{
-  "permissions": ["read", "project.info.read"],
-  "consumes": ["document.list-document-languages", "document.resolve-document-entry"]
-}
-```
-
-```ts
-const api = useExtensionServices()
-const project = 'Demo.ax'
-const variants = await api.call('document.list-document-languages', { project })
-const { base, entry, language, matchedLanguage, following } =
-  await api.call('document.resolve-document-entry', { project })
-```
-
-언어 따르기를 끄면 원본이 표시됩니다. 편집 내용을 저장한 뒤 전환하며 직접 연 파일의 경로는 유지됩니다. 자동 선택에는 src 없는 Program 노드를 쓰고 원본은 유지하세요. index-zh-CN.mdx와 index-zh_CN.mdx처럼 같은 언어의 후보가 여러 개면 해당 언어를 건너뜁니다.
-
-언어 따르기가 꺼져도 list-document-languages는 프로젝트 상대 경로를 반환합니다. resolve-document-entry의 matchedLanguage가 빈 문자열이면 원본입니다. 두 서비스는 메타데이터만 제공합니다. 편집 시작 시점의 경로와 버전으로 저장하세요.
+`Manual.mx/`에 `ko.md`, `en.mdx` 등을 직접 저장합니다. 설정 파일이나 전용 리소스 폴더는 필요 없습니다. 수동 선택, 인터페이스 언어, 동일 언어와 문자 체계, 이름순으로 읽을 수 있는 첫 언어 파일 순으로 선택합니다. CX와 MX는 디렉터리 전용입니다.
 
 ## 단축키
 
@@ -322,10 +320,87 @@ contributes.keybindings에 플러그인 ID로 시작하는 ID, title, keys, scop
 
 Plugin authorization · `studio docs sdk useAuthorization --json` · `useEncryption()` · `useSecrets()` · `usePrivacy()` · `privacy.authorize.run` · `privacy.prepare-grant` + `privacy.approve-grant`
 
-macOS에서 요청 시에만 `studio app install`을 실행하세요. 처음 실행하거나 기본 폴더가 없으면 폴더를 선택하세요. `studio`로 추가하고 사이드바에서 직접 전환하세요. 테스트에는 `--no-open`을 사용하세요.
+요청 시에만 `studio launcher install`을 실행합니다. `stu`는 도움말, `stu .`는 브라우저를 엽니다. Launcher에서 폴더를 선택합니다.
 
-`studio app start --window -w .`은 WebKit 창을 열고 `--browser`는 브라우저를 엽니다. `studio app status`의 주소로 독립 페이지를 열 수 있습니다.
+`studio launcher start --window -w .`은 WebKit 창을 열고 `--browser`는 브라우저를 엽니다. `studio launcher status`의 주소로 독립 페이지를 열 수 있습니다.
 
 `studio status --all --json`으로 인스턴스를 확인하고 필요하면 `-p PORT`로 선택하세요. `studio open "docs/report.md" --no-open --json`의 `resources[0].url`을 Codex 내장 브라우저에서 열어 실제 화면을 확인하세요. 기존 탭은 바뀌지 않습니다. 재시작 후에는 링크를 다시 받으세요.
 
 뷰의 표시 상태는 `useViewLifecycle()`로 확인하고 민감하지 않은 조회 결과는 `useQuery`로 재사용합니다. 제공자는 `useExtensionEvents().emit`으로 선언한 변경을 알립니다. 구독자는 `consumes`에 ID를 선언하고 `invalidateOn`을 지정합니다.
+
+## 프로젝트 개인정보 보호
+
+project.types의 선택 항목 `resourceCapabilities["privacy.resource"]`로 바로 아래 파일의 작업을 지정합니다. children은 한 단계 아래 프로젝트의 규칙에 위임합니다. 선언하지 않으면 프로젝트 개인정보 메뉴가 숨겨집니다. 개별 파일 명령은 독립적입니다.
+
+```json
+{
+  "slot": "project.types",
+  "id": "book",
+  "match": {
+    "dir": true,
+    "extensions": [
+      ".book"
+    ]
+  },
+  "resourceCapabilities": {
+    "privacy.resource": {
+      "version": 1,
+      "options": {
+        "rules": [
+          {
+            "names": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact"
+            ]
+          },
+          {
+            "extensions": [
+              ".md",
+              ".mdx"
+            ],
+            "exclude": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact",
+              "encrypt",
+              "decrypt"
+            ]
+          }
+        ],
+        "children": [
+          "multilingual:mx"
+        ]
+      }
+    }
+  }
+}
+```
+
+contracts에서 계약을 정의하고 provides의 implements로 구현합니다. consumes에 계약 ID와 버전을 지정합니다. 설정에서 제공자를 변경할 수 있습니다.
+
+`studio docs contracts --json`
+
+ctx.provide(name, binding, version)은 선택한 공급자를 따릅니다. JS, MJS, TS 및 web.transform은 stu preview open용 mount(root)를 내보낼 수 있습니다.
+
+DOM 뷰는 @studio/sdk 및 @studio/sdk/dom을, React 훅은 @studio/sdk/react를 사용합니다. runtime server와 system.native.run을 선언한 npm 패키지는 stu . 에서 개별 승인 후 사용자 권한으로 실행됩니다. stu trust revoke . 실행 후 다시 시작해 승인을 취소합니다.
+
+`stu extension create sample --dom`으로 React가 필요 없는 DOM 플러그인을 만듭니다.
+
+stu host use 패키지로 전역 npm 호스트를 선택합니다. 기존 인증기로 승인한 뒤 다시 시작하세요. 모든 프로젝트에 전체 권한이 부여됩니다.
+
+`stu host list` · `stu host remove ID`
+
+기본적으로 운영체제 인증을 사용합니다. 설정에서 별도 비밀번호로 변경할 수 있습니다. 보관함은 독립적입니다. 제공자는 capabilities 및 verify를 내보냅니다.
+
+## 번역 범위 확인
+
+`@studio/sdk/react`의 `useTranslation()`에 고정된 영어 키를 전달합니다. 제목, 설명, 확장 항목, 접근성 레이블과 메시지 전체를 번역합니다. `{count}` 등은 번역 후 치환하며 ID와 사용자 데이터는 변경하지 않습니다. 기본 제공 플러그인은 en, zh-CN, de, ja, ko의 `languages/<locale>/package.json`을 갱신합니다. 외부 `ui.languages`는 일부 항목만 재정의할 수 있습니다.
+
+`node --test tests/integration/language.test.mjs tests/integration/translation-coverage.test.mjs`
+
+## ResourceView · CX / MX
+
+CX에는 index.json만 필요하며 자료는 File 노드로 추가합니다. MX는 본문 도구 모음에서 언어를 선택하고 자동 선택으로 돌아가면 설정을 지웁니다. 링크와 저장에는 실제 파일 경로를 사용합니다. 두 플러그인은 독립적입니다. 사용자 정의 뷰는 viewerCapabilities.embed 및 ResourceView의 container, item, presentation.selector, onSelectOption을 사용합니다. inlineToolbar를 선언하면 저장하지 않은 변경 사항을 처리한 후 returnViewResult를 호출합니다. 예제는 tests/fixtures/variant-view에 있습니다.

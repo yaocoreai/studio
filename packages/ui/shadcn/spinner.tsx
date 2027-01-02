@@ -1,5 +1,5 @@
-import { useTranslation } from '@studio/sdk'
-import { Loader2Icon } from 'lucide-react'
+import { useTranslation } from '@studio/sdk/react'
+import { GlyphLoader2Icon as Loader2Icon } from '../glyphs'
 
 import { cn } from './cn'
 

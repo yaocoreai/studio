@@ -15,7 +15,7 @@ Open **Welcome → bridge → Edit**. Select Design and turn on Request review. 
 
 
 - [Bridge](bridge/index.tsx) contributes a dashboard widget and hosts the nested slot.
-- [Probe](probe/index.tsx) contributes both the launcher and a separate workbench overlay. The [manifest](probe/plugin.json) declares the public setting and file access separately from the private action.
+- [Probe](probe/index.tsx) contributes both the launcher and a separate workbench overlay. The [manifest](probe/package.json) declares the public setting and file access separately from the private action.
 
 
 **Settings** saves non-sensitive data to the explorer’s public `probe.profile` setting. **File** creates or updates `probe-profile.json` in the explorer root. Reopen each to compare the saved values. Change the file elsewhere while editing to test conflict handling.

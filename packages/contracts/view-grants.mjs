@@ -1,16 +1,13 @@
 // Only the verified distribution may assign these. Never merge a plugin manifest into this map.
+const defaults = new Set(['shortcuts.hints', 'resource.links', 'clipboard.write', 'activity.receive'])
 const rights = new Set([
-  'native.approve',
+  ...defaults,
   'install.approve',
   'state.read',
   'state.write',
   'commands.send',
   'commands.receive',
-  'shortcuts.hints',
   'activity.send',
-  'activity.receive',
-  'resource.links',
-  'clipboard.write',
   'protection.filter',
   'protection.viewer',
 ])
@@ -23,7 +20,7 @@ export function validateViewGrants(grants, views) {
       throw Error('Invalid view grant owner')
     for (const right of list) {
       if (!rights.has(right)) throw Error('Unknown view grant')
-      if (right === 'native.approve' || right === 'install.approve' || right.startsWith('protection.')) {
+      if (right === 'install.approve' || right.startsWith('protection.')) {
         if (exclusive.has(right)) throw Error('Ambiguous protection role')
         exclusive.add(right)
       }
@@ -32,5 +29,5 @@ export function validateViewGrants(grants, views) {
   return grants
 }
 export function granted(view, right) {
-  return !!view?.active && view.viewGrants?.includes(right) === true
+  return !!view?.active && (defaults.has(right) || view.viewGrants?.includes(right) === true)
 }

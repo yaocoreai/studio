@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { zoomAt, type Point } from '@studio/sdk'
+import { zoomAt, type Point } from '@studio/sdk/react'
 
 export function useMapViewport(dragging: boolean) {
   const board = useRef<HTMLDivElement>(null)

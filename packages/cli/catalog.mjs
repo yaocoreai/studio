@@ -44,6 +44,7 @@ export function interfaces(runtime, base, kind, id) {
   check(
     [
       'slots',
+      'contracts',
       'actions',
       'events',
       'contexts',

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { useStudio, readStream, writeStream } from '@studio/sdk'
+import { useStudio, readStream, writeStream } from '@studio/sdk/react'
 import {
   DialogActions,
+  ConfirmDialog,
   PopoverPanel,
   StatusOverlay,
   Button,
@@ -23,16 +24,7 @@ import {
   ViewerSwitcher,
   Modal,
 } from '@studio/ui'
-import {
-  ChevronDown,
-  Command,
-  Upload,
-  MousePointer2,
-  Info,
-  PanelsTopLeft,
-  FolderOpen,
-  FileText,
-} from 'lucide-react'
+import { GlyphChevronDown as ChevronDown, GlyphCommand as Command, GlyphUpload as Upload, GlyphMousePointer2 as MousePointer2, GlyphInfo as Info, GlyphPanelsTopLeft as PanelsTopLeft, GlyphFolderOpen as FolderOpen, GlyphFileText as FileText } from '@studio/ui'
 
 export function Menus() {
   const t = useLabels(),
@@ -49,7 +41,7 @@ export function Menus() {
         <UI.SelectContent>
           {['one', 'two', 'three'].map((k, i) => (
             <UI.SelectItem key={k} value={k}>
-              {t("Number " + (i + 1) + " items", 'Option ' + (i + 1))}
+              {t('Option {count}').replace('{count}', String(i + 1))}
             </UI.SelectItem>
           ))}
         </UI.SelectContent>
@@ -57,7 +49,7 @@ export function Menus() {
       <MoreMenu
         context
         trigger={
-          <Button onClick={() => s.notice(t('Right-click to open'))}>
+          <Button variant="outline" onClick={() => s.notice(t('Right-click to open'))}>
             <MousePointer2 />
             {t('Context menu')}
           </Button>
@@ -92,9 +84,10 @@ export function Layers() {
   const info = t('Details')
   const [open, setOpen] = useState(false)
   const [hint, setHint] = useState(false)
+  const [review, setReview] = useState(false)
   return (
     <>
-      <Button tooltip={info} onClick={() => s.notice(info)}>
+      <Button variant="outline" tooltip={info} onClick={() => s.notice(info)}>
         <Info />
         {t('Hint')}
       </Button>
@@ -106,6 +99,12 @@ export function Layers() {
       >
         <b>{info}</b>
         <p className="mt-1">Studio UI · shadcn/ui</p>
+        <Button onClick={() => setReview(true)}>{t('Open dialog')}</Button>
+        {review && <ConfirmDialog title={t('Example dialog')} confirm={t('Confirm')}
+          onCancel={() => setReview(false)} onConfirm={() => {
+            setReview(false)
+            s.notice(t('Done'), 'success')
+          }}>{t('Press Esc to return')}</ConfirmDialog>}
       </PopoverPanel>
       <Button aria-pressed={hint} onClick={() => setHint(!hint)}>StatusOverlay</Button>
       {hint && <StatusOverlay>{info}</StatusOverlay>}
@@ -123,7 +122,7 @@ export function Dialogs() {
       <Button variant="primary" onClick={() => show(true)}>
         {t('Open dialog')}
       </Button>
-      <Button onClick={() => commands(true)}>
+      <Button variant="outline" onClick={() => commands(true)}>
         <Command />
         {t('Commands')}
       </Button>

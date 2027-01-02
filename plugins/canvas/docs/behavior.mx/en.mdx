@@ -1,0 +1,42 @@
+# CX canvases and MX documents
+
+Follow links from a Markdown table to a CX topic and an MX document. Repeat visits should reuse the tab and canvas window. Check Unicode paths, cross-project headings and read-only navigation. Workspace links open directly. External files and websites require confirmation.
+
+On the canvas, choose **Arrange windows** next to the zoom controls. Choose **Fit all** to center the view without moving windows, even in read-only mode. Grid, horizontal and vertical layouts preserve window sizes and contents. The canvas centers the result and saves changed positions automatically. Arrangement is disabled in read-only mode and while project files have pending edits.
+
+Create a multilingual document in Explorer. Check that its first Markdown file matches the interface language. Add another language and reopen the project to check the local selection. Choose **Use interface language** to restore automatic selection.
+
+New `.cx` directories contain only `index.json`. The three sections in `index.json` share one revision. Re-read the file after a change before updating another section.
+
+<table>
+  <thead>
+    <tr><th>File or section</th><th>Purpose</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>`index.json` → `project`</td><td>Project identity, title, description, cover</td></tr>
+    <tr><td>`index.json` → `canvas`</td><td>Nodes, positions, dimensions and component data</td></tr>
+    <tr><td>`index.json` → `board`</td><td>Tasks and attachments in three fixed columns (To do, In progress, Done). For custom columns, completed tasks map to Done, the recognized progress column maps to In progress, and remaining tasks go to To do. This takes effect on disk when the board is saved.</td></tr>
+  </tbody>
+</table>
+
+CX shows open tasks on the dashboard. Select the canvas name to open the canvas, the title to locate a card, or the status to move it. Completed tasks leave the list.
+
+Only a task’s `column` records its status. Read `canvas.get-board` with `project.tasks.read`. Writes require `project.tasks.write` and the current index.json revision. Refresh on board changes and verify deletion with `get-task`.
+
+`todo` · `in-progress` · `done`
+
+Use project settings to update the cover and metadata shown in the explorer. If a canvas or board is missing, Studio creates it on first save. Switching languages leaves existing content intact.
+
+MDX opens in a sandboxed preview. Edit the source, save, then return to the preview. Project previews can load relative modules. MDX can import browser packages from the open folder. Detached files have no access to siblings.
+
+To add a canvas component, declare `"canvasNodes": {"example:card": "./Card.mdx"}` in the `project` section of `index.json`. Set the node’s `component` to `example:card` and provide a unique ID, position and size. For example, save this document as `Card.mdx`.
+
+```mdx
+<button onClick={() => props.onChange({ count: (props.data.count || 0) + 1 })}>
+  {props.data.count || 0}
+</button>
+```
+
+Export from the project toolbar. To import, open the new-resource menu in the explorer. Studio v1 ZIP packages use `index.json` and allow up to 2,048 entries and 128 MiB unpacked. Studio validates paths, the manifest, lengths and CRCs, assigns a fresh ID and refuses to overwrite existing directories. Packages contain plaintext. Review exports and only open packages you trust.
+
+[Architecture](../../../../docs/architecture.mx/en.md)

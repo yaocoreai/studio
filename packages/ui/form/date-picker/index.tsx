@@ -1,7 +1,7 @@
 import type { FieldValues } from 'react-hook-form'
 import { useFormContext } from 'react-hook-form'
 import { format } from 'date-fns'
-import { CalendarIcon, X } from 'lucide-react'
+import { GlyphCalendarIcon as CalendarIcon, GlyphX as X } from '../../glyphs'
 
 import type { FormControlComponentProps, FormValueFieldSchema } from '../types'
 import {

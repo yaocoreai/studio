@@ -1,5 +1,5 @@
 import { t } from '../advanced-support'
-import { MoreHorizontal, SquarePen } from 'lucide-react'
+import { GlyphMoreHorizontal as MoreHorizontal, GlyphSquarePen as SquarePen } from '../glyphs'
 
 import { ActionTooltip } from '../index'
 import { Button } from '../shadcn/button'

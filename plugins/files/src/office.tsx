@@ -2,13 +2,13 @@ import { Word } from './word'
 import { Spreadsheet } from './sheet'
 import { useState } from 'react'
 import { IconButton } from '@studio/ui'
-import { useStudio, type Item } from '@studio/sdk'
-import { ZoomIn, ZoomOut, RotateCcw } from 'lucide-react'
+import { useStudio, type Item } from '@studio/sdk/react'
+import { GlyphZoomIn as ZoomIn, GlyphZoomOut as ZoomOut, GlyphRotateCcw as RotateCcw } from '@studio/ui'
 import { OptionalOffice } from './onlyoffice'
 import { PreviewControls } from './preview-slots'
 import { UnsupportedFile } from './file-summary'
 import { LoadingState } from '@studio/ui'
-import { useData } from '@studio/sdk'
+import { useData } from '@studio/sdk/react'
 async function unpack(bytes: Uint8Array) {
   const { unzipSync } = await import('fflate')
   let total = 0,

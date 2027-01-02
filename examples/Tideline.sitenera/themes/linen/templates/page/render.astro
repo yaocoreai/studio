@@ -1,0 +1,60 @@
+---
+import { assetUrl, findAsset } from "@sitenera/runtime/theme/refs.ts"
+const { payload } = Astro.props
+const { title, description, hero, caption, story } = payload.entry.fields
+const zh = payload.locale.code === "zh"
+---
+<!doctype html>
+<html lang={payload.locale.code}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title} · Tideline</title>
+    <meta name="description" content={description} />
+  </head>
+  <body>
+    <header>
+      <strong>TIDELINE</strong>
+      <a href={zh ? "/en" : "/"} lang={zh ? "en" : "zh"}>{zh ? "English" : "中文"}</a>
+    </header>
+    <main>
+      <section>
+        <div class="copy">
+          <small>COASTAL NOTES　/　07</small>
+          <h1>{title}</h1>
+          <p>{description}</p>
+        </div>
+        <figure>
+          <img src={assetUrl(findAsset(payload, hero))} alt={caption} width="1200" height="720" />
+          <figcaption>{caption}</figcaption>
+        </figure>
+      </section>
+      <article>
+        <div class="stamp" style="background-image:url(/assets/dawn.gif)"></div>
+        <p>{story}</p>
+      </article>
+    </main>
+    <footer>07　/　NORTH CAPE</footer>
+  </body>
+</html>
+<style>
+  body { margin: auto; max-width: 1200px; padding: 0 6vw; color: #0b3941; background: #faf6eb; font: 17px/1.8 system-ui, sans-serif }
+  header, footer { display: flex; justify-content: space-between; align-items: center; padding: 1.4rem 0; letter-spacing: .15em }
+  header { border-bottom: 1px solid }
+  strong { font-size: 1.3rem; letter-spacing: .23em }
+  a { color: inherit; font-size: .9rem; text-underline-offset: .35em }
+  section { display: grid; grid-template-columns: 2fr 3fr; gap: 5vw; align-items: center; margin: 7vw 0 }
+  small, footer { font: bold 12px/1.5 monospace; letter-spacing: .15em }
+  small { color: #ad421f }
+  h1 { font: 600 clamp(42px,5.2vw,78px)/1.15 Georgia,serif; text-wrap: balance; margin: .45em 0 }
+  figure { margin: 0 }
+  img { display: block; width: 100%; height: auto; aspect-ratio: 5/3; object-fit: cover }
+  figcaption { font-size: .82rem; margin-top: .6rem }
+  article { display: flex; align-items: center; gap: 4vw; padding: 4vw 0; border-block: 1px solid #98b0a9 }
+  article p { max-width: 38em; font: 1.14rem/1.9 Georgia, serif }
+  .stamp { flex: none; width: clamp(88px,14vw,172px); aspect-ratio: 1; border-radius: 50%; background-size: cover; background-position: center }
+  @media (max-width: 760px) {
+    section { grid-template-columns: 1fr }
+    article { display: block; padding: 2rem 0 1rem }
+  }
+</style>

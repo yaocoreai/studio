@@ -1,1 +1,26 @@
-["layout", "dashboard", "explorer", "privacy", "files", "document", "git", "ux"]
+[
+  "layout",
+  "dashboard",
+  "explorer",
+  "authorization",
+  "privacy-contract",
+  "resource-contract",
+  "privacy",
+  "files",
+  "web-contract",
+  "service-contract",
+  "proxy",
+  "web-preview",
+  "canvas",
+  "multilingual",
+  "mdx",
+  "git",
+  "sitenera",
+  "local-fs",
+  "language-de",
+  "language-en",
+  "language-ja",
+  "language-ko",
+  "language-zh-cn",
+  "theme-zinc"
+]

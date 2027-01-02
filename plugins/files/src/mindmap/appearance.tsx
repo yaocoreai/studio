@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { useStudio, type Point } from '@studio/sdk'
+import { useStudio, type Point } from '@studio/sdk/react'
 import { useLabels, Button, IconButton, Shadcn } from '@studio/ui'
 import { Glyph } from './icons'
 

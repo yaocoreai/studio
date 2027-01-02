@@ -6,7 +6,7 @@ import {
   currentText,
   pathJoin,
   type Contribution,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { InlineMessage, Button, Field, DialogForm, Input, SchemaForm, Switch, SelectField } from '@studio/ui'
 type Creator = Contribution & { ext: string; showDefault: boolean }
 export const creatorKey = (r: Creator) => JSON.stringify([r.owner, r.id, r.ext])

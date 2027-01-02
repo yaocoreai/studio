@@ -1,7 +1,8 @@
+import { layerRef, deferDialogEscape, dialogEscape } from './layers'
 import { createContext, useContext, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { useTranslation } from '@studio/sdk'
+import { getEmbedRuntime, useTranslation } from '@studio/sdk/react'
 import { AlertDialog } from 'radix-ui'
-import { LoaderCircle } from 'lucide-react'
+import { GlyphLoaderCircle as LoaderCircle } from './glyphs'
 import { Button, Modal } from './index'
 import { useLabels } from './workbench'
 
@@ -66,7 +67,24 @@ export function ConfirmDialog({
   onConfirm: () => void
 }) {
   const translate = useTranslation()
-  const content = useRef<HTMLDivElement>(null)
+
+  // Delegate only ordinary text decisions. Keep custom actions and destructive forms local.
+  const delegate = getEmbedRuntime()?.state.capabilities.includes('confirm') &&
+    !actions.busy && !actions.disabled && !actions.destructive && !error &&
+    actions.confirm === 'Confirm' && (!children || typeof children === 'string')
+  const message = delegate ? [translate(title), children].filter(Boolean).join(' — ') : ''
+  const remote = delegate && message.length <= 500
+  const callbacks = useRef(actions)
+  callbacks.current = actions
+  useLayoutEffect(() => {
+    if (!remote) return
+    const controller = new AbortController()
+    void getEmbedRuntime()!.ui.confirm(message, controller.signal).catch(() => false).then(ok => {
+      if (!controller.signal.aborted) (ok ? callbacks.current.onConfirm : callbacks.current.onCancel)()
+    })
+    return () => controller.abort()
+  }, [remote, message])
+  if (remote) return null
   return (
     <AlertDialog.Root
       open
@@ -77,12 +95,19 @@ export function ConfirmDialog({
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="veil" />
         <AlertDialog.Content
-          ref={content}
+          ref={layerRef}
+          onEscapeKeyDown={deferDialogEscape}
           className="modal grid gap-4 p-5 wrap-anywhere"
+          onKeyDown={(event) => {
+            if (dialogEscape(event) && !actions.busy) {
+              event.preventDefault()
+              actions.onCancel()
+            }
+          }}
           onOpenAutoFocus={(event) => {
             event.preventDefault()
-            content.current
-              ?.querySelector<HTMLButtonElement>('[data-dialog-actions] button')
+            ;(event.target as HTMLElement)
+              .querySelector<HTMLButtonElement>('[data-dialog-actions] button')
               ?.focus()
           }}
         >

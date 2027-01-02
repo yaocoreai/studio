@@ -23,9 +23,9 @@ test('CLI defaults to human-readable English and explicit JSON remains machine-r
   assert.match(run('status'), /^Studio · Workbench status\n/)
   assert.equal(json('status').running,false)
   assert.match(run('extension','list'), /^Studio · Extension list\n/)
-  assert(json('extension','list').some(row=>row.id==='document'))
-  assert.match(run('extension','info','document'), /Description:/)
-  assert.equal(json('extension','info','document').id,'document')
+  assert(json('extension','list').some(row=>row.id==='canvas'))
+  assert.match(run('extension','info','canvas'), /Description:/)
+  assert.equal(json('extension','info','canvas').id,'canvas')
   assert.match(run('doctor','--security'), /Requests|Review|Security|Summary/)
   assert(json('doctor','--security').summary)
   assert.match(run('docs','slots'), /^Studio · Developer interfaces/)
@@ -52,8 +52,8 @@ test('CLI defaults to human-readable English and explicit JSON remains machine-r
   assert.match(JSON.parse(rejected.stderr).error,/Unknown extension/)
   assert.doesNotMatch(rejected.stderr, /\p{Script=Han}/u)
   if(process.platform==='darwin') {
-    assert.match(run('app','status'), /^Studio · App status/)
-    assert.equal(json('app','status').installed,false)
+    assert.match(run('launcher','status'), /^Studio · App status/)
+    assert.equal(json('launcher','status').installed,false)
   }
   fs.writeFileSync(join(root,'example.txt'),'first line\nsecond line')
   const server=spawn(process.execPath,[cli,root,'--no-open','-p','0','--json'],{cwd:root,env,stdio:['ignore','pipe','pipe']})

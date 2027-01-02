@@ -1,3 +1,4 @@
+import { useTrustedText } from '@studio/sdk/react'
 import {
   useState,
   useRef,
@@ -14,7 +15,7 @@ import {
   zoomAt,
   type Item,
   type Bounds,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import {
   ActionTooltip,
   Button,
@@ -31,7 +32,7 @@ import {
   GlobalPrompt,
 } from '@studio/ui'
 import { centeredView, restoreCanvas } from './canvas-state'
-import { LayoutGrid, Minus, Plus, Scan } from 'lucide-react'
+import { GlyphLayoutGrid as LayoutGrid, GlyphMinus as Minus, GlyphPlus as Plus, GlyphScan as Scan } from '@studio/ui'
 
 type Gesture = { id: number; x: number; y: number; move: (dx: number, dy: number) => void }
 type Note = { id: string; text: string; box: Bounds }
@@ -59,6 +60,7 @@ export function TabStage({
   render: (item: Item, visible: boolean) => ReactNode
 }) {
   const t = useLabels()
+  const trusted = useTrustedText()
   const s = useStudio()
   const area = useRef<HTMLDivElement>(null)
   const [size, measure] = useState({ width: 0, height: 0 })
@@ -505,9 +507,9 @@ export function TabStage({
       {canvas && removing && (
         <GlobalPrompt
           destructive
-          title={t('Remove from canvas?')}
-          message={t('Discard unsaved changes?')}
-          confirm={t('Remove')}
+          title={trusted('Remove from canvas?')}
+          message={trusted('Discard unsaved changes?')}
+          confirm={trusted('Remove')}
           onCancel={() => remove(undefined)}
           onConfirm={() => discard(removing.id)}
         />

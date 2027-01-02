@@ -1,3 +1,4 @@
+import sourcePaths from '../../presets/sources.json' with { type: 'json' }
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, globSync } from 'node:fs'
@@ -5,14 +6,17 @@ import { dirname, join } from 'node:path'
 
 test('Bundled extensions delegate overlay primitives and positioning to @studio/ui', () => {
   const forbidden = [
+    /\.contentWindow\b|\b(?:parent|top)\.postMessage\s*\(|\bnew MessageChannel\s*\(/,
+    /['"]shell\.prompt['"]|['"]prompt\.reply\./,
     /(?:from\s*|import\s*\(\s*)['"](?:@radix-ui\/|radix-ui['"]|vaul['"]|sonner['"])/,
     /<(?:dialog\b|(?:AlertDialog|Dialog|Toast|Popover)\.Portal\b)|role=['"](?:dialog|alertdialog)['"]/,
     /\bwindow\.(?:alert|prompt|confirm)\s*\(/,
     /position:\s*['"]?fixed\b|className=['"](?:[^'"]*\s)?fixed(?:\s|['"])/,
   ]
+  assert.doesNotMatch(readFileSync('packages/ui/global-prompt.tsx', 'utf8'), /commandBridge|shell\.prompt|prompt\.reply/)
   for (const name of JSON.parse(readFileSync('presets/default.json', 'utf8'))) {
-    const root = join('plugins', name)
-    const dir = dirname(join(root, JSON.parse(readFileSync(join(root, 'plugin.json'))).entry))
+    const root = sourcePaths[name] ?? join('plugins', name)
+    const dir = dirname(join(root, JSON.parse(readFileSync(join(root, 'package.json'))).studio.entry ?? 'src/index.ts'))
     for (const file of globSync('**/*', { cwd: dir, exclude: ['node_modules', 'build', 'dist'] })) {
       if (!/\.(?:[jt]sx?|css)$/.test(file)) continue
       const source = readFileSync(join(dir, file), 'utf8')
@@ -57,8 +61,8 @@ test('Default extension controls, context menus and feedback use the public UI k
   ])
   const problems = []
   for (const name of JSON.parse(readFileSync('presets/default.json', 'utf8'))) {
-    const root = join('plugins', name)
-    const dir = dirname(join(root, JSON.parse(readFileSync(join(root, 'plugin.json'))).entry))
+    const root = sourcePaths[name] ?? join('plugins', name)
+    const dir = dirname(join(root, JSON.parse(readFileSync(join(root, 'package.json'))).studio.entry ?? 'src/index.ts'))
     for (const file of globSync('**/*', { cwd: dir, exclude: ['node_modules', 'build', 'dist'] })) {
       if (!/\.[jt]sx?$/.test(file)) continue
       const path = join(dir, file)

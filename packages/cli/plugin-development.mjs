@@ -1,3 +1,5 @@
+import { approveWorkers } from './worker-approval.mjs'
+import {packageMeta} from '../contracts/package.mjs'
 import { diagnosePlugin } from '../services/plugin-security.mjs'
 import { formatDevelopmentPlan } from '../services/terminal-plan.mjs'
 import { report } from './output.mjs'
@@ -13,7 +15,12 @@ import { exists, json, hash, inside, userStudioHome } from '../services/files.mj
 import { bundleInputs, createPlugin, sourceFile } from './plugin.mjs'
 
 function directory(path, create = false) {
-  if (create && !exists(path)) fs.mkdirSync(path, { mode: 0o700 })
+  if (create && !exists(path)) {
+    const parent=resolve(path,'..')
+    if(!exists(parent))directory(parent,true)
+    check(fs.realpathSync(parent)===parent,'Invalid plugin parent')
+    fs.mkdirSync(path, { mode: 0o700 })
+  }
   check(
     fs.lstatSync(path).isDirectory() && fs.realpathSync(path) === path,
     'Invalid or linked plugin directory: ' + path,
@@ -31,12 +38,12 @@ function describe(dir, id, env) {
   directory(dir)
   const pkg = json(sourceFile(dir, 'package.json'))
   check(pkg?.studio?.compiled !== true, 'Compiled plugins cannot be used as development sources')
-  const meta = valid(json(sourceFile(dir, 'plugin.json')), 'plugin')
+  const meta = valid(packageMeta(pkg), 'plugin')
   check(!id || id === meta.id, 'Plugin ID mismatch')
   check(!Object.hasOwn(env.productCatalog(), meta.id), "Extension ID reserved by the distribution")
   check(
     pkg.studio?.type === 'plugin' &&
-      pkg.studio.manifest === 'plugin.json' &&
+      pkg.studio.id === meta.id &&
       typeof pkg.name === 'string' &&
       pkg.name &&
       pkg.version === meta.version,
@@ -49,7 +56,7 @@ function describe(dir, id, env) {
   installedFormat(meta)
   if (meta.viewBundle) bundleInputs(dir, meta)
   else check(!meta.entry && !viewAssets(meta).length, 'Missing viewBundle')
-  for (const name of [meta.host, meta.view, meta.viewScript]) if (name) sourceFile(dir, name)
+  for (const name of [meta.host, meta.server?.entry, meta.view, meta.viewScript]) if (name) sourceFile(dir, name)
   check(
     Array.isArray(meta.requires ?? []) && !meta.requires?.includes(meta.id),
     'Invalid plugin dependencies',
@@ -76,8 +83,9 @@ function describe(dir, id, env) {
     exposes: meta.exposes,
     tools: meta.tools,
     host: meta.host,
+    server: meta.server,
     runtime: meta.runtime,
-    layout: meta.layout,
+    rootView: !!meta.contributes?.slots?.some(row => row.slot === 'shell.root' && row.render),
     lifecycle: meta.lifecycle,
   }
   return { pkg, meta, policy }
@@ -98,7 +106,7 @@ async function snapshot(dir, descriptor, temp) {
       path,
       meta: built.meta,
       version: meta.version,
-      hash: randomUUID(),
+      hash: meta.runtime === 'server' ? built.hash : randomUUID(),
       ...policy,
     }
   } catch (error) {
@@ -221,7 +229,12 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json, d
     if (development) {
       const publish = await development.prepare(current)
       publish?.()
-    } else directory(home, true)
+    } else {
+      if (action === 'dev' && policy.runtime === 'server')
+        opts.workerGrants = await approveWorkers([current], () => current.path, opts.root, opts.readonly,
+          Object.values(env.productCatalog()).find(meta => meta.server?.verifier))
+      directory(home, true)
+    }
     if (action === 'deploy') {
       const file = projectBuild?.archive ?? join(temp, 'plugin.tgz')
       await create(
@@ -279,6 +292,8 @@ export async function localPlugin(action, target, { opts, env, dry, yes, json, d
         const built = await snapshot(dir, descriptor, temp)
         let publish
         try {
+          if (!closed && !development && policy.runtime === 'server')
+            check(opts.workerGrants?.get(policy.id) === built.hash, 'Restart dev to review the changed worker')
           if (!closed) publish = await development?.prepare(built)
         } catch (error) {
           fs.rmSync(built.path, { recursive: true, force: true })

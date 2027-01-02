@@ -1,0 +1,52 @@
+{
+  "name": "@yaocoreai/studio-plugin-multilingual",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "studio": {
+    "id": "multilingual",
+    "type": "plugin",
+    "apiVersion": 1,
+    "description": "Create and switch between language versions of a document.",
+    "title": "Multilingual document",
+    "registration": true,
+    "styles": "src",
+    "viewBundle": "view.js",
+    "entry": "src/index.tsx",
+    "permissions": [
+      "read",
+      "write"
+    ],
+    "services": [
+      "read",
+      "list",
+      "watch",
+      "save"
+    ],
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.de.md",
+      "skill/SKILL.ko.md"
+    ],
+    "consumes": [
+      "explorer.open-resource",
+      {
+        "contract": "resource.reveal",
+        "version": 1
+      }
+    ]
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "lucide-react": "0.561.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  }
+}

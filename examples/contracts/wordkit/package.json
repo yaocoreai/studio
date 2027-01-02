@@ -1,0 +1,27 @@
+{
+  "name": "example-wordkit",
+  "version": "1.0.0",
+  "private": true,
+  "studio": {
+    "type": "plugin",
+    "id": "wordkit",
+    "apiVersion": 1,
+    "title": "wordkit",
+    "contracts": [
+      {
+        "id": "wordkit.clean",
+        "selection": "single",
+        "input": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "permissions": [],
+        "effect": "pure",
+        "version": 1,
+        "kind": "service"
+      }
+    ]
+  }
+}

@@ -54,7 +54,7 @@ import {
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ChevronDown, ChevronRight, GripVertical, Inbox, TriangleAlert } from 'lucide-react'
+import { GlyphChevronDown as ChevronDown, GlyphChevronRight as ChevronRight, GlyphGripVertical as GripVertical, GlyphInbox as Inbox, GlyphTriangleAlert as TriangleAlert } from '../glyphs'
 
 import { Checkbox } from '../shadcn/checkbox'
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '../shadcn/empty'

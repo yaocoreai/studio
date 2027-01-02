@@ -10,11 +10,152 @@
   },
   "studio": {
     "type": "plugin",
-    "manifest": "plugin.json",
     "registration": true,
-    "server": "server/index.mjs",
+    "server": {
+      "endpoint": "/office-preview",
+      "uploadHeader": "x-office-preview",
+      "commands": []
+    },
     "serverServices": "server/capabilities.mjs",
-    "styles": "src"
+    "styles": "src",
+    "permissions": [
+      "read",
+      "write",
+      "privacy.authorize.run",
+      "privacy.encrypt.run",
+      "privacy.decrypt.run"
+    ],
+    "consumes": [
+      "layout.show-prompt",
+      {"contract":"resource.reveal","version":1},
+      {
+        "contract": "privacy.prepare-grant",
+        "version": 1
+      },
+      {
+        "contract": "privacy.approve-grant",
+        "version": 1
+      },
+      {
+        "contract": "privacy.encrypt",
+        "version": 1
+      },
+      {
+        "contract": "privacy.decrypt",
+        "version": 1
+      }
+    ],
+    "contributes": {
+      "keybindings": [
+        {
+          "id": "files.save",
+          "title": "Save file",
+          "titleEn": "Save file",
+          "keys": "Mod+S",
+          "secondary": "Leader W",
+          "scope": "view"
+        },
+        {
+          "id": "files.preview",
+          "title": "Toggle preview",
+          "titleEn": "Toggle preview",
+          "keys": "Mod+Shift+V",
+          "secondary": "Leader V",
+          "scope": "view"
+        }
+      ]
+    },
+    "id": "files",
+    "title": "Files",
+    "assets": {
+      "sheet.js": {
+        "entry": "src/sheet.worker.ts"
+      },
+      "links.js": {
+        "entry": "src/web-links.ts"
+      },
+      "stats.js": {
+        "entry": "src/text-stats.worker.ts"
+      },
+      "pdf.worker.mjs": {
+        "module": "pdfjs-dist/build/pdf.worker.min.mjs",
+        "entry": "pdfjs-dist/build/pdf.worker.min.mjs"
+      }
+    },
+    "exposes": {
+      "slots": [
+        {
+          "id": "file.toolbar",
+          "title": "File toolbar",
+          "titleEn": "File toolbar",
+          "multiple": true,
+          "context": {
+            "item": "Item"
+          }
+        },
+        {
+          "id": "file.status",
+          "title": "File status",
+          "titleEn": "File status",
+          "multiple": true,
+          "context": {
+            "item": "Item"
+          }
+        },
+        {
+          "id": "file.preview",
+          "title": "File preview",
+          "titleEn": "File preview",
+          "multiple": false,
+          "context": {
+            "item": "Item"
+          }
+        }
+      ]
+    },
+    "provides": [
+      {
+        "id": "normalize-text",
+        "command": "normalize",
+        "title": "Normalize line endings",
+        "titleEn": "Normalize line endings",
+        "input": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "example": "\"Notes\""
+      }
+    ],
+    "apiVersion": 1,
+    "entry": "src/index.tsx",
+    "services": [
+      "read",
+      "download",
+      "execute",
+      "watch",
+      "save",
+      "upload",
+      "list"
+    ],
+    "host": "host.js",
+    "commands": [
+      {
+        "id": "normalize",
+        "title": "Format Markdown"
+      }
+    ],
+    "description": "Edit text, code and mind maps and preview documents and media.",
+    "viewBundle": "view.js",
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md",
+      "skill/SKILL.zh.md"
+    ],
+    "serverEntry": "server/index.mjs"
   },
   "devDependencies": {
     "@tailwindcss/cli": "4.3.5",

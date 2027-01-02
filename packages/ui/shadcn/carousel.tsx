@@ -1,6 +1,6 @@
 import * as React from 'react'
 import useEmblaCarousel, { type UseEmblaCarouselType } from 'embla-carousel-react'
-import { ArrowLeft, ArrowRight } from 'lucide-react'
+import { GlyphArrowLeft as ArrowLeft, GlyphArrowRight as ArrowRight } from '../glyphs'
 
 import { cn } from './cn'
 import { Button } from './button'

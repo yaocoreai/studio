@@ -1,7 +1,7 @@
 // Shared preview surface for file-valued form controls and storage selectors.
 import React, { useState, useRef, useCallback } from 'react'
 import { PageDialog } from '../../advanced-support'
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Maximize, X } from 'lucide-react'
+import { GlyphChevronLeft as ChevronLeft, GlyphChevronRight as ChevronRight, GlyphZoomIn as ZoomIn, GlyphZoomOut as ZoomOut, GlyphMaximize as Maximize, GlyphX as X } from '../../glyphs'
 import { Button } from '../../shadcn/button'
 import { mimeTypeEssence } from '../../advanced-support'
 import { getFileTypeIcon } from './file-visual'

@@ -87,7 +87,7 @@ export function activate({ keyBase, readonly, dryRun, preview }) {
     const saved = storage.json(path)
     const encrypted = saved?.encrypted
     check(encrypted === undefined || (typeof encrypted === 'string' && encrypted.length > 0))
-    return { endpoint: endpoint(saved?.endpoint ?? ''), encrypted }
+    return { endpoint: endpoint(saved?.endpoint ?? ''), encrypted, provider: saved?.provider }
   }
   const jobs = new Map()
   function dispose() {
@@ -122,14 +122,17 @@ export function activate({ keyBase, readonly, dryRun, preview }) {
       check(!args.remove || saving || testing)
       if (saved.encrypted && !input && !args.remove) check(target === saved.endpoint)
       if (saving) {
-        let encrypted = saved.encrypted
+        let { encrypted, provider } = saved
         if (input) {
           const data = Buffer.from(JSON.stringify({ target, secret: input })).toString('base64')
-          encrypted = await call('privacy.encrypt', { data }, 1)
+          const result = await call({ contract: 'privacy.encrypt', version: 1 }, { data }, 1)
+          provider = result.provider
+          encrypted = result.value
+          check(typeof provider === 'string' && provider)
           check(typeof encrypted === 'string' && encrypted.length > 0 && encrypted !== data)
         } else if (args.remove) encrypted = undefined
         unchanged()
-        const next = { endpoint: target, encrypted }
+        const next = { endpoint: target, encrypted, provider: encrypted ? provider : undefined }
         storage.atomic(path, next)
         dispose()
         return summary(next)
@@ -151,7 +154,9 @@ export function activate({ keyBase, readonly, dryRun, preview }) {
       try {
         let secret = input || process.env.STUDIO_ONLYOFFICE_JWT_SECRET
         if (saved.encrypted && !input && !args.remove) {
-          const payload = await call('privacy.decrypt', { data: saved.encrypted }, 1)
+          check(typeof saved.provider === 'string' && saved.provider)
+          const { value: payload } = await call({ contract: 'privacy.decrypt', version: 1 },
+            { data: saved.encrypted }, 1, saved.provider)
           const record = JSON.parse(Buffer.from(payload, 'base64').toString())
           check(record.target === target && typeof record.secret === 'string' && record.secret)
           secret = record.secret

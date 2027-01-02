@@ -71,48 +71,52 @@ export default function ({ service, context, event, action }) {
     "New file with selected type",
     type,
     'request-create',
-    'explorer.dialogs.run read',
+    'read',
   )
   for (const [id, title] of [
     ['pick-file', "Choose a file"],
     ['pick-folder', "Choose a folder"],
   ])
-    action(id, title, {}, id, 'explorer.picker.run', 'string')
+    action(id, title, {}, id, undefined, 'string')
   action(
     'open-with',
     "Open with viewer",
     { path: 'string', owner: 'string', id: 'string' },
     'open-with',
-    'explorer.tabs.run read',
+    'read',
   )
   action(
     'request-file-operation',
     "Confirm file operation",
     { paths: ['string'], operation: 'string', 'target?': 'string' },
     'request-file-operation',
-    'explorer.dialogs.run read write',
+    'read write',
   )
   action('add-favorites', "Favorites", { paths: ['string'] }, 'add-favorites', 'explorer.favorites.write read')
-  action(
+  const openAction=action(
     'open-resources',
     "Open resources",
-    { paths: ['string'] },
+    { paths: ['string'], 'intent?':'string' },
     'open-resources',
-    'explorer.tabs.run read',
+    'read',
   )
-  action(
+  openAction.implements='resource.open'
+  openAction.acceptsMounted=true
+  const revealAction=action(
     'reveal-resource',
     "Reveal in tree",
     { path: 'string' },
     'reveal-resource',
-    'explorer.tabs.run read',
+    'read',
   )
+  revealAction.implements='resource.reveal'
+  revealAction.acceptsMounted=true
   action(
     'open-archive',
     "Compress folder dialog",
     { path: 'string' },
     'open-archive',
-    'explorer.dialogs.run read',
+    'read',
   )
   const item = { path: 'string', dir: 'boolean' },
     tabs = 'explorer.tabs.read',
@@ -122,7 +126,6 @@ export default function ({ service, context, event, action }) {
     "Explorer summary",
     {},
     { name: 'string', readonly: 'boolean' },
-    'explorer.info.read',
   )
   service(
     'list-projects',
@@ -162,12 +165,12 @@ export default function ({ service, context, event, action }) {
       { path: 'string' },
       id,
       id === 'open-resource'
-        ? 'explorer.tabs.run read'
+        ? 'read'
         : id === 'add-favorite'
           ? 'explorer.favorites.write read'
           : id === 'remove-favorite'
             ? 'explorer.favorites.write'
-            : 'explorer.tabs.run',
+            : undefined,
     )
   for (const [id, label] of Object.entries({
     'create-file': "New file",
@@ -175,5 +178,5 @@ export default function ({ service, context, event, action }) {
     'create-project': "New file with project type",
     refresh: "Refresh",
   }))
-    action(id, label, {}, id, 'explorer.dialogs.run')
+    action(id, label, {}, id)
 }

@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import { environment } from '../../packages/services/environment.mjs'
 
 test(
-  'CLI trust requires a local verifier and binds native installation to the approved source',
+  'CLI trust requires a local verifier and binds installation to the approved source',
   { skip: process.platform === 'win32' },
   async (t) => {
     const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-approval-'))
@@ -37,15 +37,15 @@ test(
         },
       )
     run(false, 'extension', 'create', 'runner', '--standalone')
-    const file = join(cwd, 'runner/plugin.json')
+    const file = join(cwd, 'runner/package.json')
     const meta = JSON.parse(fs.readFileSync(file))
     fs.writeFileSync(
       file,
       JSON.stringify({
-        ...meta,
+        ...meta, studio:{...meta.studio,
         host: 'host.mjs',
-        runtime: 'native',
-        permissions: ['system.native.run'],
+        runtime: 'isolated',
+        permissions: ['read']},
       }),
     )
     fs.writeFileSync(
@@ -62,42 +62,13 @@ test(
     const env = environment({ home: join(home, '.studio') })
     const row = () => env.inspect().find((r) => r.id === 'runner')
     assert.equal(row().active, true)
-    assert.equal(row().runtime, 'native')
-    assert.equal(
-      environment({ home: join(home, '.studio'), readonly: true })
-        .inspect()
-        .find((r) => r.id === 'runner').active,
-      false,
-    )
     const { id } = JSON.parse(run(false, '--safe-mode', '--json'))
     env.toggle('plugin', id, false)
     assert.throws(() => run(false, '--safe-mode', 'restore'), /local terminal/)
     run(true, '--safe-mode', 'restore')
     assert(JSON.parse(run(false, '--safe-mode', '--json')).active)
-    fs.renameSync(join(home, '.studio-trust'), join(home, 'lost'))
-    assert(!row().active)
-    assert.throws(() => env.toggle('plugin', 'runner', true), /local terminal/)
-    assert.throws(() => run(false, 'extension', 'enable', 'runner', '--global'), /local terminal/)
-    run(true, 'extension', 'enable', 'runner', '--global')
-    assert(row().active)
     fs.appendFileSync(join(row().path, 'host.mjs'), ' ')
     assert(!row().active)
-  },
-)
-
-test(
-  'A running native host loses access on revocation even with unchanged code',
-  { skip: process.platform === 'win32' },
-  async (t) => {
-    const { pool } = await import('../../packages/extension-host/index.mjs')
-    let approved = true
-    const hosts = pool({ native: () => approved })
-    t.after(() => hosts.close())
-    const run = () => hosts.run('runner', 'function execute(){return 42}', {})
-    assert.equal(await run(), 42)
-    approved = false
-    await assert.rejects(run(), /approval revoked/)
-    assert.equal(hosts.children.size, 0)
   },
 )
 

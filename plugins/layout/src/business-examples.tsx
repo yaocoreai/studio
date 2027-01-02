@@ -21,19 +21,7 @@ import {
   NavigationMenu,
   useLabels,
 } from '@studio/ui'
-import {
-  ArrowLeft,
-  ArrowRight,
-  ArrowUpDown,
-  ChartColumn,
-  Download,
-  Languages,
-  Moon,
-  PanelLeft,
-  Plus,
-  Sun,
-  Trash2,
-} from 'lucide-react'
+import { GlyphArrowLeft as ArrowLeft, GlyphArrowRight as ArrowRight, GlyphArrowUpDown as ArrowUpDown, GlyphChartColumn as ChartColumn, GlyphDownload as Download, GlyphLanguages as Languages, GlyphMoon as Moon, GlyphPanelLeft as PanelLeft, GlyphPlus as Plus, GlyphSun as Sun, GlyphTrash2 as Trash2 } from '@studio/ui'
 
 export function DataDemo() {
   const t = useLabels(),

@@ -1,4 +1,4 @@
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 
 import { useMemo } from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'

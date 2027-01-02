@@ -85,6 +85,7 @@ export type Filter = { match(path: string): boolean; order?: number } & (
       chunkSafe?: boolean
       /** Validate the entire UTF-8 stream without transforming it. Return true for each chunk and the final flush. */
       createRangeGuard?(path:string): (text:string, final:boolean)=>boolean
+      createSavedGuard?(path:string): (text:string, final:boolean)=>boolean
     }
 )
 export interface ServiceContext {
@@ -104,18 +105,147 @@ export interface ServiceContext {
   projectAt(path: string): unknown
   isProject(item: Entry): boolean
   setting(key: string): unknown
-  invoke(): Result
+  invoke(options?: { resource: true }): Result
   delegate(provider: string, command: string, payload: unknown): Result
 }
 export interface ServerContext {
+  pluginConfig?: Record<string,unknown>
   root: string
   home: string
   readonly: boolean
   detached: boolean
   singleFile?: string
 }
-export type Call = (id: string, payload: unknown, version: number) => Promise<unknown>
+export type Call = (id: string|{contract:string;version:number}, payload: unknown, version: number, expectedProvider?:string) => Promise<{provider:string;value:unknown}>
+export interface FileSystemPort extends Files {
+ entry(path:string):Entry
+ listAsync(path:string,metadata?:boolean):Promise<Entry[]>
+ readPreview(path:string,step:number,version?:string):DocumentData
+ rename(options:Data):unknown
+ transfer(options:Data):unknown
+}
+export interface FileSystemProvider {
+ stat(path:string):Result<Entry>
+ list(path:string,options?:{metadata?:boolean}):Result<Entry[]>
+ read(path:string,options?:{previewStep?:number;version?:string}):Result<DocumentData>
+ write(path:string,options:WriteRequest):Result
+ rename(options:Data):Result
+ transfer(options:Data):Result
+}
+export interface OriginLease {
+  readonly origin: string
+  mount(path:string, handler:(request:unknown,response:unknown,head?:Uint8Array)=>Result<void>):()=>void
+  dispose():void
+}
+export interface RouteContext {
+  readonly files:ProviderFiles
+  origin(id:string):OriginLease
+  ancestors():string[]
+  provide(name:string, binding?:string, version?:number):((...args:any[])=>any)|undefined
+  contract(id:string,version?:number):((payload:Data)=>Promise<unknown>)|undefined
+}
+export interface WorkerFiles extends Pick<ProviderFiles,'list'|'read'|'filter'> {
+  locate(path:string): {p:string;managed:boolean}
+  snapshot(path:string,limit:number): {bytes:Uint8Array;revision:string}
+}
+export interface WorkerContext extends Omit<RouteContext,'files'> {
+  readonly files:WorkerFiles
+}
+/** The host supplies the validated command, payload and resource channel. */
+export interface WorkerRequest {
+  readonly kind: 'service-call'
+  readonly command: string
+  readonly payload: unknown
+  readonly resourceChannel?: 'cli' | 'mcp'
+}
+export type WorkerMount = (input: {config: Data; sourceUri: string}) => Result<{
+  identity: string
+  list(path: string): Result<{name: string; dir: boolean; readOnly?: boolean; blocked?: boolean}[]>
+  read(path: string): Result<{text: string; revision: string}>
+  search?(path: string, options: Data): Result<string[]>
+  write?(path: string, text: string, options: {revision: string}): Result
+  dispose?(): Result<void>
+}>
+export interface WorkerProgress {
+  signal?: AbortSignal
+  onProgress?(progress: {index: number; bytes: number; size: number}): void
+}
+/** Request-scoped services check the owner, grants, effect and current project revision. */
+export interface WorkerRequestContext {
+  readonly root: string
+  readonly signal: AbortSignal
+  readonly tasks: {
+    start(name: string, executable: string, args?: string[], cwd?: string): Promise<string>
+    list(): string[]
+    stop(name: string): boolean
+  }
+  readonly services: {
+    call(id: string | {contract: string; version: number}, payload?: unknown, options?: WorkerProgress & {version?: number}): Promise<unknown>
+  }
+  readonly resources: {
+    read(path: string): Promise<Pick<DocumentData, 'text' | 'revision'>>
+    list(path: string): Promise<{name: string; dir: boolean}[]>
+    previewFile(path: string): Promise<Pick<DocumentData, 'text' | 'revision'>>
+    previewText(path: string, text: string): Promise<string>
+    savedBytes(paths: string[], options?: WorkerProgress): Promise<({revision:string; executable:boolean; base64?:string; streamed?:boolean; stamp?:string} | null)[]>
+    verifySaved(entries: {path:string;revision:string;stamp?:string}[], options?: WorkerProgress): Promise<boolean>
+    checkWrites(paths: {path:string; remove:boolean}[]): Promise<boolean>
+    exportTexts(paths: string[]): Promise<Pick<DocumentData, 'text' | 'revision'>[]>
+  }
+  readonly project: {
+    list(base: string, folder?: string): Promise<{name:string; dir:boolean}[]>
+    text(base: string, options?: {create?: boolean}): Promise<unknown>
+    binary(base: string, save?: Data): Promise<unknown>
+    verify(base: string, name: string, revision: string, text?: string): Promise<true | string>
+  }
+}
+/** Return execute for scoped resources and invoke for explicit server services. */
+export interface ServerWorker {
+  execute?(request: WorkerRequest, context: WorkerRequestContext): Result
+  invoke?:Provider['invoke']
+  reconcile?(active:{id:string;generation:string}[]):Result<void>
+  handle?(files:WorkerFiles,body:Uint8Array,upload:string|undefined,call:Call):Result
+  host?:Omit<HostExtension,'bind'> & {bind?(context:WorkerContext):Result<void>}
+  dispose?():Result<void>
+}
+export type ActivateWorker = (options:{root:string;pluginConfig:Data})=>Result<ServerWorker>
+export interface HostExtension {
+  bind?(context:RouteContext):Result<void>
+  exports?:Record<string,(...args:any[])=>unknown>
+  manage?(action:string,args:string[]):Result
+  close?():void
+}
+export type StoragePort = ProviderFiles & FileSystemPort & {
+ readonly driver?:object
+ range(request:Data):Promise<unknown>
+ metadata(path:string):{modified:number;size?:number}
+ previewFile(path:string):{text:string;revision:string}
+ previewText(path:string,text:string):string
+ indexExcluded(name:string,directory:boolean,search?:boolean):boolean
+ indexRulesKey():string
+ writeTarget(path:string,directory?:boolean):string
+ checkWrites(rows:{path:string;remove:boolean}[]):boolean
+ savedBytes(paths:string[],options?:Data):Promise<unknown[]>
+ verifySaved(entries:Data[],options?:Data):Promise<boolean>
+}
+export interface StorageContext {
+ root:string
+ readonly:boolean
+ filters:Filter[]
+ local(driver?:object):StoragePort
+}
+export interface FileMiddleware {
+ operations:(keyof FileSystemProvider)[]
+ order?:number
+ before?(operation:keyof FileSystemProvider,args:unknown[]):Result<void>
+ after?(operation:keyof FileSystemProvider,value:unknown,args:unknown[]):Result
+}
 export interface Provider {
+ storage?(context:StorageContext):StoragePort
+ middleware?:FileMiddleware[]
+ filesystem?(port:FileSystemPort):FileSystemProvider
+ host?:HostExtension
+ search?(item:Entry,entries:Array<Pick<Entry,'name'|'dir'>>,request:{query:string;content:boolean}):Result<string[]>
   endpoint?: string
   requestLimit?: number
   uploadHeader?: string
@@ -131,21 +261,40 @@ export interface Provider {
       source: string
       namespace: string
       permissions: string[]
+      consumes: string[]
+      authorizations: {id: string; title: string}[]
     },
   ): Result
   reconcile?(active: { id: string; generation: string }[]): void
   dispose?(): void
 }
+export interface VerificationCapabilities {
+ method:string
+ interaction:'prompt'|'system'|'external'
+ available:boolean
+ methods:{id:string;title:string;available:boolean}[]
+ revision?:string
+}
 export interface ServerModule {
+  prepareHost?(): Result
   activate?(context: ServerContext): Result<Provider>
   execute?(command: string, payload: unknown, context: ServiceContext): Result
-  verifyInstall?(input: {
+  capabilities?(options:{forVerification:boolean}):Result<VerificationCapabilities>
+  verify?(input: {
+    action:string
+    details:string
+    scope:string
+    method?:string
+    permissions:string[]
+    capability:VerificationCapabilities
+    valid():void
+    signal?:AbortSignal
     digest: string
     challenge: string
     root: string
-    recovery: boolean
+    recovery?: boolean
     /** Input is hidden by default. Enable echo only for non-sensitive confirmations. */
-    prompt: (label: string, options?: { echo?: boolean }) => Promise<string>
+    prompt: (label: string, options?: { echo?: boolean; repeat?:string }) => Promise<string>
   }): Result<{ digest: string; challenge: string }>
 }
 export function defineServer<T extends ServerModule>(module: ServerModule & T): T
@@ -190,3 +339,23 @@ export function privateStorage(
 
 export { parseResourceRange, formatResourceRange, readTextRange, replaceTextRange } from '../contracts/uri.mjs'
 export type { ResourceRange } from '../contracts/uri.mjs'
+
+export const hostReader: Readonly<{
+ realpathSync(path:string):string
+ statSync(path:string):{isFile():boolean;isDirectory():boolean;size:number}
+ readFileSync(path:string):Uint8Array
+ readFileSync(path:string,encoding:'utf8'):string
+ createReadStream(path:string):AsyncIterable<Uint8Array>
+}>
+export const idPattern: RegExp
+export type SearchPolicy = 'deny'|'self'|'traverse'|'delegate'
+export interface MountProvider {
+ identity:string
+ list(path:string):Promise<{name:string;dir:boolean;readOnly?:boolean;blocked?:boolean}[]>
+ read(path:string):Promise<{text:string;revision:string}>
+ write?(path:string,text:string,options:{revision:string}):Promise<void>
+ search?(path:string,options:{query:string;content:boolean;limit:number}):Promise<string[]>
+}
+
+/** Return the standalone browser runtime for an application-owned script or nonce-authorized inline entry. */
+export declare function embedRuntimeScript(): string

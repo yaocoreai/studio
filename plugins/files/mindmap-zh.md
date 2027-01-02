@@ -31,5 +31,5 @@
 
 - 直接打开 XMind（新版 content.json 和旧版 content.xml）、FreeMind（.mm）和 OPML（.opml）。多工作表或多根大纲会生成一个共同根节点。外部文件预览打开或点击居中时按画布大小调整缩放（50% 至 100%）。
 - Markdown（.md、.markdown）沿用默认查看器，在设置的「通用 → 文件类型映射」中指定「思维导图」。标题和嵌套列表生成主题，正文、代码块和链接目标不进入导图。在同一设置中选择 Markdown 切回文档。
-- XMind、FreeMind 和 OPML 可点击「转换为可编辑副本」，确认名称后在同一目录创建 .mindmap 工程并进入编辑模式。保存只修改副本。「导出脑图」在同一目录新建 XMind（JSON 版）、FreeMind 或 OPML 文件。Markdown 互转保留在插件服务中。同名目标会拒绝写入。只读工作空间只可预览。
+- XMind、FreeMind 和 OPML 可点击「转换为可编辑副本」，确认名称后在同一目录创建 .mindmap 工程并进入编辑模式。保存只修改副本。「导出思维导图」在同一目录新建 XMind（JSON 版）、FreeMind 或 OPML 文件。Markdown 互转保留在插件服务中。同名目标会拒绝写入。在只读模式下仅可预览。
 - 仅交换主题文字、层级及顺序。样式、关联、附件和备注不会复制。文本文件上限 4 MiB，XMind 包上限 32 MiB，单个内容条目上限 4 MiB，转换后导图 JSON 上限 1 MiB。加密包、含 DTD 的 XML 和超限文件不支持。

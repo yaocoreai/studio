@@ -1,0 +1,29 @@
+{
+  "name": "@yaocoreai/studio-plugin-launcher",
+  "version": "1.0.0",
+  "type": "module",
+  "studio": {
+    "id": "launcher",
+    "type": "plugin",
+    "apiVersion": 1,
+    "client": {
+      "entry": "index.mjs",
+      "integration": "mac-app.mjs",
+      "installation": {"platform": "darwin", "bundle": "Studio.app", "suffix": ".app"},
+      "commands": [
+        "start [--window | --browser] [-w PATH]",
+        "install [--window | --browser]",
+        "uninstall",
+        "status",
+        "list",
+        "add PATH",
+        "remove PATH",
+        "open PATH",
+        "rename PATH NAME",
+        "move PATH INDEX",
+        "startup MODE [PATH]",
+        "settings"
+      ]
+    }
+  }
+}

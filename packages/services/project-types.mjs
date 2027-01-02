@@ -1,3 +1,4 @@
+import { resourceExtensions } from '../contracts/registry.mjs'
 import { join } from 'node:path'
 import { allowsProjectEntry, projectMetadata } from '../contracts/project.mjs'
 import { matchContext } from '../contracts/contributions.mjs'
@@ -15,6 +16,14 @@ function childrenAt(files, path) {
 
 // Only follow explicit manifest paths. Structural matching stays in the root directory.
 export function identifyProject(plugins, files, item, saved) {
+  const declarations=new Map()
+  for(const plugin of plugins)if(plugin.active)for(const row of plugin.contributions??[]){
+    if(row.slot!=='resource.types'||!row.resourceCapabilities||!row.match||
+      !!item.dir!==row.match.dir||!row.match.extensions.includes(item.ext)||!matchContext(row.condition,{item}))continue
+    for(const [name,value] of Object.entries(resourceExtensions(plugins,row.resourceCapabilities)))
+      declarations.set(name,declarations.has(name)?null:value)
+  }
+  if(declarations.size)item={...item,resourceCapabilities:Object.fromEntries([...declarations].filter(([,v])=>v))}
   if (!item.dir) return item
   const result = (projectState, fields = {}) => ({
     ...item,
@@ -29,6 +38,8 @@ export function identifyProject(plugins, files, item, saved) {
   let savedActive = false
   const addressed = new Set()
   const hosted = new Set()
+  const policies = new Map()
+  const searches = new Map()
   const presentations = new Map()
   const manifests = new Map()
   const unsupported = new Set()
@@ -46,6 +57,8 @@ export function identifyProject(plugins, files, item, saved) {
         (row.match && (!row.match.dir || !row.match.extensions.includes(item.ext)))
       )
         continue
+      if (row.disallowNested && item.path.split('/').slice(0,-1).some(part =>
+        row.match.extensions.some(ext => part.toLowerCase().endsWith(ext)))) continue
       if (!p.active) {
         unavailable = true
         continue
@@ -54,6 +67,8 @@ export function identifyProject(plugins, files, item, saved) {
       if ((p.contributions ?? p.contributes?.slots)?.some(c=>c.acceptsUri)) addressed.add(id)
       if (saved === id) savedActive = true
       if(row.tree===true && p.provides?.some(s=>s.resourceOperation==='list' && (s.protocol??p.id)===p.id))hosted.add(id)
+      if (row.resourceCapabilities) policies.set(id, row.resourceCapabilities)
+      searches.set(id,row.search)
       presentations.set(id, row.presentation ?? 'package')
       const rule = row.identify
       if (!rule) {
@@ -92,7 +107,7 @@ export function identifyProject(plugins, files, item, saved) {
           // A different provider may support this same manifest version.
           const fields = projectMetadata(meta, schema)
           if (!fields) return result('unsupported')
-          const entry = fields[schema.entryField]
+          const entry = schema.entryField === undefined ? undefined : fields[schema.entryField]
           const name = typeof entry === 'string' && entry.replace(/^\.\//, '')
           if (
             Object.entries(schema.required || {}).some(([k, v]) => meta[k] !== v) ||
@@ -154,6 +169,10 @@ export function identifyProject(plugins, files, item, saved) {
     ...fields,
     ...(addressed.has(choice||candidates[0])?{projectUri:true}:{}),
     ...(hosted.has(choice||candidates[0])?{hostedTree:true}:{}),
+    ...(policies.has(choice || candidates[0]) ? {
+      resourceCapabilities: {...item.resourceCapabilities,...resourceExtensions(plugins, policies.get(choice || candidates[0]))},
+    } : {}),
+    searchMode: searches.get(choice || candidates[0]),
     presentation: presentations.get(choice || candidates[0]),
     projectType: choice || candidates[0],
     projectPreference: choice,

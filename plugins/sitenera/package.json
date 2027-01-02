@@ -1,0 +1,587 @@
+{
+  "name": "@yaocoreai/studio-plugin-sitenera",
+  "version": "0.1.0",
+  "private": true,
+  "studio": {
+    "type": "plugin",
+    "id": "sitenera",
+    "description": "Manage website content, themes, assets and publishing.",
+    "title": "Sitenera",
+    "apiVersion": 1,
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "permissions": [
+      "read",
+      "write",
+      "privacy.bearer.run",
+      "privacy.authorize.run",
+      "privacy.encrypt.run",
+      "privacy.decrypt.run",
+      "system.native.run"
+    ],
+    "services": [
+      "list",
+      "watch",
+      "read",
+      "save",
+      "pluginStorage",
+      "download",
+      "upload",
+      "pack",
+      "unpack",
+      "resource"
+    ],
+    "contributes": {
+      "slots": [
+        {
+          "slot": "project.types",
+          "id": "site",
+          "match": {
+            "dir": true,
+            "extensions": [
+              ".sitenera"
+            ]
+          },
+          "presentation": "package",
+          "identify": {
+            "allFiles": [
+              "project.json"
+            ]
+          },
+          "tree": true,
+          "treeFolders": "project",
+          "treeLeaves": "project",
+          "template": {
+            "project.json": {
+              "version": 3
+            }
+          }
+        },
+        {
+          "slot": "resource.views",
+          "id": "site",
+          "title": "Sitenera",
+          "match": {
+            "dir": true,
+            "extensions": [
+              ".sitenera"
+            ]
+          },
+          "role": "primary",
+          "projectType": "sitenera:site",
+          "render": true
+        },
+        {
+          "slot": "project.templates",
+          "id": "site",
+          "title": "Sitenera",
+          "suffix": ".sitenera"
+        }
+      ]
+    },
+    "server": { "entry": "server.mjs" },
+    "provides": [
+      {
+        "id": "list",
+        "command": "list",
+        "resourceOperation": "list",
+        "input": {
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string"
+            },
+            "cursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "uri"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "uri": {
+                    "type": "string"
+                  },
+                  "expandable": {
+                    "type": "boolean"
+                  },
+                  "openable": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            },
+            "nextCursor": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "items"
+          ]
+        },
+        "effect": "read",
+        "expose": [
+          "cli",
+          "mcp"
+        ],
+        "protocol": "sitenera"
+      },
+      {
+        "id": "stat",
+        "command": "stat",
+        "resourceOperation": "stat",
+        "protocol": "sitenera",
+        "effect": "read",
+        "expose": [
+          "cli",
+          "mcp"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "uri"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            },
+            "size": {
+              "type": "integer"
+            },
+            "contentRevision": {
+              "type": "string"
+            },
+            "replace": {
+              "type": "boolean"
+            },
+            "canUpload": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "revision",
+            "state",
+            "size",
+            "contentRevision",
+            "replace",
+            "canUpload"
+          ]
+        }
+      },
+      {
+        "id": "read",
+        "command": "read",
+        "protocol": "sitenera",
+        "resourceOperation": "read",
+        "effect": "read",
+        "expose": [
+          "cli",
+          "mcp"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "uri"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            },
+            "encoding": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text",
+            "revision"
+          ]
+        }
+      },
+      {
+        "id": "write",
+        "command": "write",
+        "protocol": "sitenera",
+        "resourceOperation": "write",
+        "effect": "write",
+        "expose": [
+          "cli",
+          "mcp"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "encoding": {
+              "type": "string"
+            },
+            "sync": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "uri",
+            "text",
+            "revision"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "string"
+            },
+            "state": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "revision"
+          ]
+        }
+      },
+      {
+        "id": "share",
+        "command": "share",
+        "visibility": "private",
+        "effect": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "uri": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "delivery": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string"
+            },
+            "base": {
+              "type": "string"
+            },
+            "siteId": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "locale": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "uri",
+            "session",
+            "mode"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        }
+      },
+      {
+        "id": "source",
+        "command": "source",
+        "visibility": "private",
+        "effect": "write",
+        "permissions": [
+          "system.native.run",
+          "write",
+          "read"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            },
+            "ref": {
+              "type": "string"
+            },
+            "approval": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "revision",
+            "operation"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      {
+        "id": "delivery",
+        "command": "delivery",
+        "visibility": "private",
+        "effect": "write",
+        "permissions": [
+          "system.native.run",
+          "write",
+          "read"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            },
+            "data": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "session",
+            "operation",
+            "revision"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      {
+        "id": "process",
+        "command": "process",
+        "visibility": "private",
+        "effect": "write",
+        "permissions": [
+          "system.native.run",
+          "write",
+          "read"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string"
+            },
+            "envelope": {
+              "type": "string"
+            },
+            "approval": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "session",
+            "operation",
+            "revision"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      {
+        "id": "cloud",
+        "command": "cloud",
+        "visibility": "private",
+        "effect": "write",
+        "permissions": [
+          "system.native.run",
+          "write",
+          "read"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            },
+            "role": {
+              "type": "string"
+            },
+            "previous": {
+              "type": "string"
+            },
+            "choice": {
+              "type": "string"
+            },
+            "runId": {
+              "type": "string"
+            },
+            "unit": {
+              "type": "string"
+            },
+            "envelope": {
+              "type": "string"
+            },
+            "approval": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "role",
+            "operation",
+            "revision"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      }
+    ],
+    "consumes": [
+      { "contract": "service.lease", "version": 1 },
+      {
+        "contract": "privacy.prepare-transfer",
+        "version": 1
+      },
+      {
+        "contract": "privacy.request-transfer",
+        "version": 1
+      },
+      {
+        "contract": "privacy.prepare-bearer",
+        "version": 1
+      },
+      {
+        "contract": "privacy.request-bearer",
+        "version": 1
+      },
+      {
+        "contract": "privacy.approve-grant",
+        "version": 1
+      },
+      {
+        "contract": "privacy.prepare-grant",
+        "version": 1
+      },
+      {
+        "contract": "privacy.revoke-grant",
+        "version": 1
+      },
+      {
+        "contract": "privacy.encrypt",
+        "version": 1
+      },
+      {
+        "contract": "privacy.decrypt",
+        "version": 1
+      },
+      {
+        "contract": "privacy.read-bearer",
+        "version": 1
+      },
+      {
+        "contract": "privacy.download-bearer",
+        "version": 1
+      }
+    ],
+    "portable": {
+      "extension": ".sitenera",
+      "entry": "project.json",
+      "plugin": "sitenera"
+    },
+    "skill": "skill/SKILL.md",
+    "proactiveSkill": true,
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md",
+      "skill/SKILL.de.md"
+    ],
+    "runtime": "server"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "lucide-react": "0.561.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "@sitenera/sdk": "file:vendor/sitenera-sdk-0.3.0.tgz",
+    "fflate": "0.8.4",
+    "@sitenera/studio-runtime": "file:../../tools/sitenera"
+  }
+}

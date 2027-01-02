@@ -6,7 +6,7 @@
     "jsx": "react-jsx",
     "strict": true,
     "skipLibCheck": true,
-    "paths": { "@studio/ui": ["./packages/ui/index.tsx"], "@studio/sdk": ["./packages/sdk/index.tsx"] }
+    "paths": { "@studio/ui": ["./packages/ui/index.tsx"], "@studio/sdk/react": ["./packages/sdk/index.tsx"], "@studio/sdk": ["./packages/sdk/core.ts"], "@studio/sdk/*":["./packages/sdk/*"] }
   },
-  "include": ["packages/**/*.ts", "packages/**/*.tsx", "plugins/**/*.tsx"]
+  "include": ["packages/**/*.ts", "packages/**/*.tsx", "plugins/**/*.tsx", "clients/**/*.tsx"]
 }

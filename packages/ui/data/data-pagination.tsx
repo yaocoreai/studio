@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react'
+import { GlyphChevronLeft as ChevronLeft, GlyphChevronRight as ChevronRight } from '../glyphs'
 
 import { AppDataBatchMenu } from './data-batch-menu'
 import { Button } from '../shadcn/button'

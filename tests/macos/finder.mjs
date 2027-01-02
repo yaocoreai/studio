@@ -52,13 +52,9 @@ export function finderHarness(home, run) {
   }
   function launch(app, target) {
     check()
-    if (target) {
-      assert(target.startsWith(home + '/') && fs.realpathSync(target) === target)
-      run(helper, app, 'open', target)
-      return
-    }
-    const dir = resolve(app, '..')
-    assert.deepEqual(fs.readdirSync(dir), [basename(app)])
+    const dir = resolve(target || app, '..')
+    if (target) assert(target.startsWith(home + '/') && fs.realpathSync(target) === target)
+    else assert.deepEqual(fs.readdirSync(dir).filter((name) => name !== '.DS_Store'), [basename(app)])
     const id = script(
       `set probe to POSIX file (item 1 of argv) as alias
  tell application "Finder"
@@ -70,7 +66,28 @@ export function finderHarness(home, run) {
       dir,
     )
     try {
-      run(helper, app, id)
+      if (target) {
+        const selected = script(
+          `set probe to POSIX file (item 1 of argv) as alias
+ set chosen to POSIX file (item 2 of argv) as alias
+ set wid to (item 3 of argv) as integer
+ tell application "Finder"
+ if (id of front Finder window as integer) is not wid then error "Unexpected window"
+ if (target of front Finder window as alias) is not probe then error "Unexpected folder"
+ reveal chosen
+ repeat 30 times
+ delay 0.1
+ if (id of front Finder window as integer) is not wid then error "Unexpected window"
+ set picked to selection as alias list
+ if (count of picked) is 1 then return POSIX path of (item 1 of picked)
+ end repeat
+ error "Finder selection unavailable"
+ end tell`,
+          dir, target, id,
+        )
+        assert.equal(fs.realpathSync(selected), target)
+        run(helper, app, 'open', target)
+      } else run(helper, app, id)
     } finally {
       script(
         `set probe to POSIX file (item 1 of argv) as alias

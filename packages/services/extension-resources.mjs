@@ -7,6 +7,8 @@ import { inside } from './files.mjs'
 export function resources(meta) {
   const names = meta.resources ?? []
   check(Array.isArray(names), 'Invalid resources')
+  if (meta.proactiveSkill !== undefined)
+    check(typeof meta.proactiveSkill === 'boolean' && (!meta.proactiveSkill || !!meta.skill), 'Invalid proactive skill')
   const result = new Set(names)
   if (meta.skill !== undefined) {
     check(

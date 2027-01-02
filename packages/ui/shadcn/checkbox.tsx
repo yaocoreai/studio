@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { CheckIcon, MinusIcon } from 'lucide-react'
+import { GlyphCheckIcon as CheckIcon, GlyphMinusIcon as MinusIcon } from '../glyphs'
 import { Checkbox as CheckboxPrimitive } from 'radix-ui'
 
 import { cn } from './cn'

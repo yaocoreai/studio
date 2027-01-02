@@ -7,18 +7,8 @@ import {
   useData,
   useTranslation,
   type PluginDescriptor,
-} from '@studio/sdk'
-import {
-  Compass,
-  Layers,
-  Blocks,
-  BookOpen,
-  Search,
-  ChevronDown,
-  Copy,
-  Terminal,
-  Code2,
-} from 'lucide-react'
+} from '@studio/sdk/react'
+import { GlyphCompass as Compass, GlyphLayers as Layers, GlyphBlocks as Blocks, GlyphBookOpen as BookOpen, GlyphSearch as Search, GlyphChevronDown as ChevronDown, GlyphCopy as Copy, GlyphTerminal as Terminal, GlyphCode2 as Code2 } from '@studio/ui'
 import {
   InlineMessage,
   Accordion,
@@ -61,8 +51,8 @@ function Snippet({ text }: { text: string }) {
           className="h-7 text-xs"
           onClick={() =>
             copyText(text).then(
-              () => studio.notice(l('Copied')),
-              () => studio.notice(l('Copy manually')),
+              () => studio.notice(l('Copied'), 'success'),
+              () => studio.notice(l('Copy manually'), 'warning'),
             )
           }
         >
@@ -83,7 +73,7 @@ function groups(p: PluginDescriptor, l: ReturnType<typeof useLabels>) {
     [l('Public services'), p.services],
     [l('Manifest commands'), p.commands],
     [l('Public settings'), p.settings],
-    [l('Dependencies'), [...p.dependencies, ...p.consumes, ...p.consumesSettings]],
+    [l('Dependencies'), [...p.dependencies, ...p.consumes.map(dep => typeof dep === 'string' ? dep : dep.contract + '@' + dep.version), ...p.consumesSettings]],
     [l('Host operations'), p.hostServices],
     [l('Permissions'), p.permissions],
     [l('Public actions'), p.actions],
@@ -190,19 +180,22 @@ export function DeveloperInterfaces({ id, open, children }: { children?: ReactNo
           <div className="grid min-w-0 gap-2">
             {topics(p, l).map((group) => (
               <Disclosure key={group.title} lazy title={group.title + ' · ' + group.rows.length}>
-                {!group.rows.length && <small>{l('None declared')}</small>}
-                <div className="grid min-w-0 gap-2">
-                  {group.rows.map((row, i) => (
-                    <Disclosure key={i} lazy title={<span className="font-mono text-xs break-all">{row.title}</span>}>
-                      <div className="mb-2">{row.body}</div>
-                      <Snippet text={row.code} />
-                    </Disclosure>
-                  ))}
-                </div>
+                {!group.rows.length ? (
+                  <EmptyState compact>{l('None declared')}</EmptyState>
+                ) : (
+                  <div className="grid min-w-0 gap-2">
+                    {group.rows.map((row, i) => (
+                      <Disclosure key={i} lazy title={<span className="font-mono text-xs break-all">{row.title}</span>}>
+                        <div className="mb-2">{row.body}</div>
+                        <Snippet text={row.code} />
+                      </Disclosure>
+                    ))}
+                  </div>
+                )}
               </Disclosure>
             ))}
           </div>
-          <Button className="mt-3" onClick={() => open(id)}>
+          <Button variant="outline" className="mt-3" onClick={() => open(id)}>
             {l('Open reference')}
           </Button>
         </Disclosure>
@@ -281,25 +274,22 @@ export function Help({ initial, select }: { initial: string; select: (key: strin
   const placeholder = l('Search all topics, UI and APIs')
   return (
     <div className="@container min-w-0" data-help="">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h3 className="mb-0!">{l('Help')}</h3>
-        <div className="relative w-full @md:w-72">
-          <Search
-            className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-            size={15}
-          />
-          <Input
-            type="search"
-            className="pl-9"
-            aria-label={placeholder}
-            placeholder={placeholder}
-            value={q}
-            onChange={(e) => {
-              search(e.target.value)
-              setPage(0)
-            }}
-          />
-        </div>
+      <div className="relative mb-4 w-full">
+        <Search
+          className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+          size={15}
+        />
+        <Input
+          type="search"
+          className="pl-9"
+          aria-label={placeholder}
+          placeholder={placeholder}
+          value={q}
+          onChange={(e) => {
+            search(e.target.value)
+            setPage(0)
+          }}
+        />
       </div>
       <Tabs.Root
         value={tab}
@@ -394,12 +384,12 @@ export function Help({ initial, select }: { initial: string; select: (key: strin
                       {item.example && <Snippet text={item.example} />}
                       {item.code && <Snippet text={item.code} />}
                       {item.owner && (
-                        <Button onClick={() => select('plugin:' + item.owner)}>
+                        <Button variant="outline" onClick={() => select('plugin:' + item.owner)}>
                           {item.owner} · {l('Plugin settings')}
                         </Button>
                       )}
                       {item.title.startsWith('UI /') && (
-                        <Button onClick={() => select('appearance')}>
+                        <Button variant="outline" onClick={() => select('appearance')}>
                           {l('Appearance')}
                         </Button>
                       )}

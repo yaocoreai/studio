@@ -1,12 +1,11 @@
 import { InstallPrompt } from './install-review'
-import { NativePrompt } from './native-trust'
 import { Discovery } from './settings'
 import { ShortcutHints } from './keys'
 import { BrandIcon } from './brand'
-import { useEffect, createContext, useContext } from 'react'
-import { type ShellEvent, definePlugin, Slot, useStudio, useTranslation } from '@studio/sdk'
-import { ActionTooltip, NoticeHost, useNotice, PromptHost, Tabs, EmptyState, ordered } from '@studio/ui'
-import { Blocks, LayoutGrid } from 'lucide-react'
+import { useRef, useEffect, createContext, useContext } from 'react'
+import { TrustedText, type ShellEvent, definePlugin, Slot, useStudio, useTranslation } from '@studio/sdk/react'
+import { ActionTooltip, OverlayHost, NoticeHost, useNotice, PromptHost, Tabs, EmptyState, ordered } from '@studio/ui'
+import { GlyphBlocks as Blocks, GlyphLayoutGrid as LayoutGrid } from '@studio/ui'
 function Logo() {
   const { config } = useStudio()
   const t = useTranslation()
@@ -25,7 +24,8 @@ function Logo() {
 const Notifications = createContext<ReturnType<typeof useNotice>['current'] | null>(null)
 function Notices() {
   const current = useContext(Notifications)
-  return <><ShortcutHints/>{current && <NoticeHost current={current} />}</>
+  const { config } = useStudio()
+  return <><ShortcutHints/>{current && <NoticeHost current={current} position={config.noticePosition} />}</>
 }
 function Layout({ event }: { event?: ShellEvent }) {
   const t = useTranslation()
@@ -44,14 +44,17 @@ function Layout({ event }: { event?: ShellEvent }) {
   const dirty = Object.entries(state).some(([k, v]) => k.startsWith('dirty:') && v)
   const available = registry
     .get('layout.navigation')
+    .filter((x)=>!x.onDemand||x.id===page)
     .filter((x) => config.showComponents || x.id !== 'ui-explorer')
     .filter((x) => registry.get('layout.content').some((y) => y.id === x.id))
+  const visited = useRef(new Set<string>())
   const sorted = ordered(available, config.navigation)
   const pages = sorted.length ? sorted : available
   const active = pages.find((x) => x.id === page) || pages[0]
   useEffect(() => {
     if (page === 'ui-explorer' && active && active.id !== page) navigate(active.id)
   }, [active?.id, page])
+  if (active?.cache) visited.current.add(active.id)
   const status =
     registry.get('layout.status.left').length || registry.get('layout.status.right').length
   return (
@@ -60,6 +63,7 @@ function Layout({ event }: { event?: ShellEvent }) {
         <Slot name="layout.logo" first>
           <Logo />
         </Slot>
+        <Slot name="layout.client" first />
         <div className="grow" />
         {active && (
           <Tabs.Root value={active.id} onValueChange={navigate}>
@@ -79,13 +83,14 @@ function Layout({ event }: { event?: ShellEvent }) {
         </div>
       </header>
       {askDiscovery && <Discovery prompt />}
-      <NativePrompt />
-      <InstallPrompt />
-      <main>
+      <TrustedText><InstallPrompt /></TrustedText>
+      <main style={{position:"relative"}}>
         {active ? (
           pages.map((p) =>
-            p === active || (dirty && p.cache) ? (
-              <div className="page-host" hidden={p !== active} key={p.id}>
+            p === active || visited.current.has(p.id) || (dirty && p.cache) ? (
+              <div className="page-host" key={p.id}
+                hidden={p !== active}
+                inert={p !== active}>
                 <Slot name="layout.content" select={p.id} first />
               </div>
             ) : null,
@@ -103,6 +108,7 @@ function Layout({ event }: { event?: ShellEvent }) {
           <Slot name="layout.status.right" />
         </footer>
       )}
+      <OverlayHost />
       <PromptHost action={'layout.show-prompt'} />
       <Notifications.Provider value={current}>
         <Slot name="layout.overlay" />

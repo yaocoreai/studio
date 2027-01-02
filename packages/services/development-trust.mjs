@@ -35,7 +35,7 @@ export function developmentTrust(root, home = userStudioHome()) {
   }
   function set(scope, mode) {
     check(
-      ['folder', 'parent'].includes(scope) && ['ask', 'edit', 'develop'].includes(mode),
+      ['folder', 'parent'].includes(scope) && ['ask', 'develop'].includes(mode),
       'INVALID_INPUT',
     )
     const path = scope === 'parent' ? dirname(root) : root
@@ -53,8 +53,9 @@ export function developmentTrust(root, home = userStudioHome()) {
 export function ordinaryBuild(plan) {
   return (
     !!plan &&
-    plan.runtime !== 'native' &&
-    !plan.layout &&
+    !['server','host'].includes(plan.runtime) &&
+    !plan.rootView &&
+    !plan.contributes?.slots?.some(row => row.slot === 'shell.root' && row.render) &&
     !plan.consumes?.length &&
     !plan.consumesSettings?.length &&
     !plan.tools?.length &&

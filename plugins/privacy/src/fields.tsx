@@ -10,9 +10,9 @@ import {
   PreferenceSwitch,
 } from '@studio/ui'
 import { useSaveFeedback } from './save-feedback'
-import { Trash2, Plus } from 'lucide-react'
+import { GlyphTrash2 as Trash2, GlyphPlus as Plus } from '@studio/ui'
 import { useState, useEffect } from 'react'
-import { useStudio, useData, type Item } from '@studio/sdk'
+import { useStudio, useData, type Item } from '@studio/sdk/react'
 import { request } from './request'
 import { useAccess } from './access'
 import { Vault } from './vault'
@@ -45,15 +45,17 @@ function Revealed({ path, token, revision }: { path: string; token: string; revi
   return <pre className="scroll p-4 whitespace-pre-wrap break-words">{data.text}</pre>
 }
 export function ProtectFields({
+  project,
   item,
   token,
   done,
 }: {
   item: Item
   token: string
+  project?: import('./selection').ProjectContext
   done: () => void
 }) {
-  return <Review target={{ path: item.path, reveal: false }} token={token} close={done} />
+  return <Review target={{ path: item.path, reveal: false, project }} token={token} close={done} />
 }
 type RegexRule = { label: string; value: string }
 function RuleList({ rows, update }: { rows: RegexRule[]; update?: (rows: RegexRule[]) => void }) {
@@ -201,6 +203,7 @@ export function Rules({ token }: { token: string }) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <small>Save after deleting to stop matching. Structured credentials remain protected.</small>
             <Button
+              variant="outline"
               onClick={() =>
                 update('regexRules', [
                   ...draft.presetRules.filter(
@@ -249,6 +252,7 @@ export function Restore({ token, id, name }: { token: string; id: string; name: 
       <p>AI and other tools can read plaintext. The encrypted file stays intact. Existing files will not be overwritten.</p>
       <Input aria-label={"Plaintext destination"} value={path} onChange={(e) => set(e.target.value)} />
       <Button
+        variant="outline"
         onClick={async () => {
           try {
             await request('restore', { token, id, path, confirmed: true })

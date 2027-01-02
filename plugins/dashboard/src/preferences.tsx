@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import {
   InlineMessage,
   PreferenceGroup, PreferenceRow,
@@ -65,7 +65,7 @@ function Illustration({ field, label }: { field: string; label: string }) {
           {config[field]?.startsWith('data:image/webp;') && (
             <>
               <img className="h-9 w-16 object-contain" alt="" src={config[field]} />
-              <Button disabled={busy} variant="ghost" onClick={() => configure(field, '')}>
+              <Button disabled={busy} variant="outline" onClick={() => configure(field, '')}>
                 {t('Remove')}
               </Button>
             </>
@@ -164,7 +164,10 @@ export default function Preferences() {
         )}
       </PreferenceGroup>
       {visible && (
-        <PreferenceGroup title="Illustration">
+        <PreferenceGroup
+          title="Illustration"
+          description="Uploaded images override the built-in illustration until removed."
+        >
           {select('greetingBackground', t('Card background'), {
             auto: t('Match theme'),
             sage: t('Sage'),
@@ -179,11 +182,6 @@ export default function Preferences() {
           })}
           <Illustration field="greetingLight" label={t('Light illustration')} />
           <Illustration field="greetingDark" label={t('Dark illustration')} />
-          <small>
-            {t(
-              'Uploaded images override the built-in illustration until removed.',
-            )}
-          </small>
         </PreferenceGroup>
       )}
       <PreferenceGroup title={"Dashboard cards"}>

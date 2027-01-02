@@ -1,4 +1,7 @@
-export default function ({ service, action }) {
+export default function ({ service: register, action: interactive }) {
+  function implement(row) { row.implements = 'privacy.' + row.id }
+  const service = (...args) => implement(register(...args))
+  const action = (...args) => implement(interactive(...args))
   service(
     'get-capabilities',
     'Built-in rules only',
@@ -37,6 +40,10 @@ export default function ({ service, action }) {
     'pure',
   )
   service('prepare-bearer','Authorize HTTPS API',{base:'string'},'string','privacy.bearer.run','write')
+  service('download-bearer','Read authorized bytes',{base:'string',address:'string'},
+    {status:'integer',text:'string'},'privacy.bearer.run','read')
+  service('read-bearer','Read authorized JSON',{base:'string',address:'string'},
+    {status:'integer',text:'string'},'privacy.bearer.run','read')
   service('request-bearer','Send authorized JSON',{base:'string',address:'string',method:'string',body:'string'},
     {status:'integer',text:'string'},'privacy.bearer.run','write')
   service('prepare-transfer','Authorize uploads',{base:'string'},'string','privacy.bearer.run','write')
@@ -85,6 +92,7 @@ export default function ({ service, action }) {
     'privacy.secrets.write',
     'write',
   )
+  action('open-project', 'Privacy', { path: 'string' }, 'open-project', 'privacy.dialogs.run read')
   action('open-settings', 'Privacy controls', {})
   for (const [id, title] of [
     ['open-protection', 'Protect file'],

@@ -13,18 +13,18 @@ export default function ({ service, action, event, context }) {
     "Active extensions",
     {},
     [{ id: 'string', title: 'string' }],
-    'layout.extensions.read',
   )
   event(
     'extensions-changed',
     "Extensions changed",
-    'layout.extensions.read',
+    undefined,
     'list-extensions',
   )
   action('open-settings', "Open settings", {
     'pluginId?': 'string',
     'type?': 'string',
     'resourceKind?': 'string',
+    'fileRule?': 'string',
   })
   action('open-help', "Search help", { 'query?': 'string' })
   action(
@@ -35,13 +35,15 @@ export default function ({ service, action, event, context }) {
       confirm: 'string',
       'message?': 'string',
       'destructive?': 'boolean',
+      'disabled?': 'boolean',
+      'external?': 'boolean',
       'input?': { label: 'string', placeholder: 'string', 'value?': 'string' },
       'select?': { label: 'string', items: [{ value: 'string', label: 'string' }] },
       'preview?': [{ label: 'string', before: 'string', after: 'string' }],
       'error?': 'string',
     },
     'show-prompt',
-    'layout.prompts.run',
+    undefined,
     { confirmed: 'boolean', value: 'string', choice: 'string' },
   )
   action('navigate', "Navigate", { id: 'string' })

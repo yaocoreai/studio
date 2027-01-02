@@ -29,7 +29,7 @@ export function projectHost(root, server) {
       ['dev', 'deploy', 'install'].includes(action) && typeof id === 'string' && idPattern.test(id),
       'INVALID_INPUT',
     )
-    const home = global ? userStudioHome() : join(root, '.studio')
+    const home = global ? userStudioHome() : join(userStudioHome(),'projects',hash(root))
     const opts = {
       root,
       home,

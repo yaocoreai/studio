@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, useMemo } from 'react'
-import { Download, ZoomIn, ZoomOut } from 'lucide-react'
+import { GlyphDownload as Download, GlyphZoomIn as ZoomIn, GlyphZoomOut as ZoomOut } from './glyphs'
 import { IconButton, Modal } from './index'
 import { ErrorState, LoadingState } from './empty-state'
 import { useLabels } from './workbench'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import type { Diagram, renderer } from './diagram-renderer'
 
 export function useDiagrams() {

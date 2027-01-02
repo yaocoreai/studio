@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Plus } from 'lucide-react'
+import { GlyphPlus as Plus } from '../../glyphs'
 import type { FormObjectSummaryValue } from '../types'
 import { ActionTooltip } from '../../index'
 import { ObjectSummaryMedia, SummaryLine } from '../object/object-summary-media'

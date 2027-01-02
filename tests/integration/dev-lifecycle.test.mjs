@@ -101,7 +101,28 @@ async function fixture(t, mode = 'normal') {
     }
   `,
   )
-  const npm = spawn('npm', ['run', 'dev'], {
+  const desktop = mode.startsWith('desktop')
+  if (desktop) {
+    fs.mkdirSync(join(root, 'clients/launcher'), { recursive: true })
+    fs.mkdirSync(join(root, 'packages/sdk'))
+    write('packages/sdk/client.mjs', `
+      export const discover = (_, __, port) => ({
+        port, dev: true, terminal: process.env.MODE !== 'desktop-denied', clientId: 'launcher'
+      })
+    `)
+    write('clients/launcher/mac-app.mjs', `
+      import fs from 'node:fs'
+      import { spawn } from 'node:child_process'
+      export const createClient = () => ({ id: 'launcher' })
+      export function openSession(session, mode, track) {
+        const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'])
+        track(child)
+        fs.writeFileSync('window', JSON.stringify({ mode, port: session.port, pid: child.pid }))
+        return { mode }
+      }
+    `)
+  }
+  const npm = spawn('npm', ['run', 'dev', ...(desktop ? ['--', '--desktop'] : [])], {
     cwd: root,
     detached: true,
     stdio: 'ignore',
@@ -140,6 +161,30 @@ async function fixture(t, mode = 'normal') {
 }
 
 const posix = { skip: process.platform === 'win32' }
+test('Desktop development replaces its own window on restart and stops on close', posix, async (t) => {
+  const { owner, endpoint, read, write, has } = await fixture(t, 'desktop')
+  const window = () => JSON.parse(read('window'))
+  await until(() => has('window'), 'Missing development window')
+  const first = window()
+  assert.equal(first.mode, 'window')
+  assert.equal(Number(first.port), endpoint().port)
+  assert(!JSON.parse(read('launch-args')).includes('--desktop'))
+  await until(() => has('scans'), 'Missing development watcher')
+  write('packages/server/change.mjs', 'export default 1')
+  await until(() => window().pid !== first.pid && !alive(first.pid), 'Stale development window')
+  const second = window()
+  assert.equal(second.port, first.port)
+  const server = endpoint().pid
+  process.kill(second.pid, 'SIGTERM')
+  await until(() => !alive(owner) && !alive(server), 'Closing the window left a server')
+})
+
+test('Desktop development refuses an unrelated session', posix, async (t) => {
+  const { owner, endpoint, has } = await fixture(t, 'desktop-denied')
+  await until(() => !alive(owner) && !alive(endpoint().pid), 'Rejected launch did not stop')
+  assert(!has('window'))
+})
+
 test('Losing npm retires the launcher and its listening server', posix, async (t) => {
   const { npm, owner, endpoint, read } = await fixture(t)
   for (const file of ['reuse-args', 'launch-args'])

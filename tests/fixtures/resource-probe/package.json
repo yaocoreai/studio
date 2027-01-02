@@ -1,0 +1,127 @@
+{
+  "name": "resource-probe",
+  "version": "1.0.0",
+  "studio": {
+    "id": "resource-probe",
+    "title": "Resource Probe",
+    "type": "plugin",
+    "apiVersion": 1,
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "services": [
+      "pluginStorage"
+    ],
+    "permissions": [
+      "read",
+      "write",
+      "project.info.read",
+      "privacy.authorize.run",
+      "privacy.encrypt.run",
+      "privacy.decrypt.run"
+    ],
+    "consumes": [
+      "layout.open-settings",
+      {
+        "contract": "privacy.prepare-grant",
+        "version": 1
+      },
+      {
+        "contract": "privacy.approve-grant",
+        "version": 1
+      },
+      {
+        "contract": "privacy.grant-status",
+        "version": 1
+      },
+      {
+        "contract": "privacy.encrypt",
+        "version": 1
+      },
+      {
+        "contract": "privacy.decrypt",
+        "version": 1
+      },
+      "canvas.get-project",
+      "explorer.get-create-schema",
+      "explorer.list-creators",
+      "explorer.resolve-resource",
+      "explorer.convert-resource",
+      "explorer.preview-create",
+      "explorer.create-resource",
+      "files.get-mindmap",
+      "files.create-topic",
+      "files.duplicate-topic",
+      "files.reorder-topics",
+      "files.move-topic",
+      "files.update-topic",
+      "files.search-topics",
+      "files.delete-topic",
+      "files.batch-topics",
+      "explorer.export-resource",
+      "explorer.import-resource",
+      "files.export-resource",
+      "files.import-resource"
+    ],
+    "contributes": {
+      "slots": [
+        {
+          "slot": "dashboard.widgets",
+          "id": "probe",
+          "title": "Resource Probe",
+          "span": 12,
+          "render": true
+        },
+        {
+          "slot": "resource.types",
+          "id": "note",
+          "title": "Probe note",
+          "match": {
+            "dir": false,
+            "extensions": [
+              ".cx",
+              ".md"
+            ]
+          },
+          "create": {
+            "schema": {
+              "type": "object",
+              "required": [
+                "title"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string",
+                  "title": "Subject",
+                  "maxLength": 40
+                },
+                "detail": {
+                  "type": "boolean",
+                  "title": "Details",
+                  "default": false
+                },
+                "body": {
+                  "type": "string",
+                  "title": "Message"
+                }
+              }
+            },
+            "uiSchema": {
+              "body": {
+                "widget": "textarea",
+                "visibleWhen": {
+                  "detail": true
+                },
+                "requiredWhen": {
+                  "detail": true
+                }
+              }
+            },
+            "template": {
+              "$text": "# {title}\n{body}"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

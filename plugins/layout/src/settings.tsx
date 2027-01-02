@@ -1,15 +1,17 @@
-import { NativeSettings } from './native-trust'
+import { SettingsPageHeader, pageDescriptions } from './settings-header'
+import { WorkerSettings } from './worker-settings'
 import { BrandIcon } from './brand'
 import { KeySettings, Palette } from './keys'
 import { TypeMappings } from './type-mappings'
-import { requestProvider, usePublicAction } from '@studio/sdk'
+import { copyText, requestProvider, usePublicAction } from '@studio/sdk/react'
 import { Help, DeveloperInterfaces } from './help'
-import { LoadingState, InlineMessage, ActionTooltip, ConfirmDialog, Disclosure, PreferenceGroup, PreferenceRow, SelectField, useLabels } from '@studio/ui'
+import { SettingsPanel, LoadingState, InlineMessage, ActionTooltip, ConfirmDialog, Disclosure, PreferenceGroup, PreferenceRow, SelectField, useLabels } from '@studio/ui'
 import { Fragment, useEffect, useRef, useState } from 'react'
-import { Info, Globe, Github, ExternalLink, FileSliders, FolderCog, Settings2, Settings, Sun, Blocks, BookOpen, FileText, Keyboard, Trash2 } from 'lucide-react'
+import { GlyphCopy as Copy, GlyphArrowLeft as ArrowLeft, GlyphInfo as Info, GlyphGlobe as Globe, GlyphGithub as Github, GlyphExternalLink as ExternalLink, GlyphFileSliders as FileSliders, GlyphFolder as Folder, GlyphFolderCog as FolderCog, GlyphSettings2 as Settings2, GlyphSettings as Settings, GlyphSun as Sun, GlyphBlocks as Blocks, GlyphBookOpen as BookOpen, GlyphCheck as Check, GlyphKeyboard as Keyboard, GlyphTrash2 as Trash2 } from '@studio/ui'
 import {
   useData,
-  defaultLanguages,
+  TrustedText,
+  useTrustedText,
   useStudio,
   useTranslation,
   Slot,
@@ -17,25 +19,160 @@ import {
   useKeybinding,
   useCommand,
   type Meta,
-} from '@studio/sdk'
-import { Button, IconButton, Modal, Switch, Input, EmptyState, Badge } from '@studio/ui'
-function GuideTitle({ instructions = false }: { instructions?: boolean }) {
+} from '@studio/sdk/react'
+import { TagInput, Button, IconButton, Modal, Switch, Input, EmptyState, ErrorState, Badge } from '@studio/ui'
+const packLabels = {
+  'ui.languages': 'Language packs',
+  'ui.themes': 'Theme packs',
+  'ui.icons': 'Icon packs',
+  'ui.fonts': 'Font packs',
+} as const
+
+type GroupKind = NonNullable<Meta['declarationGroup']>['kind']
+
+function useCurrentLanguagePack(id: string) {
+  const s = useStudio()
+  return s.registry.get('ui.languages').some(row => row.owner === id && row.id === s.config.language)
+}
+
+function PackRow({ entry, select }: { entry: Extension; select: (id: string) => void }) {
   const t = useTranslation()
-  const Icon = instructions ? FileText : BookOpen
+  const { key, meta } = entry
+  const group = meta.declarationGroup!
+  const current = useCurrentLanguagePack(meta.id)
+  const title = t(meta.title || meta.id)
+  const status = !meta.active ? 'Disabled' : current ? 'Current language' : 'Active'
   return (
-    <span className="flex items-center gap-2">
-      <Icon className="size-4 text-muted-foreground" aria-hidden />
-      {instructions ? t('Current instructions') : t('AI guide')}
-    </span>
+    <PreferenceRow compact label={group.kind === 'contracts' ? [title, group.count].join(' · ') : title}
+      description={[meta.id, t(status)].join(' · ')}>
+      <Button variant="outline" wrap onClick={() => select(key)}>{t('View details')}</Button>
+    </PreferenceRow>
   )
+}
+
+function PackSettings({ entries, select, appearance = false, expanded }: {
+  entries: Extension[]
+  select: (id: string) => void
+  appearance?: boolean
+  expanded?: GroupKind
+}) {
+  const t = useTranslation()
+  const rows = (items: Extension[]) => items.map(entry =>
+    <PackRow key={entry.key} entry={entry} select={select} />)
+  if (!appearance) {
+    const contracts = entries.filter(e => e.meta.declarationGroup?.kind === 'contracts')
+    return <>
+      {!!contracts.length && <PreferenceGroup title={t('Contract plugins')}>{rows(contracts)}</PreferenceGroup>}
+      <ContractBindings />
+    </>
+  }
+  const groups = Object.entries(packLabels).flatMap(([kind, title]) => {
+    const items = entries.filter(e => e.meta.declarationGroup?.kind === kind)
+    return items.length ? [<Disclosure key={kind} lazy defaultOpen={expanded === kind}
+      title={[t(title), items.length].join(' · ')}>{rows(items)}</Disclosure>] : []
+  })
+  return groups.length ? (
+    <div className="mt-(--preference-gap)">
+      <PreferenceGroup title={t('Appearance extensions')} card={false}>
+        <div className="grid gap-2">{groups}</div>
+      </PreferenceGroup>
+    </div>
+  ) : null
+}
+
+function ContractBindings() {
+  const studio = useStudio()
+  const t = useTranslation()
+  const entries = studio.contractCatalog ?? []
+  if (!entries.length) return <EmptyState>{t('No contracts declared')}</EmptyState>
+  const activeIds = new Set(studio.plugins.filter(plugin => plugin.active).map(plugin => plugin.id))
+  const namespaces = new Map<string, Map<string, typeof entries>>()
+  for (const entry of entries) {
+    const namespace = entry.contract.split('.')[0]
+    const groups = namespaces.get(namespace) ?? new Map<string, typeof entries>()
+    namespaces.set(namespace, groups)
+    const key = (entry.group ?? entry.contract) + '@' + entry.version
+    groups.set(key, [...(groups.get(key) ?? []), entry])
+  }
+  function renderContract([key, members]: [string, typeof entries]) {
+    const first = members[0]
+    const consumers = [...new Set(members.flatMap(row => row.consumers).filter(id => activeIds.has(id)))]
+    const saved = studio.config.contractBindings?.[key]
+    const unused = first.error === 'SERVICE_NOT_FOUND' &&
+      !consumers.length && !first.providers.length && !saved
+    const optional = !saved && members.every(row => row.error === 'SERVICE_NOT_FOUND' &&
+      !row.providers.length && (row.optional || !row.consumers.some(id => activeIds.has(id))))
+    const providers = [...new Set([...first.providers, ...(saved ? [saved] : [])])]
+    const details = [
+      first.active?.length && [t('Active providers'), first.active.join(' → ')].join(' · '),
+      consumers.length && [t('Contract consumers'), consumers.join(', ')].join(' · '),
+    ].filter(Boolean).join('  ·  ')
+    return (
+      <div key={key} className="preference-entry">
+        <PreferenceRow
+          compact
+          label={key}
+          description={unused ? t('Unused') : optional ? t('Optional') : first.error ? (
+            <ActionTooltip label={[first.error, details].filter(Boolean).join(' · ')}>
+              <InlineMessage as="span" kind="alert" tabIndex={0}>
+                {first.error === 'SERVICE_NOT_FOUND' ? t('Service unavailable') : first.error}
+              </InlineMessage>
+            </ActionTooltip>
+          ) : first.active?.length ? (
+            <span className="inline-flex items-baseline gap-1.5">
+              <span aria-hidden className="size-1.5 shrink-0 self-center rounded-full bg-emerald-600" />
+              {details}
+            </span>
+          ) : details}
+        >
+          {first.selection === 'single' && (
+            <SelectField
+              label={key}
+              disabled={studio.readonly}
+              value={saved ?? '@default'}
+              items={[{ value: '@default', label: t('Default') },
+                ...providers.map(id => ({ value: id, label: id }))]}
+              onValueChange={value => studio.configure('contractBindings', {
+                contract: first.contract, version: first.version, provider: value === '@default' ? null : value,
+              })}
+            />
+          )}
+        </PreferenceRow>
+        {first.group && <Disclosure title={t('Services')}>
+          {members.map(row => <div key={row.contract}>{row.contract}</div>)}
+        </Disclosure>}
+      </div>
+    )
+  }
+  return <>{[...namespaces].map(([namespace, groups]) => (
+    <PreferenceGroup key={namespace} title={namespace}>
+      {[...groups].map(renderContract)}
+    </PreferenceGroup>
+  ))}</>
 }
 
 function GuideCode({ text }: { text: string }) {
   return (
-    <pre className="mt-3 max-h-[45vh] min-w-0 overflow-auto rounded-md border bg-muted/50 p-3 text-sm leading-relaxed text-foreground whitespace-pre-wrap wrap-anywhere select-text">
+    <pre className="mt-2 max-h-[45vh] min-w-0 overflow-auto rounded-md border bg-muted/50 p-3 text-sm leading-relaxed text-foreground whitespace-pre-wrap wrap-anywhere select-text">
       <code>{text}</code>
     </pre>
   )
+}
+
+function GuideLinks({ id: owner, paths }: { id: string; paths: string[] }) {
+  const s = useStudio()
+  const [selected, select] = useState('')
+  return paths.map(path => {
+    const id = path ? owner + '/' + path : owner
+    return (
+      <div key={id}>
+        <Button variant="unstyled" className="block w-full py-1 text-left font-mono text-xs whitespace-normal wrap-anywhere hover:underline" aria-expanded={selected === id} onClick={() => select(selected === id ? '' : id)}>
+          studio extension skill {id}
+        </Button>
+        {selected === id && <SkillInstructions id={id} language={s.config.language || 'en'} />}
+      </div>
+    )
+  })
 }
 
 function SkillInstructions({ id, language }: { id: string; language: string }) {
@@ -45,7 +182,7 @@ function SkillInstructions({ id, language }: { id: string; language: string }) {
     (signal) => s.api('skillText', { id }, signal),
     [id, language, s.revision],
   )
-  if (error) return <InlineMessage as="p" kind="alert">{t(error)}</InlineMessage>
+  if (error) return <ErrorState compact>{t(error)}</ErrorState>
   if (data == null) return <LoadingState compact>{t('Loading…')}</LoadingState>
   return <GuideCode text={data} />
 }
@@ -93,31 +230,37 @@ function FileRules({ focusField, draft, setDraft }: { focusField: string; draft:
     return () => cancelAnimationFrame(frame)
   }, [focusField])
   const rules: Rules = draft ?? { ...defaultRules, ...s.config.fileRules }
-  const invalid = Object.values(rules).some(value => /[\\/]/.test(value))
+  const invalidName = (value: string) => /[\\/\x00-\x1f]/.test(value)
+  const invalid = Object.values(rules).some(invalidName)
+  const tooLong = Object.values(rules).some(value => value.length > 2048)
   return (
-    <fieldset disabled={s.readonly} className="my-5 grid min-w-0 gap-3 text-sm">
-      <legend className="sr-only">File and folder rules</legend>
-      <small>{t("Separate names with commas. Matches ignore case at every level in this environment. Hiding only affects the explorer view.")}</small>
+    <fieldset disabled={s.readonly} className="grid min-w-0 gap-3 text-sm">
+      <legend className="sr-only">{t('File and folder rules')}</legend>
       <div className="min-w-0">
         {ruleGroups.map(([group, fields]) => (
           <PreferenceGroup key={group} title={group}>
             {fields.map(([key, title, example]) => (
-              <label key={key} className="setting flex-wrap">
-                <span className="min-w-0 flex-1 basis-40">{t(title)}</span>
-                <Input ref={key === focusField ? target : undefined} className="min-w-0 flex-1 basis-60" value={rules[key]}
-                  placeholder={example} maxLength={2048}
-                  onChange={e => setDraft({ ...rules, [key]: e.target.value })} />
-              </label>
+              <div key={key} className="setting flex-wrap gap-3">
+                <span className="min-w-0 flex-1 basis-36">{t(title)}</span>
+                <div className="min-w-0 flex-[2_1_18rem]">
+                  <TagInput label={t(title)} inputRef={key === focusField ? target : undefined}
+                    value={rules[key]} placeholder={example} disabled={s.readonly}
+                    invalid={invalidName(rules[key]) || rules[key].length > 2048}
+                    onChange={value => setDraft({ ...rules, [key]: value })} />
+                </div>
+              </div>
             ))}
           </PreferenceGroup>
         ))}
       </div>
+      <small className="preference-note">{t("Press Enter or use commas to add names. Matching ignores case at every level. Hiding only affects the explorer view.")}</small>
       <small>{t("Deletion protection allows editing but blocks deletion, renaming and moving, including inside protected folders.")}</small>
+      {tooLong && <InlineMessage as="small" kind="alert">{t('Each rule is limited to 2048 characters.')}</InlineMessage>}
       {invalid && <InlineMessage as="small" kind="alert">{t("Invalid filename")}</InlineMessage>}
       {![rules.directories, rules.deletionDirectories].join(",").split(/[,，]/).some((name: string) => name.trim().toLowerCase() === '.git') &&
         <InlineMessage as="small" kind="alert">{t("Deleting .git can erase local Git history. Add .git to folders protected from deletion to prevent this.")}</InlineMessage>}
       <div className="flex flex-wrap gap-2">
-        <Button variant="primary" disabled={!draft || invalid || s.readonly} onClick={() => {
+        <Button variant="primary" disabled={!draft || invalid || tooLong || s.readonly} onClick={() => {
           s.configure('fileRules', rules)
           setDraft(null)
         }}>Save</Button>
@@ -127,54 +270,10 @@ function FileRules({ focusField, draft, setDraft }: { focusField: string; draft:
   )
 }
 
-export function SettingControl({ field }: { field: any }) {
-  const s = useStudio()
-  const t = useTranslation()
-  const value = s.config[field.id] ?? field.default
-  const set = (next: any) => s.configure(field.id, next)
-  if (field.options)
-    return (
-      <SelectField
-        label={t(field.title)}
-        value={String(value)}
-        items={field.options.map((option: any) =>
-          typeof option === 'object'
-            ? { value: String(option.value), label: t(option.title) }
-            : String(option),
-        )}
-        onValueChange={(v) => {
-          const selected = field.options.find(
-            (option: any) => String(typeof option === 'object' ? option.value : option) === v,
-          )
-          if (selected !== undefined) set(typeof selected === 'object' ? selected.value : selected)
-        }}
-      />
-    )
-  if (field.type === 'number')
-    return (
-      <Input
-        aria-label={t(field.title)}
-        type="number"
-        min={field.min}
-        max={field.max}
-        value={value}
-        onChange={(e) => set(e.target.valueAsNumber)}
-      />
-    )
-  if (field.type === 'string')
-    return (
-      <Input
-        aria-label={t(field.title)}
-        value={value || ''}
-        onChange={(e) => set(e.target.value)}
-      />
-    )
-  return <Switch label={t(field.title)} value={!!value} onChange={set} />
-}
 function Entry() {
   const { run } = useStudio()
   return (
-    <IconButton label={"Settings"} onClick={() => run('settings.open')}>
+    <IconButton label={"Settings"} onClick={() => run('@layout/settings')}>
       <Settings size={19} />
     </IconButton>
   )
@@ -201,6 +300,70 @@ async function policy(mode?:string,scope='folder'): Promise<Policy> {
 type Guide = { id: string; description?: string; paths: string[]; enabled: boolean; selectable: boolean }
 type Change = { id: string; enabled: boolean; text: string; token: string }
 
+type Verification = {provider:string;method:string;available:boolean;methods:{id:string;title:string;available:boolean}[]}
+function WorkbenchPath({ label, path }: { label: string; path?: string }) {
+  const s = useStudio()
+  const t = useTranslation()
+  if (!path) return <PreferenceRow label={label}>—</PreferenceRow>
+  return (
+    <PreferenceRow label={label}>
+      <ActionTooltip label={path}>
+        <code className="min-w-0 truncate" tabIndex={0}>{path}</code>
+      </ActionTooltip>
+      <IconButton label={[t('Copy path'), t(label)].join(' · ')} title={t('Copy path')}
+        onClick={async () => {
+          try {
+            await copyText(path)
+            s.notice(t('Copied'), 'success')
+          } catch {
+            s.notice(t('Copy failed. Check clipboard permissions.'), 'error')
+          }
+        }}>
+        <Copy />
+      </IconButton>
+    </PreferenceRow>
+  )
+}
+
+function AuthorizationSettings(){
+  const t=useTranslation()
+  const [status,setStatus]=useState<Verification>()
+  const [busy,setBusy]=useState(false)
+  const [failed,setFailed]=useState(false)
+  async function request(method?:string){
+    const res=await requestProvider('/install-review',{body:JSON.stringify({action:'verification',method}),cache:'no-store'})
+    if(!res.ok)throw Error()
+    return (await res.json()).value as Verification
+  }
+  useEffect(()=>{
+    let live=true
+    void request().then(v=>{if(live)setStatus(v)}).catch(()=>{if(live)setFailed(true)})
+    return ()=>{live=false}
+  },[])
+  async function change(method:string){
+    setBusy(true);setFailed(false)
+    try{setStatus(await request(method))}catch{setFailed(true)}finally{setBusy(false)}
+  }
+  return <PreferenceGroup
+    title="Authorization"
+    description={status ? 'Applies to all projects. Your privacy vault is separate.' : undefined}
+  >
+    {status&&<>
+      <div className="preference-entry text-muted-foreground"><PreferenceRow compact label="Verification provider"><code>{status.provider}</code></PreferenceRow></div>
+      {status.methods.map(m=><PreferenceRow key={m.id} label={t(m.title)}>
+        <div className="flex flex-wrap items-center gap-2">
+          {m.id===status.method&&<span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Check size={14} aria-hidden />{t('Active')}</span>}
+          {!m.available?<span>{t('Unavailable')}</span>:
+           <Button variant="outline" wrap className="w-[8em]" disabled={busy||!status.available} onClick={()=>void change(m.id)}>
+             {t(m.id===status.method?'Reconfigure':'Use this method')}
+           </Button>}
+        </div>
+      </PreferenceRow>)}
+    </>}
+    {(failed||status?.available===false)&&<InlineMessage kind="alert">{t('Authentication unavailable or cancelled')}</InlineMessage>}
+  </PreferenceGroup>
+}
+
 export function Discovery({ prompt = false }: { prompt?: boolean }) {
   const s = useStudio()
   const t = useTranslation()
@@ -214,14 +377,11 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
     return ()=>{live=false}
   },[s.canConnect,s.root])
   const options=trust && <>
-    <PreferenceRow label={t('Enable project services')} description={t('Allow CLI and MCP to edit ordinary project data.')}>
-      <Switch label={t('Enable project services')} value={mode!=='ask'} onChange={v=>setMode(v?'edit':'ask')} />
+    <PreferenceRow label={t('Trust local plugin builds')} description={t('Build dependencies run as your OS user. Allow local plugin builds and updates without prompts.')}>
+      <Switch label={t('Trust local plugin builds')} value={mode==='develop'} onChange={v=>setMode(v?'develop':'ask')} />
     </PreferenceRow>
-    <PreferenceRow label={t('Trust local development')} description={t('Build dependencies run as your OS user. Allow local plugin builds and updates without prompts.')}>
-      <Switch label={t('Trust local development')} value={mode==='develop'} onChange={v=>setMode(v?'develop':'edit')} />
-    </PreferenceRow>
-    {!prompt && <PreferenceRow label={t('Apply to all projects under')} description={trust.parent}>
-      <Switch label={t('Apply to all projects under')} value={parent} onChange={setParent}/>
+    {!prompt && <PreferenceRow label={t('Include all projects under the parent folder')}>
+      <Switch label={t('Include all projects under the parent folder')} value={parent} onChange={setParent}/>
     </PreferenceRow>}
   </>
   async function savePolicy(){
@@ -233,7 +393,6 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
   }
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [selected, select] = useState('')
   const language = s.config.language || 'en'
   const { data, error: failure } = useData<{ actual: string; guides: Guide[] } | undefined>(
     signal => prompt ? Promise.resolve(undefined) : s.api('connectDiscovery', { action: 'inspect' }, signal),
@@ -263,25 +422,15 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
   function renderGuide(g: Guide) {
     const label = g.id === 'studio' ? title : t(s.plugins.find(p => p.id === g.id)?.title || g.id)
     return (
-      <div className="guide-entry" key={g.id}>
+      <div className="preference-entry guide-entry" key={g.id}>
         <PreferenceRow label={label} description={g.description}>
           {s.canConnect && (g.selectable || g.enabled) && (
             <Switch label={label} value={g.enabled} onChange={v => change('preview', g.id, v)} />
           )}
         </PreferenceRow>
-        <Disclosure lazy title={<GuideTitle />}>
-          {['', ...g.paths].map(path => {
-            const id = path ? g.id + '/' + path : g.id
-            return (
-              <div key={id}>
-                <Button variant="unstyled" className="block w-full py-1 text-left font-mono text-xs whitespace-normal wrap-anywhere hover:underline" aria-expanded={selected === id} onClick={() => select(selected === id ? '' : id)}>
-                  studio extension skill {id}
-                </Button>
-                {selected === id && <SkillInstructions key={id} id={id} language={language} />}
-              </div>
-            )
-          })}
-        </Disclosure>
+        {g.id === 'studio' && <Disclosure lazy title={t('AI guide')}>
+          <GuideLinks id={g.id} paths={['', ...g.paths]} />
+        </Disclosure>}
       </div>
     )
   }
@@ -297,27 +446,37 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
           </div>
           <div className="flex justify-end gap-2 flex-wrap">
             <Button variant="outline" disabled={busy} onClick={() => change('dismiss')}>{t('No thanks')}</Button>
-            <Button disabled={busy} onClick={() => change('preview')}>{t('Preview')}</Button>
+            <Button variant="outline" disabled={busy} onClick={() => change('preview')}>{t('Preview')}</Button>
           </div>
           {!pending && error && <InlineMessage as="p" kind="alert">{error}</InlineMessage>}
         </aside>
       ) : (
         <div className="workbench-settings">
           <PreferenceGroup title="Workbench information">
-            <PreferenceRow label="Current folder"><code>{s.root || '—'}</code></PreferenceRow>
-            <PreferenceRow label="Studio environment"><code>{s.home}</code></PreferenceRow>
+            <WorkbenchPath label="Current folder" path={s.root} />
+            <WorkbenchPath label="Studio environment" path={s.home} />
             <PreferenceRow label="Program version">{s.version}</PreferenceRow>
             <PreferenceRow label="Plugin API">1</PreferenceRow>
           </PreferenceGroup>
-          {trust && <PreferenceGroup title="Trust local development">
-            <code className="break-all">{trust.path}</code>
-            {options}
-            <Button disabled={busy} onClick={savePolicy}>{t('Apply')}</Button>
-          </PreferenceGroup>}
+          {s.canConnect && <AuthorizationSettings/>}
+          {trust && (
+            <PreferenceGroup title="Plugin development">
+              {options}
+              <div className="flex items-center justify-between gap-3 py-3">
+                <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" aria-live="polite">
+                  <Folder className="size-4 shrink-0" aria-hidden />
+                  <span className="min-w-0 select-text">{parent ? trust.parent : s.root}</span>
+                </div>
+                <Button variant="primary" disabled={busy} onClick={savePolicy}>
+                  {t('Apply')}
+                </Button>
+              </div>
+            </PreferenceGroup>
+          )}
           <PreferenceGroup title="AI discovery">
             {(failure || (!pending && error)) && <InlineMessage as="p" kind="alert">{failure || error}</InlineMessage>}
             {data && <>
-              {s.root && <Disclosure lazy title={<GuideTitle instructions />}>
+              {s.root && <Disclosure lazy title={t('Current instructions')}>
                 <code>{s.root}/AGENTS.md</code>
                 <GuideCode text={data.actual || t('No instructions')} />
               </Disclosure>}
@@ -326,8 +485,10 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
             </>}
           </PreferenceGroup>
           {data && data.guides.some(g => g.id !== 'studio') && (
-            <PreferenceGroup title="Proactive extension skills">
-              <p className="text-sm text-muted-foreground">{t('Turning a skill off removes its hint. Resource addresses can still identify the extension.')}</p>
+            <PreferenceGroup
+              title="AI skills"
+              description="Turning a skill off removes its hint. Resource addresses can still identify the extension."
+            >
               {data.guides.filter(g => g.id !== 'studio').map(renderGuide)}
             </PreferenceGroup>
           )}
@@ -338,7 +499,7 @@ export function Discovery({ prompt = false }: { prompt?: boolean }) {
         onConfirm={() => change('apply', pending.id, pending.enabled)}>
         {prompt && <span className="block">{t('Help AI resolve Studio addresses. Extension skills stay off.')}</span>}
         <span className="mt-2 block break-all font-mono text-xs">{s.root}/AGENTS.md</span>
-        {prompt && options}
+        {prompt && options && <div className="text-foreground">{options}</div>}
         <GuideCode text={pending.text || t('No instructions')} />
       </ConfirmDialog>}
     </>
@@ -358,7 +519,7 @@ function ExtensionControl({ entry }: { entry: Extension }) {
       !enabled &&
       Object.keys(s.state).some((k) => k.startsWith('dirty:') && s.state[k])
     ) {
-      s.notice("Save changes first")
+      s.notice("Save changes first", 'warning')
       return
     }
     setBusy(true)
@@ -371,7 +532,7 @@ function ExtensionControl({ entry }: { entry: Extension }) {
       })
       await s.reload(data)
     } catch (error) {
-      s.notice(String(error))
+      s.notice(String(error), 'error')
     } finally {
       setBusy(false)
     }
@@ -427,14 +588,17 @@ function ExtensionList({
 }
 
 function ExtensionInfo({
+  back,
   entry,
   entries,
   choose,
 }: {
+  back?: { label: string; onClick: () => void }
   entry: Extension
   entries: Extension[]
   choose: (id: string) => void
 }) {
+  const trusted = useTrustedText()
   const t = useTranslation()
   const label = useLabels()
   const { meta, type } = entry
@@ -471,56 +635,62 @@ function ExtensionInfo({
       setBusy(false)
     }
   }
+  const currentLanguage = useCurrentLanguagePack(meta.id)
   const related = entries.filter(
     (other) =>
       other.key !== entry.key && other.meta.toolkits?.some((id) => meta.toolkits?.includes(id)),
   )
   return (
     <div className="extension-summary">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h3>{t(meta.title || meta.id)}</h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <Badge>{t("Plugin")}</Badge>
-            {meta.distribution && (
-              <Badge>
-                {meta.distribution === 'official'
-                  ? label('Official')
-                  : meta.distribution === 'local'
-                    ? label('Self-maintained')
-                    : label('Community')}
-              </Badge>
-            )}
-            {meta.installationScope && (
-              <Badge>
-                {meta.installationScope === 'global'
-                  ? label('Global')
-                  : meta.installationScope === 'local'
-                    ? label('Project')
-                    : label('Custom')}
-              </Badge>
-            )}
-            <small className="wrap-anywhere">
-              {meta.id} · {meta.version}
-            </small>
-          </div>
+      <div className="grid min-w-0 gap-2">
+        <div className="flex items-center gap-2">
+          {back && (
+            <IconButton variant="outline" size="icon-sm" label={back.label} onClick={back.onClick}>
+              <ArrowLeft />
+            </IconButton>
+          )}
+          <h3 className="min-w-0 flex-1 wrap-anywhere">{t(meta.title || meta.id)}</h3>
+          {!s.readonly && !meta.toolkits?.length && (
+            <IconButton
+              label={t("Uninstall")}
+              className="text-muted-foreground hover:text-destructive"
+              disabled={busy || !!path}
+              onClick={() => uninstall(false)}
+            >
+              <Trash2 />
+            </IconButton>
+          )}
         </div>
-        {!s.readonly && !meta.toolkits?.length && (
-          <IconButton
-            label={t("Uninstall")}
-            className="text-muted-foreground hover:text-destructive"
-            disabled={busy || !!path}
-            onClick={() => uninstall(false)}
-          >
-            <Trash2 />
-          </IconButton>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {!back && <Badge>{t("Plugin")}</Badge>}
+          {meta.distribution && (
+            <Badge>
+              {meta.distribution === 'official'
+                ? label('Official')
+                : meta.distribution === 'local'
+                  ? label('Self-maintained')
+                  : label('Community')}
+            </Badge>
+          )}
+          {meta.installationScope && (
+            <Badge>
+              {meta.installationScope === 'global'
+                ? label('Global')
+                : meta.installationScope === 'local'
+                  ? label('Project')
+                  : label('Custom')}
+            </Badge>
+          )}
+          <small className="wrap-anywhere">
+            {meta.id} · {meta.version}
+          </small>
+        </div>
+        {meta.description && <p className="text-sm text-muted-foreground">{t(meta.description)}</p>}
       </div>
-      <p className="text-sm text-muted-foreground">{t(meta.description || "No description provided")}</p>
       {path ? (
-        <ConfirmDialog
-          title={t("Confirm uninstall") + ' ' + t(meta.title || meta.id) + '?'}
-          confirm={t("Confirm uninstall")}
+        <TrustedText><ConfirmDialog
+          title={trusted("Confirm uninstall") + ' ' + t(meta.title || meta.id) + '?'}
+          confirm={trusted("Confirm uninstall")}
           destructive
           busy={busy}
           error={error}
@@ -531,8 +701,8 @@ function ExtensionInfo({
           onConfirm={() => uninstall(true)}
         >
           <code className="block mb-2">{path}</code>
-          {t("Settings and data will be kept")}
-        </ConfirmDialog>
+          {trusted("Settings and data will be kept")}
+        </ConfirmDialog></TrustedText>
       ) : (
         error && <InlineMessage as="p" kind="alert">{error}</InlineMessage>
       )}
@@ -557,9 +727,10 @@ function ExtensionInfo({
           {meta.shadowedGlobalVersion}
         </p>
       )}
-      {meta.active && !s.readonly && meta.permissions?.includes('system.native.run') &&
-        <NativeSettings key={meta.id} id={meta.id} />}
-      <PreferenceRow label="Enable extension">
+      {meta.active && !s.readonly && meta.runtime === 'server' && meta.permissions?.includes('system.native.run') &&
+        <TrustedText><WorkerSettings key={meta.id} id={meta.id} /></TrustedText>}
+      <PreferenceRow label="Enable extension" description={currentLanguage && meta.active
+        ? t('Disabling this pack may change the interface language or fall back to English.') : undefined}>
         <ExtensionControl entry={entry} />
       </PreferenceRow>
       {!!related.length && (
@@ -664,12 +835,17 @@ function SettingsWindow() {
   const [ruleDraft, setRuleDraft] = useState<Rules | null>(null)
   const [initialType, setInitialType] = useState('')
   const [initialKind, setInitialKind] = useState('all')
-  usePublicAction('layout.open-settings', ({ pluginId, type, resourceKind }) => {
+  usePublicAction('layout.open-settings', ({ pluginId, type, resourceKind, fileRule }) => {
+    if (pluginId !== undefined && !s.plugins.some(p => p.id === pluginId && p.installed !== false))
+      return false
+    if (fileRule !== undefined && (pluginId || type || resourceKind ||
+      !ruleGroups.some(([, fields]) => fields.some(([key]) => key === fileRule)))) return false
+    before.current = document.activeElement as HTMLElement
+    setFocusField(fileRule ?? '')
     setInitialKind(['file', 'directory', 'project'].includes(resourceKind) ? resourceKind : 'all')
     setInitialType((type || '').slice(0, 128))
-    if (pluginId && !s.plugins.some((p) => p.id === pluginId)) return false
     query('')
-    choose(pluginId ? 'plugin:' + pluginId : type || resourceKind ? 'type-mappings' : 'general')
+    choose(fileRule ? 'file-rules' : pluginId ? 'plugin:' + pluginId : type || resourceKind ? 'type-mappings' : 'general')
     set(true)
   })
   usePublicAction('layout.open-help', ({ query: text }) => {
@@ -685,21 +861,14 @@ function SettingsWindow() {
   usePublicAction('layout.notify', ({ message }, caller) =>
     s.notice(caller + ' · ' + message.slice(0, 400)),
   )
-  useCommand('settings.open', (payload) => {
-    setFocusField(payload?.category === 'file-rules' && typeof payload.field === 'string' ? payload.field : '')
-    setInitialKind(
-      ['file', 'project', 'directory'].includes(payload?.resourceKind)
-        ? payload.resourceKind
-        : 'all',
-    )
-    setInitialType(typeof payload?.type === 'string' ? payload.type : '')
-    if (payload?.type || payload?.resourceKind) select('type-mappings')
-    else if (['general', 'type-mappings', 'file-rules'].includes(payload?.category))
-      select(payload.category)
+  useCommand('@layout/settings', () => {
+    setFocusField('')
+    setInitialKind('all')
+    setInitialType('')
     before.current = document.activeElement as HTMLElement
     set(true)
   })
-  useKeybinding('layout.settings', () => s.run('settings.open'))
+  useKeybinding('layout.settings', () => s.run('@layout/settings'))
   function close(v: boolean) {
     set(v)
     if (!v) {
@@ -708,14 +877,22 @@ function SettingsWindow() {
     }
   }
   const entries = extensionRows(s.plugins)
+  const navigation = s.registry.get('layout.navigation')
   const fields = s.registry.get('settings.fields')
+  const grouped = entries.filter(({ meta }) =>
+    meta.declarationGroup && !fields.some(field => field.category === meta.id) &&
+    !s.registry.get('settings.content', { category: meta.id }).some(row => row.id === meta.id && row.view),
+  )
+  const groups = new Map(grouped.map(e => [e.key, e.meta.declarationGroup!.kind]))
+  const [expanded, expand] = useState<GroupKind>()
   const categories = [
     ...s.registry
       .get('settings.categories')
-      .filter((c) => ['appearance', 'general', 'type-mappings', 'file-rules', 'keys'].includes(c.id))
+      .filter((c) => ['appearance', 'general', 'type-mappings', 'contracts', 'file-rules', 'keys'].includes(c.id))
       .map((c) => ({
         id: c.id,
         title: t(c.title as string),
+        description: t(pageDescriptions[c.id]),
         category: c.id,
         icon: c.icon,
         group: "General",
@@ -725,6 +902,7 @@ function SettingsWindow() {
       category: 'help',
       group: "General",
       title: label('Help'),
+      description: t(pageDescriptions.help),
       icon: <BookOpen size={16} />,
     },
     {
@@ -732,13 +910,19 @@ function SettingsWindow() {
       category: 'about',
       group: "General",
       title: t('About us'),
+      description: t(pageDescriptions.about),
       icon: <Info size={16} />,
     },
     ...entries.map((e) => ({
       id: e.key,
       title: t(e.meta.title || e.meta.id),
+      description: e.meta.description ? t(e.meta.description) : '',
       category: e.meta.id,
-      icon: <Blocks size={16} />,
+      icon: (
+        <span aria-hidden="true" className="grid size-4 shrink-0 place-items-center [&_svg]:size-4">
+          {navigation.find(row => row.owner === e.meta.id && row.icon)?.icon ?? <Blocks size={16} />}
+        </span>
+      ),
       group: "Extensions",
     })),
   ]
@@ -757,11 +941,15 @@ function SettingsWindow() {
       (c.id === 'file-rules' && ruleGroups.some(([group, rows]) =>
         matches(t(group)) || rows.some(([, title]) => matches(t(title))),
       )) ||
-      entries.some((entry) => entry.key === c.id && matches(t(entry.meta.description || ''))) ||
+      matches(c.description) ||
       fields.some((r) => r.category === c.category && matches(t(r.title || ''))),
   )
   const selected = visible.find((c) => c.id === tab) || visible[0]
   const key = selected?.id
+  const searching = !!filter.trim()
+  const kind = groups.get(key)
+  const parent = kind === 'contracts' ? 'contracts' : kind ? 'appearance' : undefined
+  const menuKey = !searching && parent ? parent : key
   const nav = useRef<HTMLElement>(null)
   useEffect(() => {
     const bar = nav.current
@@ -777,7 +965,7 @@ function SettingsWindow() {
     const observer = new ResizeObserver(reveal)
     observer.observe(bar)
     return () => observer.disconnect()
-  }, [open, key])
+  }, [open, key, menuKey])
   const category = selected?.category
   const current = entries.find((e) => e.key === key)
   const custom =
@@ -795,8 +983,8 @@ function SettingsWindow() {
           <Input placeholder={"Search settings"} value={filter} onChange={(e) => query(e.target.value)} />
           <nav ref={nav} className="settings-menu">
             {["General", "Extensions"].map((group) => {
-              const items = visible.filter((c) => c.group === group)
-              if (!items.length && filter.trim()) return null
+              const items = visible.filter((c) => c.group === group && (searching || !groups.has(c.id)))
+              if (!items.length && (searching || grouped.length)) return null
               return (
                 <Fragment key={group}>
                   <div>
@@ -812,12 +1000,13 @@ function SettingsWindow() {
                       <div key={c.id}>
                         <Button
                           className="h-auto min-h-9"
-                          aria-pressed={key === c.id}
+                          aria-pressed={menuKey === c.id}
                           aria-description={status}
-                          tooltip={entry ? `${c.title}（${status}）` : c.title}
+                          tooltip={[entry ? `${c.title}（${status}）` : c.title, c.description].filter(Boolean).join(' · ')}
                           onClick={() => {
                             setHelpQuery('')
-                            choose(c.id)
+                            if (groups.has(c.id)) select(c.id)
+                            else choose(c.id)
                           }}
                         >
                           {c.icon}
@@ -826,10 +1015,9 @@ function SettingsWindow() {
                               <span className="min-w-0 max-w-[50vw] truncate text-left">
                                 {c.title}
                               </span>
-                              <span
-                                aria-hidden="true"
-                                className={`ml-auto size-2 shrink-0 rounded-full ${entry.meta.active ? 'bg-emerald-500' : 'bg-muted-foreground'}`}
-                              />
+                              <span aria-hidden="true" className="ml-auto grid size-4 shrink-0 place-items-center">
+                                <span className={`size-1.5 rounded-full ${entry.meta.active ? 'bg-emerald-600/75' : 'border border-muted-foreground'}`} />
+                              </span>
                             </>
                           ) : (
                             <span className="min-w-0 truncate text-left">
@@ -850,73 +1038,23 @@ function SettingsWindow() {
             <EmptyState>No matching settings</EmptyState>
           ) : (
             <>
-              {!current && key !== 'help' && key !== 'type-mappings' && <h3>{selected.title}</h3>}
+              {!current && key !== 'type-mappings' && (
+                <SettingsPageHeader title={selected.title} description={selected.description} />
+              )}
               {key === 'about' && <About />}
               {key === 'help' && <Help key={helpQuery} initial={helpQuery} select={select} />}
               {key === 'general' && <Discovery />}
-              {key === 'appearance' && (
-                <>
-                  <label className="flex items-center justify-between gap-3 mb-5 text-sm">
-                    Language{' '}
-                    <SelectField
-                      label={"Language"}
-                      value={s.config.languagePreference === 'system' ? 'system' : s.config.language}
-                      onValueChange={(v) => s.configure('language', v)}
-                      items={[
-                        ...new Map(
-                          [
-                            { id: 'system', title: t("Follow system") },
-                            ...defaultLanguages,
-                            ...s.registry.get('ui.languages').map((row) => ({
-                              id: row.id,
-                              title: row.title || row.id,
-                            })),
-                          ].map((row) => [row.id, row]),
-                        ).values(),
-                      ].map((row) => ({ value: row.id, label: row.title }))}
-                    />
-                  </label>
-                  {[
-                    ['ui.themes','themeId','Theme'],
-                    ['ui.icons','iconId','Icons'],
-                    ['ui.fonts','sansFont','Font','sans'],
-                    ['ui.fonts','monoFont','Monospace font','mono'],
-                  ].map(([slot,field,title,role])=>{
-                    const rows=s.registry.get(slot).filter(row=>!role||row.role===role)
-                    if(!rows.length)return null
-                    const items=rows.map(row=>({value:row.owner+':'+row.id,label:row.title||row.id}))
-                    return <label key={field} className="flex items-center justify-between gap-3 mb-5 text-sm">
-                      {t(title)}
-                      <SelectField label={t(title)} value={items.some(i=>i.value===s.config[field])?s.config[field]:'default'}
-                        items={[{value:'default',label:t('Default')},...items]} onValueChange={v=>s.configure(field,v)}/>
-                    </label>
-                  })}
-                  <div className="theme-picks">
-                    {[
-                      ['light', "Paper light"],
-                      ['dark', "Midnight dark"],
-                    ].map(([k, v]) => (
-                      <Button
-                        variant="unstyled"
-                        key={k}
-                        data-theme={k}
-                        aria-pressed={(s.config.theme || 'light') === k}
-                        onClick={() => s.configure('theme', k)}
-                      >
-                        <span>
-                          <i />
-                          <i />
-                          <i />
-                        </span>
-                        {t(v)}
-                      </Button>
-                    ))}
-                  </div>
-                </>
-              )}
               {key === 'file-rules' && <FileRules focusField={focusField} draft={ruleDraft} setDraft={setRuleDraft} />}
+              {key === 'contracts' && <PackSettings entries={grouped} select={select} />}
               {key === 'keys' && <KeySettings />}
-              {current && <ExtensionInfo key={current.key} entry={current} entries={entries} choose={select} />}
+              {current && (
+                <ExtensionInfo key={current.key} entry={current} entries={entries} choose={select}
+                  back={parent ? {
+                    label: [t('Back'), t(parent === 'contracts' ? 'Plugin contracts' : 'Appearance')].join(' · '),
+                    onClick: () => { expand(kind); select(parent) },
+                  } : undefined}
+                />
+              )}
               {custom && (
                 <div className="extension-preferences">
                   <Slot name="settings.content" select={category} category={category} first />
@@ -924,26 +1062,18 @@ function SettingsWindow() {
               )}
               {key !== 'help' && key !== 'about' &&
                 (!current || (current.meta.active && !custom)) && (
-                  <>
-                    <Slot name="settings.sections" category={category} />
-                    {fields
-                      .filter((r) => r.category === category)
-                      .map((r) => (
-                        <PreferenceRow key={r.id} label={r.title || ''}>
-                          <SettingControl field={r} />
-                        </PreferenceRow>
-                      ))}
-
+                  <SettingsPanel category={category}>
                     {key === 'type-mappings' && (
                       <TypeMappings
                         key={initialKind + initialType}
                         initial={initialType}
                         initialKind={initialKind}
+                        description={selected.description}
                       />
                     )}
-                    <Slot name="settings.actions" category={category} />
-                  </>
+                  </SettingsPanel>
                 )}
+              {key === 'appearance' && <PackSettings appearance entries={grouped} select={select} expanded={expanded} />}
               {current && (
                 <DeveloperInterfaces
                   id={current.meta.id}
@@ -954,7 +1084,8 @@ function SettingsWindow() {
                 >
                   {current.meta.active && current.meta.hasGuide && (
                     <Disclosure lazy key={current.meta.id} title={label('AI guide')}>
-                      <code className="break-all">studio extension skill {current.meta.id}</code>
+                      <code className="guide-command break-all">studio extension skill {current.meta.id}</code>
+                      <GuideLinks id={current.meta.id} paths={current.meta.guidePaths ?? []} />
                       <SkillInstructions id={current.meta.id} language={s.config.language || 'en'} />
                     </Disclosure>
                   )}
@@ -979,6 +1110,19 @@ export default definePlugin([
     options: [
       { value: 'dashboard', title: "Welcome" },
       { value: 'explorer', title: "Explorer" },
+    ],
+  },
+  {
+    slot: 'settings.fields',
+    category: 'appearance',
+    id: 'noticePosition',
+    title: 'Notification position',
+    type: 'string',
+    default: 'top-center',
+    options: [
+      { value: 'top-center', title: 'Top center' },
+      { value: 'top-right', title: 'Top right' },
+      { value: 'bottom-right', title: 'Bottom right' },
     ],
   },
   {
@@ -1016,7 +1160,6 @@ export default definePlugin([
   {
     slot: 'layout.overlay',
     surface: 'overlay',
-    command: 'settings.open',
     id: 'settings',
     view: SettingsWindow,
   },
@@ -1024,9 +1167,10 @@ export default definePlugin([
     [
       ['appearance', "Appearance", <Sun />],
       ['general', "Workbench", <Settings2 />],
+      ['keys', "Keyboard shortcuts", <Keyboard />],
       ['type-mappings', "Type mappings", <FileSliders />],
       ['file-rules', "File and folder rules", <FolderCog />],
-      ['keys', "Keyboard shortcuts", <Keyboard />],
+      ['contracts', "Plugin contracts", <Blocks />],
     ] as const
   ).map(([id, title, icon], order) => ({
     slot: 'settings.categories',

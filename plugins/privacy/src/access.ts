@@ -1,6 +1,6 @@
-import { currentText } from '@studio/sdk'
+import { currentText } from '@studio/sdk/react'
 import { useEffect, useState } from 'react'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import { request } from './request'
 
 // Only the privacy origin in this tab holds the session handle.

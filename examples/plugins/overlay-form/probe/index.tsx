@@ -5,7 +5,7 @@ import {
   usePluginSettings,
   useOverlayForm,
   useOverlayLauncher,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { Button, DialogActions, Input, Modal, SelectField, Switch, Textarea } from '@studio/ui'
 import { useState } from 'react'
 

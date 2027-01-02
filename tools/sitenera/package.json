@@ -1,0 +1,7 @@
+{
+  "name": "@sitenera/studio-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./session.mjs", "./images": "./images.mjs", "./sync": "./sync.mjs", "./project": "./project.mjs" }
+}

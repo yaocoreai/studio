@@ -639,6 +639,11 @@ kbd {
   background: var(--hover);
   color: var(--ink);
 }
+/* Keep the cross-origin page surface mounted for hit testing across modal
+   transitions. The fixed veil above it handles all background pointer input. */
+body:has(.veil) .page-host > iframe.plugin-frame[data-surface="page"] {
+  pointer-events: auto;
+}
 .veil {
   position: fixed;
   inset: 0;
@@ -736,7 +741,7 @@ kbd {
   min-width: 0;
   padding: 4px 8px;
 }
-.settings-body aside .input {
+.settings-body > aside > input {
   flex: none;
   margin-bottom: 8px;
 }
@@ -757,7 +762,15 @@ kbd {
 .settings-body section p:not(.extension-summary p, .workbench-settings p) {
   margin-bottom: 14px;
 }
-.settings-body code:not(pre code, .extension-summary code, .workbench-settings code) {
+[data-slot='collapsible-content']:has(> [data-view-state][data-state-size='compact']:only-child) {
+  padding-block: 0;
+}
+.settings-body .guide-command {
+  display: block;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.settings-body code:not(.guide-command, pre code, .extension-summary code, .workbench-settings code) {
   display: block;
   margin-bottom: 28px;
   color: var(--muted);
@@ -776,9 +789,6 @@ kbd {
   margin-bottom: var(--preference-gap);
   font-size: var(--studio-font);
 }
-.extension-summary h3 {
-  margin-bottom: 6px;
-}
 .extension-summary [data-slot='badge'] {
   max-width: 100%;
   white-space: normal;
@@ -792,11 +802,30 @@ kbd {
 .preference-group + .preference-group {
   margin-top: var(--preference-gap);
 }
-.preference-group > h4 {
+.preference-note {
+  font-size: 0.875em;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.preference-card .preference-row {
+  min-height: 48px;
+}
+.preference-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
   margin-bottom: 10px;
+  overflow-wrap: anywhere;
+}
+.preference-heading > .preference-note {
+  flex: 0 1 max-content;
+  max-width: 100%;
+  font-size: 0.75rem;
 }
 .preference-card,
-.guide-entry,
+.preference-entry,
 .preference-row {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -830,7 +859,8 @@ kbd {
 }
 .preference-card .setting:last-child,
 .preference-card .setting:has(+ small),
-.guide-entry .preference-row {
+.preference-entry .preference-row:last-child,
+[data-slot='collapsible-content'] > .preference-row:last-child {
   border-bottom: 0;
 }
 .preference-card small,
@@ -860,31 +890,32 @@ html[data-surface='settings'] small,
 .setting small {
   display: block;
 }
-.guide-entry {
-  padding-block: 12px;
-}
-.guide-entry:not(:last-child) {
+.preference-entry:not(:last-child),
+.preference-card > [data-slot='collapsible']:not(:last-child) {
   border-bottom: 1px solid var(--line);
 }
-.guide-entry .preference-row {
-  padding: 0;
-  min-height: 0;
-  margin-bottom: 8px;
+.preference-row[data-compact] {
+  padding-block: 8px;
 }
-.workbench-settings .preference-card [data-slot='collapsible'] {
+.preference-row[data-compact] .preference-label > small {
+  margin-top: 2px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+:is(.preference-card, .preference-entry) > [data-slot='collapsible'] {
   border: 0;
   background: transparent;
-}
-.workbench-settings .preference-card > [data-slot='collapsible'] {
   border-radius: 0;
-  border-bottom: 1px solid var(--line);
-  padding-block: 6px;
+  padding-block: 4px;
 }
-.workbench-settings [data-slot='collapsible-trigger'] {
-  padding-inline: 0;
+:is(.preference-card, .preference-entry) > [data-slot='collapsible'] > [data-slot='collapsible-trigger'] {
+  margin-inline: -8px;
+  width: calc(100% + 16px);
+  padding-inline: 8px;
+  font-weight: 400;
 }
-.workbench-settings [data-slot='collapsible-content'] {
-  padding: 10px 0 0;
+:is(.preference-card, .preference-entry) > [data-slot='collapsible'] > [data-slot='collapsible-content'] {
+  padding: 10px 0;
   border: 0;
 }
 .extension-summary [data-slot='collapsible-content'] > code {
@@ -896,6 +927,12 @@ html[data-surface='settings'] small,
   flex: 3 1 15rem;
   text-align: end;
 }
+.workbench-settings .preference-control:has(code.truncate) {
+  flex-wrap: nowrap;
+}
+.workbench-settings code.truncate {
+  flex: 0 1 auto;
+}
 .workbench-settings code {
   overflow-wrap: anywhere;
   user-select: text;
@@ -904,6 +941,9 @@ html[data-surface='settings'] small,
   container-type: inline-size;
 }
 @container (max-width: 30rem) {
+  .workbench-settings code.truncate {
+    flex: 1;
+  }
   .workbench-settings .preference-row:has(code) > * {
     flex: 0 0 100%;
     justify-content: flex-start;
@@ -911,6 +951,9 @@ html[data-surface='settings'] small,
   }
 }
 @media (max-width: 420px) {
+  .preference-heading > .preference-note {
+    flex-basis: 100%;
+  }
   .preference-row:has(input:not([type='file']), [data-slot='select-trigger'], [data-slot='slider']) {
     align-items: stretch;
     flex-direction: column;
@@ -1039,6 +1082,7 @@ textarea.editor {
   display: none;
 }
 .sticky-note:has(> .node-body > [data-inline-toolbar]) {
+  --node-header-height: 0px;
   > .node-body {
     height: 100%;
   }
@@ -1182,8 +1226,7 @@ textarea.editor {
   .settings-body aside button {
     width: auto;
   }
-  .settings-body aside .extension-group,
-  .settings-body aside input {
+  .settings-body aside .extension-group {
     display: none;
   }
   .settings-body section {
@@ -1336,3 +1379,39 @@ html[data-motion='reduced'] *::after {
   .ui-status[data-tone='pending'] > svg:first-child { animation: ui-pending 1s linear infinite }
 }
 @keyframes ui-pending { to { transform: rotate(360deg) } }
+
+/* Optional metrics are scoped to controls. Ordinary themes keep component defaults. */
+:root[style*="--studio-control-height"] :is([data-slot="button"],[data-slot="input"],[data-slot="select-trigger"]):not([data-size^="icon"]) { min-height: var(--studio-control-height); }
+:root[style*="--studio-border-width"] :is([data-slot="input"],[data-slot="select-trigger"]) { border-width: var(--studio-border-width); }
+:root[style*="--studio-shadow"] :is(.modal,[data-slot="popover-content"]) { box-shadow: 0 2px var(--studio-shadow) rgb(0 0 0 / 20%); }
+:root[style*="--studio-line-height"] body { line-height: var(--studio-line-height); }
+:root[style*="--studio-button-radius"] [data-slot="button"] { border-radius: var(--studio-button-radius); }
+:root[style*="--studio-button-spacing"] [data-slot="button"] { padding-inline: var(--studio-button-spacing); }
+:root[style*="--studio-button-fontSize"] [data-slot="button"] { font-size: var(--studio-button-fontSize); }
+:root[style*="--studio-button-lineHeight"] [data-slot="button"] { line-height: var(--studio-button-lineHeight); }
+:root[style*="--studio-button-motionDuration"] [data-slot="button"] { transition-duration: var(--studio-button-motionDuration); }
+:root[style*="--studio-input-radius"] [data-slot="input"] { border-radius: var(--studio-input-radius); }
+:root[style*="--studio-input-spacing"] [data-slot="input"] { padding-inline: var(--studio-input-spacing); }
+:root[style*="--studio-input-fontSize"] [data-slot="input"] { font-size: var(--studio-input-fontSize); }
+:root[style*="--studio-input-lineHeight"] [data-slot="input"] { line-height: var(--studio-input-lineHeight); }
+:root[style*="--studio-input-motionDuration"] [data-slot="input"] { transition-duration: var(--studio-input-motionDuration); }
+:root[style*="--studio-select-trigger-radius"] [data-slot="select-trigger"] { border-radius: var(--studio-select-trigger-radius); }
+:root[style*="--studio-select-trigger-spacing"] [data-slot="select-trigger"] { padding-inline: var(--studio-select-trigger-spacing); }
+:root[style*="--studio-select-trigger-fontSize"] [data-slot="select-trigger"] { font-size: var(--studio-select-trigger-fontSize); }
+:root[style*="--studio-select-trigger-lineHeight"] [data-slot="select-trigger"] { line-height: var(--studio-select-trigger-lineHeight); }
+:root[style*="--studio-select-trigger-motionDuration"] [data-slot="select-trigger"] { transition-duration: var(--studio-select-trigger-motionDuration); }
+:root[style*="--studio-dialog-content-radius"] [data-slot="dialog-content"] { border-radius: var(--studio-dialog-content-radius); }
+:root[style*="--studio-dialog-content-spacing"] [data-slot="dialog-content"] { padding-inline: var(--studio-dialog-content-spacing); }
+:root[style*="--studio-dialog-content-fontSize"] [data-slot="dialog-content"] { font-size: var(--studio-dialog-content-fontSize); }
+:root[style*="--studio-dialog-content-lineHeight"] [data-slot="dialog-content"] { line-height: var(--studio-dialog-content-lineHeight); }
+:root[style*="--studio-dialog-content-motionDuration"] [data-slot="dialog-content"] { transition-duration: var(--studio-dialog-content-motionDuration); }
+:root[style*="--studio-tabs-trigger-radius"] [data-slot="tabs-trigger"] { border-radius: var(--studio-tabs-trigger-radius); }
+:root[style*="--studio-tabs-trigger-spacing"] [data-slot="tabs-trigger"] { padding-inline: var(--studio-tabs-trigger-spacing); }
+:root[style*="--studio-tabs-trigger-fontSize"] [data-slot="tabs-trigger"] { font-size: var(--studio-tabs-trigger-fontSize); }
+:root[style*="--studio-tabs-trigger-lineHeight"] [data-slot="tabs-trigger"] { line-height: var(--studio-tabs-trigger-lineHeight); }
+:root[style*="--studio-tabs-trigger-motionDuration"] [data-slot="tabs-trigger"] { transition-duration: var(--studio-tabs-trigger-motionDuration); }
+:root[style*="--studio-dropdown-menu-item-radius"] [data-slot="dropdown-menu-item"] { border-radius: var(--studio-dropdown-menu-item-radius); }
+:root[style*="--studio-dropdown-menu-item-spacing"] [data-slot="dropdown-menu-item"] { padding-inline: var(--studio-dropdown-menu-item-spacing); }
+:root[style*="--studio-dropdown-menu-item-fontSize"] [data-slot="dropdown-menu-item"] { font-size: var(--studio-dropdown-menu-item-fontSize); }
+:root[style*="--studio-dropdown-menu-item-lineHeight"] [data-slot="dropdown-menu-item"] { line-height: var(--studio-dropdown-menu-item-lineHeight); }
+:root[style*="--studio-dropdown-menu-item-motionDuration"] [data-slot="dropdown-menu-item"] { transition-duration: var(--studio-dropdown-menu-item-motionDuration); }

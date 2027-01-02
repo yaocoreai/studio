@@ -1,3 +1,4 @@
+import sourcePaths from '../../presets/sources.json' with { type: 'json' }
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -154,14 +155,19 @@ test('Both columns compete by override level for all four collision combinations
       assert.equal(rows.find((r) => r.keys === 'F4').id, 'probe.two')
     }
 })
-test('All 42 default mappings have two usable accelerators', () => {
+test('Every binding declared by the active preset has two usable accelerators', () => {
   const plugins = Object.values(JSON.parse(fs.readFileSync('dist/catalog.json'))).map((p) => ({
     ...p,
     active: true,
   }))
   const rows = resolveBindings(plugins)
-  assert.equal(rows.length, 42)
-  assert.equal(accelerators(rows).length, 84)
+  const expected = JSON.parse(fs.readFileSync('presets/default.json')).flatMap(id => {
+    const pkg = JSON.parse(fs.readFileSync((sourcePaths[id] ?? 'plugins/' + id) + '/package.json'))
+    return (pkg.studio.contributes?.keybindings ?? []).map(binding => binding.id)
+  })
+  assert(expected.length > 0)
+  assert.deepEqual(rows.map(row => row.id).sort(), expected.sort())
+  assert.equal(accelerators(rows).length, expected.length * 2)
   for (const b of rows) assert.match(b.secondary, /^Leader /)
 })
 

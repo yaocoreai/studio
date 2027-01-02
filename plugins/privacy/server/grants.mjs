@@ -1,3 +1,4 @@
+import { transferPart } from './transfer.mjs'
 import {objectBase} from './object-store.mjs'
 import { bearerBase, sendBearer } from './bearer.mjs'
 import { randomUUID, randomBytes, createCipheriv, createDecipheriv } from 'node:crypto'
@@ -117,6 +118,11 @@ export function pluginAccess({ now, unlocked, session, readonly }) {
     prune()
     const { id, namespace, generation } = caller
     check(caller.permissions.includes('privacy.authorize.run'), denied)
+    if (command === 'read-bearer' || command === 'download-bearer') {
+      const method = command === 'read-bearer' ? 'GET' : 'GET_BINARY'
+      command = 'request-bearer'
+      args = {base: args.base, address: args.address, method, body: ''}
+    }
     const transfer=command==='prepare-transfer'||command==='request-transfer'
     if (transfer || command === 'prepare-bearer' || command === 'request-bearer') {
       const scope = transfer?'transfer':'bearer'
@@ -137,6 +143,16 @@ export function pluginAccess({ now, unlocked, session, readonly }) {
         check(grant && grants.get(key)===grant && grant.until>now() && bearer.has(grant),denied)
       }
       validate()
+      if (!transfer && args.method === 'POST_FILE_PART') {
+        check(typeof bearer.get(grant) === 'string' && args.address.startsWith(base) &&
+          args.address.length <= 8192 && Buffer.byteLength(args.body) <= 262144, invalid)
+        const { fields, filename, offset, chunk } = JSON.parse(args.body)
+        check(typeof chunk === 'string' && offset + Buffer.byteLength(chunk, 'base64') <= 8388608, invalid)
+        const target = JSON.stringify([args.address, fields, filename])
+        const file = transferPart(grant, target, args.body)
+        if (!file) return {status:202, text:'{}'}
+        args = {...args, method:'POST_FILE', body:JSON.stringify({fields, filename, base64:file.data.toString('base64')})}
+      }
       audit(grant,'used')
       return sendBearer(base,bearer.get(grant),args,validate)
     }

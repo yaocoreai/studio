@@ -1,0 +1,7 @@
+{
+  "version": 3,
+  "name": "Tideline",
+  "theme": "linen",
+  "content": "local",
+  "render": "ssg"
+}

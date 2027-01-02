@@ -1,6 +1,6 @@
 import { Button as PlainButton } from '../../index'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, Loader2, Plus, X } from 'lucide-react'
+import { GlyphCheck as Check, GlyphChevronDown as ChevronDown, GlyphLoader2 as Loader2, GlyphPlus as Plus, GlyphX as X } from '../../glyphs'
 import type { FieldValues } from 'react-hook-form'
 import { useFormContext } from 'react-hook-form'
 

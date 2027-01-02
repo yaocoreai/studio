@@ -1,6 +1,6 @@
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 import { useState } from 'react'
-import { Eye, EyeOff } from 'lucide-react'
+import { GlyphEye as Eye, GlyphEyeOff as EyeOff } from '../glyphs'
 
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from './input-group'
 

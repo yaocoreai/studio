@@ -14,7 +14,7 @@ import {
   type API,
   type Item,
   type ProjectText,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { useMapViewport } from './viewport'
 import { Connections, useAppearance } from './appearance'
 import { Glyph } from './icons'
@@ -22,6 +22,7 @@ import {
   ActionTooltip, InlineMessage,
   useLabels,
   LoadingState,
+  ErrorState,
   Spinner,
   Button,
   Input,
@@ -798,7 +799,7 @@ function Editor({
         >
           <MapError message={error || readError} />
           {error && editable && (
-            <Button onClick={() => fail('')}>{t('Retry save')}</Button>
+            <Button variant="outline" onClick={() => fail('')}>{t('Retry save')}</Button>
           )}
         </InlineMessage>
       )}
@@ -811,7 +812,7 @@ function Editor({
           color: 'hsl(var(--muted-foreground))',
         }}
       >
-        <ResourceStatus item={item} reveal={() => actions.run('explorer.reveal-resource',{path:item.path}).catch(e=>studio.notice(e.message,'error'))}>
+        <ResourceStatus item={item} reveal={() => actions.run({contract:'resource.reveal',version:1},{path:item.path}).catch(e=>studio.notice(e.message,'error'))}>
           <Slot name="file.status" {...context} />
           <span>
             {readonly
@@ -891,10 +892,11 @@ export default function Project({ item }: { item: Item }) {
   )
   if (error)
     return (
-      <InlineMessage as="div" kind="alert">
+      <ErrorState action={
+        <Button variant="outline" onClick={() => retry((n) => n + 1)}>{t('Retry')}</Button>
+      }>
         <MapError message={error} />
-        <Button onClick={() => retry((n) => n + 1)}>{t('Retry')}</Button>
-      </InlineMessage>
+      </ErrorState>
     )
   return data?.path === item.path ? (
     <Editor key={item.path} item={item} initial={data} />

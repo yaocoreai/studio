@@ -1,4 +1,4 @@
-import { GripVerticalIcon } from 'lucide-react'
+import { GlyphGripVerticalIcon as GripVerticalIcon } from '../glyphs'
 import * as ResizablePrimitive from 'react-resizable-panels'
 
 import { cn } from './cn'

@@ -30,19 +30,16 @@ export function contributions(meta, providers = []) {
       })
   }
   if (meta.view && !rows.some((row) => row.render)) {
-    if (meta.layout) rows.push({ slot: 'shell.root', id: meta.id, render: true })
-    else {
-      const kind = meta.ext ? 'resource' : 'page'
-      for (const provider of providers) {
-        for (const row of provider.viewDefaults?.[kind] || []) {
-          if (rows.some((r) => r.slot === row.slot && r.id === meta.id)) continue
-          rows.push({
-            ...row,
-            id: meta.id,
-            title: meta.title || meta.id,
-            ...(meta.ext ? { condition: { 'item.dir': false, 'item.ext': meta.ext } } : {}),
-          })
-        }
+    const kind = meta.ext ? 'resource' : 'page'
+    for (const provider of providers) {
+      for (const row of provider.viewDefaults?.[kind] || []) {
+        if (rows.some((r) => r.slot === row.slot && r.id === meta.id)) continue
+        rows.push({
+          ...row,
+          id: meta.id,
+          title: meta.title || meta.id,
+          ...(meta.ext ? { condition: { 'item.dir': false, 'item.ext': meta.ext } } : {}),
+        })
       }
     }
   }
@@ -114,11 +111,24 @@ export function validateContributions(meta) {
       throw Error('INVALID_INPUT')
     validateAppearance(row,meta.resources)
     if(row.acceptsUri!==undefined && (row.acceptsUri!==true||!meta.viewBundle||!row.render||meta.id==='file'||meta.contributes.slots.filter(r=>r.acceptsUri).length!==1))throw Error('Invalid URI receiver')
+    if (row.disallowNested !== undefined && (row.slot !== 'project.types' || row.disallowNested !== true || !row.match?.dir))
+      throw Error('Invalid project nesting policy')
+    if (row.resourceCapabilities !== undefined) {
+      if (!['project.types','resource.types'].includes(row.slot) || !row.match || !row.resourceCapabilities ||
+          typeof row.resourceCapabilities !== 'object' || Array.isArray(row.resourceCapabilities) ||
+          Object.entries(row.resourceCapabilities).some(([id, entry]) =>
+            !/^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/.test(id) ||
+            !Number.isSafeInteger(entry?.version) || entry.version < 1 ||
+            !entry.options || typeof entry.options !== 'object' || Array.isArray(entry.options)))
+        throw Error('Invalid project contract options')
+    }
+    if (row.linkFiles !== undefined && (row.slot !== 'project.types' || typeof row.linkFiles !== 'boolean'))
+      throw Error('Invalid project link handling')
     if(row.tree!==undefined && (row.slot!=='project.types'||row.tree!==true||!meta.provides?.some(s=>s.resourceOperation==='list' && (s.protocol??meta.id)===meta.id)))throw Error('Project tree requires a list provider')
     if (row.slot === 'ui.languages') {
       if (
         !/^[a-z]{2,8}(?:-[a-zA-Z0-9]{1,8})*$/.test(row.id) ||
-        ['en', 'zh-cn'].includes(row.id.toLowerCase()) ||
+        row.id === 'system' ||
         row.id.length > 64 ||
         typeof row.title !== 'string' ||
         !row.title.trim() ||
@@ -202,10 +212,21 @@ export function validateContributions(meta) {
         Array.isArray(row.viewerCapabilities) ||
         !Object.entries(row.viewerCapabilities).every(
           ([k, v]) =>
-            ['preview', 'edit', 'convert', 'export'].includes(k) && typeof v === 'boolean',
+            ['preview', 'edit', 'convert', 'export', 'embed', 'text'].includes(k) && typeof v === 'boolean',
         ))
     )
       throw Error("Invalid viewer capabilities")
+    if (row.inlineToolbar !== undefined && (row.slot !== 'resource.views' || typeof row.inlineToolbar !== 'boolean'))
+      throw Error('Invalid inline toolbar capability')
+    if (row.slot==='project.types' && row.search!==undefined) {
+      const rule=row.search
+      if (!['deny','self','traverse','delegate'].includes(rule) &&
+        (!rule || typeof rule!=='object' || Array.isArray(rule) || !Object.keys(rule).length ||
+          !Object.entries(rule).every(([key,values])=>key === 'projects' ? values === true : ['files','directories'].includes(key)&&
+            Array.isArray(values)&&values.length<=128&&values.every(x=>typeof x==='string'&&/^\.[a-z0-9_-]+$/i.test(x)))))
+        throw Error('Invalid search mode')
+    }
+    if(row.intents!==undefined&& (row.slot!=='resource.views'||!Array.isArray(row.intents)||!row.intents.every(i=>['open','preview','browse','edit','compare','reveal'].includes(i))))throw Error('Invalid viewer intent')
     const key = row.slot + ':' + row.id
     if (keys.has(key)) throw Error("Duplicate slot contribution " + key)
     keys.add(key)

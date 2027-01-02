@@ -63,7 +63,7 @@
   "denied": "Access denied or unsupported file",
   "missing": "Git not found",
   "failed": "Git failed. Check permissions and Git identity.",
-  "authorization": "Git needs native access. Refresh to retry or manage trust in Settings.",
+  "authorization": "Git worker unavailable. Check the session mode or restore trust in Settings.",
   "findCommit": "Commit, author, ref or ID",
   "noMatch": "No matches",
   "details": "Commit details",

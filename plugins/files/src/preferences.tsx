@@ -1,6 +1,6 @@
 import { OfficeSettings } from './onlyoffice'
 import { formats } from './viewers'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import { PreferenceGroup, PreferenceSwitch } from '@studio/ui'
 
 export default function Preferences() {

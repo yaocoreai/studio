@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Search } from 'lucide-react'
+import { GlyphSearch as Search } from './glyphs'
 import { ActionTooltip, Button, Input, Modal } from './index'
-import { shortcutLabel } from '@studio/sdk'
+import { shortcutLabel } from '@studio/sdk/react'
 
 /** Render a portable keybinding using the platform's modifier labels. */
 export function ShortcutBadge({ keys }: { keys: string }) {

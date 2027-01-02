@@ -1,0 +1,875 @@
+{
+  "name": "@yaocoreai/studio-plugin-privacy-contract",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "studio": {
+    "id": "privacy-contract",
+    "description": "Define interfaces for redaction, encryption and authorization.",
+    "title": "Privacy contracts",
+    "apiVersion": 1,
+    "type": "plugin",
+    "permissions": [],
+    "contractNamespace": "privacy",
+    "contracts": [
+      {
+        "id": "privacy.resource",
+        "version": 1,
+        "kind": "resource",
+        "schema": {
+          "type": "object",
+          "required": [
+            "rules"
+          ],
+          "properties": {
+            "allowInParent": { "type": "boolean" },
+            "includeOptedInChildren": { "type": "boolean" },
+            "children": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "operations"
+                ],
+                "properties": {
+                  "names": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "extensions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "exclude": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "operations": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "redact",
+                        "encrypt",
+                        "decrypt"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "privacy.get-capabilities",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "localOnly": {
+              "type": "boolean"
+            },
+            "privateRules": {
+              "type": "boolean"
+            },
+            "reveal": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "localOnly",
+            "privateRules",
+            "reveal"
+          ]
+        },
+        "effect": "read",
+        "permissions": [],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.inspect-resource",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "guarded": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "guarded"
+          ]
+        },
+        "effect": "read",
+        "permissions": [
+          "read"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.inspect-text",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "matched": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "matched"
+          ]
+        },
+        "effect": "pure",
+        "permissions": [],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.redact-text",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            },
+            "redacted": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "text",
+            "redacted"
+          ]
+        },
+        "effect": "pure",
+        "permissions": [],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.validate-redaction",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "matched": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "matched"
+          ]
+        },
+        "effect": "pure",
+        "permissions": [],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.prepare-bearer",
+        "group": "privacy.transport",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "base"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "effect": "write",
+        "permissions": [
+          "privacy.bearer.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.download-bearer",
+        "group": "privacy.transport",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "base",
+            "address"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "text"
+          ]
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.bearer.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.read-bearer",
+        "group": "privacy.transport",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "base",
+            "address"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "text"
+          ]
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.bearer.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.request-bearer",
+        "group": "privacy.transport",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "method": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "base",
+            "address",
+            "method",
+            "body"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "text"
+          ]
+        },
+        "effect": "write",
+        "permissions": [
+          "privacy.bearer.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.prepare-transfer",
+        "group": "privacy.transport",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "base"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "effect": "write",
+        "permissions": [
+          "privacy.bearer.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.request-transfer",
+        "group": "privacy.transport",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "base": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "method": {
+              "type": "string"
+            },
+            "body": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "base",
+            "address",
+            "method",
+            "body"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "integer"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "status",
+            "text"
+          ]
+        },
+        "effect": "write",
+        "permissions": [
+          "privacy.bearer.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.prepare-grant",
+        "group": "privacy.authorization",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string"
+            },
+            "minutes": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "scope",
+            "mode",
+            "minutes"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.authorize.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.approve-grant",
+        "group": "privacy.authorization",
+        "version": 1,
+        "kind": "action",
+        "input": {
+          "type": "object",
+          "properties": {
+            "ticket": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "ticket"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "interactive",
+        "permissions": [
+          "privacy.authorize.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.grant-status",
+        "group": "privacy.authorization",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.authorize.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.revoke-grant",
+        "group": "privacy.authorization",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.authorize.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.consume-grant",
+        "group": "privacy.authorization",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "scope": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "scope"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.authorize.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.encrypt",
+        "group": "privacy.encryption",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "data"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "effect": "write",
+        "permissions": [
+          "privacy.encrypt.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.decrypt",
+        "group": "privacy.encryption",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "data": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "data"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.decrypt.run"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.secret-has",
+        "group": "privacy.secrets",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "exists": {
+              "type": "boolean"
+            },
+            "revision": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "exists",
+            "revision"
+          ]
+        },
+        "effect": "read",
+        "permissions": [
+          "privacy.secrets.read"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.secret-set",
+        "group": "privacy.secrets",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "value": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "value",
+            "revision"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "effect": "write",
+        "permissions": [
+          "privacy.secrets.write"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.secret-remove",
+        "group": "privacy.secrets",
+        "version": 1,
+        "kind": "service",
+        "input": {
+          "type": "object",
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "key",
+            "revision"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "write",
+        "permissions": [
+          "privacy.secrets.write"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.open-project",
+        "group": "privacy.dialogs",
+        "version": 1,
+        "kind": "action",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "interactive",
+        "permissions": [
+          "privacy.dialogs.run",
+          "read"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.open-settings",
+        "group": "privacy.dialogs",
+        "version": 1,
+        "kind": "action",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "required": []
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "interactive",
+        "permissions": [],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.open-protection",
+        "group": "privacy.dialogs",
+        "version": 1,
+        "kind": "action",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "interactive",
+        "permissions": [
+          "privacy.dialogs.run",
+          "read"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      },
+      {
+        "id": "privacy.open-redaction",
+        "group": "privacy.dialogs",
+        "version": 1,
+        "kind": "action",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "effect": "interactive",
+        "permissions": [
+          "privacy.dialogs.run",
+          "read"
+        ],
+        "selection": "single",
+        "defaultProvider": "privacy"
+      }
+    ],
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md"
+    ]
+  }
+}

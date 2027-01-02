@@ -27,8 +27,8 @@ async function render(t, signed) {
     fs.rmSync(temp, { recursive: true, force: true })
   })
   const root = join(temp, 'work'),
-    project = join(root, 'Three.ax')
-  fs.cpSync('examples/three.ax', project, { recursive: true })
+    project = join(root, 'Three.cx')
+  fs.cpSync('examples/three.cx', project, { recursive: true })
   fs.appendFileSync(
     join(project, 'index.mdx'),
     [
@@ -75,11 +75,11 @@ async function render(t, signed) {
   const ws = page
     .frameLocator('[data-plugin="layout"]')
     .frameLocator('[data-plugin="explorer"][data-surface="page"]')
-  await ws.getByRole('treeitem', { name: 'Three.ax', exact: true }).locator('.tree-name').click()
+  await ws.getByRole('treeitem', { name: 'Three.cx', exact: true }).locator('.tree-name').click()
   const frame = ws
-    .frameLocator('[data-plugin="document"][data-surface="page"]:visible')
+    .frameLocator('[data-plugin="canvas"][data-surface="page"]:visible')
     .frameLocator('[data-note="0"] iframe[data-plugin="files"]:visible')
-    .frameLocator('[data-plugin="document"]')
+    .frameLocator('[data-plugin="mdx"]')
   const doc = frame.frameLocator('iframe[sandbox~="allow-scripts"]')
   async function color(warm) {
     await doc.locator('canvas').evaluate(
@@ -124,7 +124,7 @@ async function render(t, signed) {
     assert.equal(await frame.getByRole('alert').count(), 0)
     assert.equal(await frame.getByRole('status').count(), 0)
     await color(false)
-    assert(!fs.existsSync(join(project, 'index.json')))
+    assert.equal(fs.readFileSync(join(project,'index.json'),'utf8'),fs.readFileSync('examples/three.cx/index.json','utf8'))
     assert.deepEqual(errors, [])
   } catch (error) {
     console.log(
@@ -144,12 +144,12 @@ async function startRelease(t, temp, root) {
   fs.writeFileSync(privateKey, keys.privateKey.export({ type: 'pkcs8', format: 'pem' }))
   fs.writeFileSync(publicKey, keys.publicKey.export({ type: 'spki', format: 'pem' }))
   const dir = process.env.STUDIO_TEST_RELEASE || join(temp, 'release')
-  const cli = resolve('packages/cli/index.mjs')
+  const cli = resolve(process.env.STUDIO_PUBLIC_KIT || '.', 'packages/cli/index.mjs')
   const run = (...args) =>
     execFileSync(process.execPath, [cli, 'distribution', ...args], { encoding: 'utf8' })
   if (process.env.STUDIO_TEST_RELEASE) fs.copyFileSync(process.env.STUDIO_TEST_KEY, publicKey)
   else run('build', 'dist/distribution.json', '--sign-key', privateKey, '--output', dir)
-  assert.deepEqual(JSON.parse(run('verify', dir, '--public-key', publicKey, '--json')).roots, ['layout'])
+  assert.deepEqual(JSON.parse(run('verify', dir, '--public-key', publicKey, '--json')).roots, ['layout:layout'])
   const runtime = join(dir, 'runtime')
   const worker = spawn(
     join(runtime, 'node'),

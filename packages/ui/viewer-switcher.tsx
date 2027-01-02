@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { GlyphChevronDown as ChevronDown } from './glyphs'
 import {
   useExtensionActions,
   viewerSummary,
@@ -7,7 +7,7 @@ import {
   requestViewer,
   useStudio,
   type Item,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { Button, MoreMenu, useLabels } from './index'
 
 /**
@@ -18,8 +18,10 @@ import { Button, MoreMenu, useLabels } from './index'
 export function ViewerSwitcher({
   item,
   onChoose = requestViewer,
+  settingsAction,
 }: {
   item: Item
+  settingsAction?: string | { contract: string; version: number }
   onChoose?: (owner: string, id: string) => void
 }) {
   const actions = useExtensionActions()
@@ -28,6 +30,7 @@ export function ViewerSwitcher({
   const { choices, current, label: viewerLabel } = resolveViewer(s, item)
   if (choices.length < 2 || !current || !item.viewer) return null
   const label = t('Open with')
+  const target = settingsAction ?? (s.shellOwner ? s.shellOwner + '.open-settings' : undefined)
   return (
     <MoreMenu
       trigger={
@@ -44,16 +47,16 @@ export function ViewerSwitcher({
           disabled: row.id === current.id && row.owner === current.owner,
           run: () => onChoose(row.owner, row.id),
         })),
-        {
+        ...(target ? [{
           title: t('Manage defaults'),
           run: () =>
             actions
-              .run('layout.open-settings', {
+              .run(target, {
                 type: item.ext,
                 resourceKind: resourceKind(s, item),
               })
               .catch(() => s.notice(t('Unavailable'), 'warning')),
-        },
+        }] : []),
       ]}
     />
   )

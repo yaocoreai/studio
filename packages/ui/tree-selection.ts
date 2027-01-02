@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useLayoutEffect, type DragEvent } from 'react'
-import { dragFiles, droppedFiles, hasFileDrag, type Item } from '@studio/sdk'
+import { dragFiles, droppedFiles, hasFileDrag, type Item } from '@studio/sdk/react'
 
 const eligible = (i: Item) => !!i.path && !i.blocked && !i.guarded && !i.sourceBlob
 type Drop = (paths: string[], target: string, copy: boolean) => void

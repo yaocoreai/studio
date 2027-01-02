@@ -5,7 +5,10 @@ import { join } from 'node:path'
 // Resolve aliases and re-exports from the exact declarations shipped to plugin authors.
 export function generateDocs(output) {
   const files = ['sdk', 'ui'].map((id) => join(output, 'plugin-types', id, 'index.d.ts'))
-  const program = ts.createProgram(files, {
+  const dom = join(output,'plugin-types/sdk/dom.d.ts')
+  const core = join(output,'plugin-types/sdk/core.d.ts')
+  const server = join(output, 'plugin-types/sdk/server.d.ts')
+  const program = ts.createProgram([...files,dom,core,server], {
     skipLibCheck: true,
     strictNullChecks: true,
     jsx: ts.JsxEmit.ReactJSX,
@@ -21,7 +24,6 @@ export function generateDocs(output) {
     'ViewerSelection',
     'setCurrentLanguage',
     'currentText',
-    'requestProvider',
   ])
   const clean = (s) =>
     s
@@ -36,8 +38,12 @@ export function generateDocs(output) {
   for (const [index, kind] of ['sdk', 'ui'].entries()) {
     const file = program.getSourceFile(files[index])
     const mod = checker.getSymbolAtLocation(file)
-    result[kind] = checker
-      .getExportsOfModule(mod)
+    const exportsOf = path => checker.getExportsOfModule(checker.getSymbolAtLocation(program.getSourceFile(path)))
+    const neutral = new Set(kind==='sdk'?exportsOf(core).map(s=>s.name):[])
+    const adapters = kind==='sdk'?exportsOf(dom).filter(s=>['mountView','connectPreview','openPreviewChannel'].includes(s.name)):[]
+    const workers = kind === 'sdk' ? exportsOf(server).filter(symbol =>
+      /^(embedRuntimeScript|ActivateWorker|ServerWorker|Worker[A-Z].*)$/.test(symbol.name)) : []
+    result[kind] = [...checker.getExportsOfModule(mod),...adapters,...workers]
       .filter((e) => !internal.has(e.name))
       .map((e) => {
         const symbol = e.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(e) : e
@@ -55,7 +61,7 @@ export function generateDocs(output) {
         const call = type.getCallSignatures()[0]
         const first = call?.getParameters()[0]
         const props =
-          first && kind === 'ui' && /^[A-Z]/.test(e.name)
+          first && kind === 'ui' && /^[A-Z]/.test(e.name) && !/^Glyph[A-Z]/.test(e.name)
             ? checker.getTypeOfSymbolAtLocation(first, decl)
             : typeOnly
               ? type
@@ -107,6 +113,7 @@ export function generateDocs(output) {
         }
         return {
           name: e.name,
+          module: workers.includes(e)?'@studio/sdk/server':kind==='ui'?'@studio/ui':neutral.has(e.name)?'@studio/sdk':adapters.includes(e)?'@studio/sdk/dom':'@studio/sdk/react',
           typeOnly,
           signature,
           description,

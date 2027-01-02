@@ -63,7 +63,7 @@
   "denied": "Zugriff verweigert oder Datei nicht unterstützt",
   "missing": "Git fehlt",
   "failed": "Git-Fehler. Rechte und Identität prüfen.",
-  "authorization": "Git benötigt native Ausführung. Aktualisiere die Ansicht oder verwalte das Vertrauen in den Einstellungen.",
+  "authorization": "Git-Worker nicht verfügbar. Prüfe den Sitzungsmodus oder stelle das Vertrauen in den Einstellungen wieder her.",
   "findCommit": "Commit, Autor, Referenz oder ID",
   "noMatch": "Keine Treffer",
   "details": "Commit-Details",

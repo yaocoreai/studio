@@ -6,8 +6,8 @@ import {
   fileSystem,
   type TextPreviewResult,
   type Item,
-} from '@studio/sdk'
-import { ResourceStatus, ActionTooltip, Button, EmptyState, FileIcon, LoadingState, Spinner, Textarea, useLabels } from '@studio/ui'
+} from '@studio/sdk/react'
+import { ResourceStatus, ActionTooltip, Button, ErrorState, LoadingState, Spinner, Textarea, useLabels } from '@studio/ui'
 
 export function BasicFile({ item }: { item: Item }) {
   const studio = useStudio()
@@ -88,9 +88,9 @@ export function BasicFile({ item }: { item: Item }) {
   }
   if (error)
     return (
-      <EmptyState title={item.name} icon={<FileIcon item={item} size={32} />}>
+      <ErrorState title={item.name}>
         {error}
-      </EmptyState>
+      </ErrorState>
     )
   if (!data) return <LoadingState>{t('Loading…')}</LoadingState>
   return (
@@ -107,7 +107,7 @@ export function BasicFile({ item }: { item: Item }) {
               t(data.preview ? 'Read-only · Partial preview' : 'Read-only · Preview')}
           </small>
         ) : (
-          <Button disabled={saving || draft === undefined} onClick={save}>
+          <Button variant="primary" disabled={saving || draft === undefined} onClick={save}>
             {t('Save')}
           </Button>
         )}

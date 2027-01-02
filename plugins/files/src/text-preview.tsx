@@ -1,9 +1,9 @@
-import { currentText, resourceAddress, fileSelection } from '@studio/sdk'
+import { currentText, resourceAddress, fileSelection } from '@studio/sdk/react'
 import { FileSummary } from './file-summary'
 import { useState, useRef, useEffect } from 'react'
-import { useData, useStudio, readTextPreview, type TextPrefix, type Item } from '@studio/sdk'
+import { useData, useStudio, readTextPreview, type TextPrefix, type Item } from '@studio/sdk/react'
 import { Spinner, IconButton, ErrorState, EmptyState } from '@studio/ui'
-import { ListPlus, RefreshCw } from 'lucide-react'
+import { GlyphListPlus as ListPlus, GlyphRefreshCw as RefreshCw } from '@studio/ui'
 import { FileFrame } from './file-frame'
 import { PreviewControls, PreviewSlots } from './preview-slots'
 

@@ -1,5 +1,4 @@
-import { newIndex as newUxIndex } from '../../plugins/ux/src/model.ts'
-import { newIndex } from '../../plugins/document/src/model.ts'
+import { newIndex } from '../../plugins/canvas/src/model.ts'
 import defaultPreset from '../../presets/default.json' with { type: 'json' }
 import {catalogModules} from '../../packages/services/providers.mjs'
 import { vault } from '../../plugins/privacy/server/vault.mjs'
@@ -17,7 +16,7 @@ function fixture(t, readonly = false, filtered = false) {
   const home = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-contract-'))
   t.after(() => fs.rmSync(home, { recursive: true, force: true }))
   const root = join(home, 'work'),
-    project = 'Demo.ax',
+    project = 'Demo.cx',
     folder = join(root, project)
   fs.mkdirSync(folder, { recursive: true })
   const index = newIndex(project)
@@ -43,11 +42,13 @@ function fixture(t, readonly = false, filtered = false) {
   const files = filesystem({ root, home: join(home, '.studio'), readonly, filters: filtered ? provider.filters : [] })
   const config = { language: 'en' }
   t.after(() => provider.lock())
+  const sessions=new Map()
   const modules = catalogModules(json('dist/catalog.json'))
   for(const mod of modules.values()) mod.active=true
   const api = publicAPI({
     modules,
     invoke(owner, plugin, row, payload) {
+      if(sessions.has(owner.id))return sessions.get(owner.id).invoke(row.command,payload,plugin)
       assert.equal(owner.id, 'privacy')
       return provider.access.invoke(row.command, payload, {
         ...plugin,
@@ -71,8 +72,8 @@ function fixture(t, readonly = false, filtered = false) {
   })
   const call = (id, payload = {}, kind = 'service') => api.call(caller, { id, payload, kind })
   const doc = (id, fields = {}, kind) =>
-    call('document.' + id, { project, ...fields }, kind)
-  return { api, provider, doc, call, caller, plugins, project, root, home, folder, state, config }
+    call('canvas.' + id, { project, ...fields }, kind)
+  return { api, provider, doc, call, caller, plugins, project, root, home, folder, state, config, sessions, files }
 }
 
 test('Files exposes mind map projects separately from files and Markdown alternatives', async (t) => {
@@ -133,7 +134,7 @@ test('Grid, navigation, format discovery, Markdown AST and stateless masking', a
   assert.equal(await call('layout.theme', {}, 'context'), 'light')
   assert((await call('layout.list-navigation')).length)
   assert((await call('dashboard.get-layout')).length)
-  assert.equal((await call('explorer.list-projects')).projects[0].path, 'Demo.ax')
+  assert.equal((await call('explorer.list-projects')).projects[0].path, 'Demo.cx')
   assert((await call('files.detect-format', { name: 'demo.MD' })).some((v) => v.id === 'markdown'))
   assert.deepEqual(await call('files.get-capabilities', { owner: 'files', id: 'mindmap' }), [
     'preview',
@@ -155,35 +156,30 @@ test('Grid, navigation, format discovery, Markdown AST and stateless masking', a
   assert(masked.redacted && !masked.text.includes('fictional-secret'))
   assert.deepEqual(Object.keys(masked).sort(), ['redacted', 'text'])
 })
-test('Project status is shared across metadata and board, independent of task completion', async (t) => {
+test('Only task columns carry status and board reads require task access alone', async (t) => {
   const { doc, caller, folder } = fixture(t)
   const file = join(folder, 'index.json')
-  fs.writeFileSync(file, JSON.stringify({ ...json(file), project: {...json(file).project, status:'unknown', tags:['kept']} }))
-  const first = await doc('get-project-status')
-  assert.equal(first.status, 'todo')
-  await assert.rejects(
-    doc('set-project-status', { expectedRevision: first.revision, status: 'custom' }),
-    /INVALID_INPUT/,
-  )
+  fs.writeFileSync(file, JSON.stringify({ ...json(file), project: {...json(file).project, tags:['kept']} }))
   const stale = await doc('list-nodes')
-  await doc('set-project-status', { expectedRevision: first.revision, status: 'in-progress' })
+  await doc('update-project', { expectedRevision: stale.revision, title:'Demo', description:'Test' })
   await assert.rejects(doc('create-node',{expectedRevision:stale.revision,x:2,y:3,text:'Stale'}),/VERSION_CONFLICT/)
   assert.deepEqual(json(file).canvas.nodes,[])
   const board = await doc('get-board')
-  assert.equal(board.status, 'in-progress')
+  assert(!Object.hasOwn(board, 'status'))
   const created = await doc('create-task', {
     expectedRevision: board.revision,
     title: 'Review',
     columnId: 'todo',
   })
   await doc('complete-task', { expectedRevision: created.revision, id: created.id })
-  assert.equal((await doc('get-board')).status, 'in-progress')
-  assert.equal((await doc('get-project')).status, 'in-progress')
+  assert(!Object.hasOwn(json(file).project, 'status'))
+  assert(!Object.hasOwn(await doc('get-project'), 'status'))
   assert.deepEqual(json(file).project.tags, ['kept'])
   const stored = json(join(folder, 'index.json')).board
   assert(!Object.hasOwn(stored, 'status') && !Object.hasOwn(stored, 'workflow'))
   caller.permissions = ['project.tasks.read']
-  await assert.rejects(doc('get-board'), /PERMISSION_DENIED/)
+  assert.equal((await doc('get-board')).tasks[0].columnId, 'done')
+  await assert.rejects(doc('get-project'), /PERMISSION_DENIED/)
   assert.equal((await doc('list-tasks')).tasks[0].columnId, 'done')
 })
 
@@ -252,17 +248,17 @@ test('Task versions, independent extension values, coalesced events, conflicts a
 })
 test('No implicit caller, undeclared access, wrong API version, invalid inputs or removed provider', async (t) => {
   const { doc, api, caller, plugins, project } = fixture(t)
-  const args = { id: 'document.list-tasks', payload: { project } }
+  const args = { id: 'canvas.list-tasks', payload: { project } }
   assert.throws(() => api.resolve(null, args), /INACTIVE/)
   assert.throws(() => api.resolve(caller, { ...args, version: 2 }), /INCOMPATIBLE/)
   await assert.rejects(doc('list-tasks', { caller: 'trusted' }), /INVALID_INPUT/)
-  await assert.rejects(doc('list-tasks', { project: '../outside.ax' }), /INVALID_PROJECT/)
+  await assert.rejects(doc('list-tasks', { project: '../outside.cx' }), /INVALID_PROJECT/)
   caller.permissions = ['read', 'write']
   await assert.rejects(doc('list-tasks'), /PERMISSION_DENIED/)
   caller.permissions = ['project.tasks.read']
   caller.consumes = []
   await assert.rejects(doc('list-tasks'), /PERMISSION_DENIED/)
-  plugins.find((p) => p.id === 'document').active = false
+  plugins.find((p) => p.id === 'canvas').active = false
   await assert.rejects(doc('list-tasks'), /PROVIDER_INACTIVE/)
 })
 test('Read-only, symlinks and unchanged board on denied writes', async (t) => {
@@ -285,7 +281,7 @@ test('CLI generated TypeScript and machine-readable catalog use the same schema'
       encoding: 'utf8',
       stdio: 'pipe',
     })
-  const row = JSON.parse(cli('service', 'document.create-task', '--json'))
+  const row = JSON.parse(cli('service', 'canvas.create-task', '--json'))
   assert(row.input.required.includes('expectedRevision'))
   assert(row.permissions.includes('project.tasks.write'))
   cli('types', '--output', 'demo.d.ts')
@@ -301,20 +297,22 @@ test('A suffix, incomplete entry or conflicting project type never permits a boa
   const {revision} = await doc('get-board')
   const create = () =>
     doc('create-task', { expectedRevision: revision, title: 'Blocked', columnId: 'todo' })
-  fs.unlinkSync(join(folder, 'index.mdx'))
+  const manifest=join(folder,'index.json')
+  const backup=fs.readFileSync(manifest)
+  fs.unlinkSync(manifest)
   await assert.rejects(create(), /INVALID_PROJECT/)
-  fs.writeFileSync(join(folder, 'index.mdx'), '# Entry')
+  fs.writeFileSync(manifest,backup)
   plugins.push({
     id: 'different',
     active: true,
     permissions: ['read'],
-    portable: plugins.find(p=>p.id==='document').portable,
+    portable: plugins.find(p=>p.id==='canvas').portable,
     contributions: [
       {
         slot: 'project.types',
         id: 'different',
-        match: { dir: true, extensions: ['.ax'] },
-        identify: { allFiles: ['index.mdx'] },
+        match: { dir: true, extensions: ['.cx'] },
+        identify: { allFiles: ['index.json'] },
       },
     ],
   })
@@ -327,7 +325,11 @@ test('All official view contracts have registered handlers and match the generat
   assert.equal(plugins.length, defaultPreset.length)
   const types = fs.readFileSync('dist/plugin-types/services.d.ts', 'utf8')
   for (const p of plugins) {
-    assert(p.services.length || p.contributions.length)
+    if(p.id==='authorization')assert.equal(json('dist/catalog.json')[p.id].server.verifier,true)
+    else if(['privacy-contract','resource-contract','web-contract','service-contract'].includes(p.id))assert(json('dist/catalog.json')[p.id].contracts.length>0)
+    else if (p.id==='proxy') assert.equal(json('dist/catalog.json')[p.id].server.namespace,'proxy')
+    else if (p.id==='local-fs') assert.equal(json('dist/catalog.json')[p.id].server.filesystem,'file')
+    else assert(p.services.length || p.contributions.length)
     if (p.actions.length) {
       const root = join('plugins', p.id, 'src')
       const code = fs
@@ -346,7 +348,7 @@ test('All official view contracts have registered handlers and match the generat
 })
 
 test('Execute every official service, event revision and context using its published input and output contract', async (t) => {
-  const { api, provider, caller, plugins, project, root: workRoot } = fixture(t)
+  const { api, provider, caller, plugins, project, root: workRoot, sessions, files } = fixture(t)
   const { extensionServices } = await import('../../packages/services/extensions.mjs')
   const { pool } = await import('../../packages/extension-host/index.mjs')
   const hosts = pool()
@@ -363,6 +365,15 @@ test('Execute every official service, event revision and context using its publi
   const all = plugins
     .flatMap((p) => (p.provides || []).map((r) => ({ ...r, key: p.id + '.' + r.id })))
     .filter((r) => r.kind !== 'action' && r.visibility !== 'private')
+  const {createRouter}=await import('../../packages/server/router.mjs')
+  const router=createRouter(workRoot)
+  for(const id of ['web-preview','proxy']){
+    const {activate}=await import('../../dist/providers/'+id+'.mjs')
+    const instance=activate({root:workRoot})
+    instance.host.bind({files,origin:key=>router.allocate({id,active:true},key,18477),provide:()=>undefined})
+    sessions.set(id,instance)
+    t.after(()=>instance.host.close())
+  }
   const pending = new Set(all.map((r) => r.key))
   async function run(key, payload = {}) {
     const row = all.find((r) => r.key === key)
@@ -371,6 +382,16 @@ test('Execute every official service, event revision and context using its publi
     return result
   }
   const { token } = provider.run({ action: 'create', password: 'fictional-only', local: true })
+  const address=sessions.get('proxy').host.manage('add',['demo','http://127.0.0.1:18478'])
+  assert.deepEqual(await run('proxy.list'),{ids:['demo']})
+  assert.deepEqual(await run('proxy.resolve',{id:'demo'}),address)
+  const session = '642d3dc6-40e0-4d91-88f5-692ec331d265'
+  const routes = [{name:'app', path:'/', port:18478, publicHost:false}]
+  const [origin] = await run('proxy.lease', {session, active:['app'], routes})
+  assert.equal(origin.name, 'app')
+  assert.deepEqual(await run('proxy.lease', {session, active:[], release:true}), [])
+  fs.writeFileSync(join(workRoot,'preview.html'),'<p>Sample</p>')
+  assert.match((await run('web-preview.preview',{path:'preview.html'})).url,/localhost:18477\/@studio\//)
   const privacy = (name, args) => run('privacy.' + name, args)
   async function approve(scope) {
     const ticket = await privacy('prepare-grant', { scope, mode: 'once', minutes: 0 })
@@ -404,17 +425,41 @@ test('Execute every official service, event revision and context using its publi
     assert.equal(url.href, base + 'list')
     assert.equal(options.headers.authorization, 'Bearer ' + credential)
     const req = new EventEmitter()
-    req.end = () => {
+    req.end = (body) => {
+      if (options.method === 'POST') {
+        assert.match(options.headers['content-type'], /^multipart\/form-data;/)
+        assert(body.includes(Buffer.from([0, 255, 1, 2])))
+        assert(body.includes(Buffer.from('filename="picture.png"')))
+      }
       const res = new EventEmitter()
       res.statusCode = 200
+      const binary = options.headers.accept === 'application/octet-stream'
+      res.complete = true
+      res.headers = { 'content-type': options.headers.accept }
       respond(res)
-      res.emit('data', Buffer.from('{"ok":true}'))
+      res.emit('data', binary ? Buffer.from([0, 255]) : Buffer.from('{"ok":true}'))
       res.emit('end')
     }
     return req
   })
   try {
     syncBuiltinESMExports()
+    const part = (offset, filename='picture.png') => privacy('request-bearer', {
+      base, address:base+'list', method:'POST_FILE_PART',
+      body:JSON.stringify({offset,filename,fields:{revision:'one'},upload:'first',headers:{},
+        last:!!offset,chunk:offset?'AQI=':'AP8='})
+    })
+    assert.equal((await part(0)).status,202)
+    await assert.rejects(part(3))
+    await assert.rejects(part(2,'other.png'))
+    assert.equal(request.mock.callCount(),0)
+    assert.equal((await part(2)).status,200)
+    await assert.rejects(part(2))
+    assert.equal(request.mock.callCount(),1)
+    assert.deepEqual(await privacy('download-bearer', {base, address:base+'list'}),
+      {status:200,text:'AP8='})
+    assert.deepEqual(await privacy('read-bearer', {base, address:base+'list'}),
+      {status:200,text:'{"ok":true}'})
     assert.deepEqual(await privacy('request-bearer', {base, address: base + 'list', method:'GET', body:''}),
       {status:200,text:'{"ok":true}'})
   } finally {
@@ -515,11 +560,9 @@ test('Execute every official service, event revision and context using its publi
   await w('create-resource', { type: 'files:text', path: 'demo.txt' })
   async function exerciseProject(owner, project) {
     const task = (key, fields = {}) => run(owner + '.' + key, { project, ...fields })
-    await task('create-project',{project:'New' + project.slice(-3),body:'# Report'})
+    await task('create-project',{project:'New' + project.slice(-3)})
     const docFresh=await task('get-project')
     await task('update-project',{title:docFresh.title,description:'Demo',expectedRevision:docFresh.revision})
-    const meta = await task('get-project')
-    await task('set-project-status', { expectedRevision: meta.revision, status: 'in-progress' })
     const board = await task('get-board')
     let revision = board.revision
     async function write(key, fields) {
@@ -543,24 +586,23 @@ test('Execute every official service, event revision and context using its publi
     await task('get-node', { id: node })
     return id
   }
-  const uxRoot = join(workRoot, 'Demo.ux')
-  fs.mkdirSync(uxRoot)
-  fs.writeFileSync(join(uxRoot, 'index.json'), JSON.stringify(newUxIndex('Demo.ux')))
-  fs.writeFileSync(join(uxRoot, 'theme.mdx'), '# Design brief')
-  fs.writeFileSync(join(uxRoot,'index.mdx'),(await import('../../plugins/ux/src/page.ts')).blankPage('index'))
-  fs.writeFileSync(join(uxRoot, 'note.md'), '# Demo')
-  const id = await exerciseProject('document', project)
-  const uxId = await exerciseProject('ux', 'Demo.ux')
+  const id = await exerciseProject('canvas', project)
   const [widget] = await run('dashboard.list-widgets')
   const sample = { path: project + '/note.md', name: 'note.md', text: '{"demo":true}', project, id }
   for (const r of all) {
     if (!pending.has(r.key)) continue
+    // URI services need authenticated dispatch, covered by the CLI/MCP integration suite.
+    if (r.resourceOperation) {
+      assert(r.expose.includes('cli') && r.expose.includes('mcp'))
+      assert.equal(r.input.properties.uri.type, 'string')
+      await assert.rejects(run(r.key, {}), /INVALID_INPUT/)
+      pending.delete(r.key)
+      continue
+    }
     const values = r.key.startsWith('dashboard.')
       ? widget
       : r.key === 'files.get-capabilities'
         ? { id: 'markdown', owner: 'files' }
-        : r.key.startsWith('ux.')
-          ? { ...sample, project: 'Demo.ux', path: 'Demo.ux/note.md', id: uxId }
           : sample
     const input =
       r.input.type === 'string'
@@ -624,7 +666,7 @@ test('Patch confirmation carries only changed spans and rejects invalid or empty
     assert.equal(preparePatch(source, edits, 'Range'), undefined)
 })
 
-test('Global prompts require explicit consumption and permission and never trust a caller field', async (t) => {
+test('Global prompts require explicit consumption without a separate permission and never trust a caller field', async (t) => {
   const { matches } = await import('../../packages/contracts/descriptors.mjs')
   const { api, caller, plugins } = fixture(t, true)
   const id = 'layout.show-prompt'
@@ -635,13 +677,10 @@ test('Global prompts require explicit consumption and permission and never trust
     select: { label: 'Mode', items: [{ value: 'a', label: 'A' }] },
   }
   const resolve = (input = payload) => api.resolve(caller, { id, kind: 'action', payload: input })
-  caller.permissions = ['layout.prompts.run']
+  caller.permissions = []
   caller.consumes = []
   assert.throws(resolve, /PERMISSION_DENIED/)
   caller.consumes = [id]
-  caller.permissions = ['read', 'write']
-  assert.throws(resolve, /PERMISSION_DENIED/)
-  caller.permissions = ['layout.prompts.run']
   const { row } = resolve()
   assert.equal(row.runtime, 'view')
   assert.throws(() => resolve({ ...payload, caller: 'layout' }), /INVALID_INPUT/)
@@ -671,7 +710,7 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
       {
         slot: 'resource.types',
         id: 'notes',
-        match: { dir: false, extensions: ['.ax'] },
+        match: { dir: false, extensions: ['.cx'] },
         create: {
           schema: {
             type: 'object',
@@ -689,8 +728,8 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
     ],
   }
   plugins.push(sample)
-  await create({ path: 'Note.ax', dir: false })
-  assert.equal(fs.readFileSync(join(root, 'Note.ax'), 'utf8'), 'Note')
+  await create({ path: 'Note.cx', dir: false })
+  assert.equal(fs.readFileSync(join(root, 'Note.cx'), 'utf8'), 'Note')
   const custom = { type, path: 'Report.v2.CuStOm', dir: false, useFileName: true }
   await assert.rejects(create({ ...custom, useFileName: false }))
   await assert.rejects(create({ ...custom, dir: true }))
@@ -699,24 +738,24 @@ test('Creation scopes providers to kind and caller, drops inactive owners and re
   await call('explorer.preview-create', custom)
   await create(custom)
   assert.equal(fs.readFileSync(join(root, custom.path), 'utf8'), 'Report.v2')
-  for (const type of ['files:text', 'files:markdown', 'document:ai']) {
+  for (const type of ['files:text', 'files:markdown', 'canvas:canvas']) {
     const { schema } = JSON.parse(await call('explorer.get-create-schema', { type }))
     assert.deepEqual(schema.properties, {})
   }
-  await create({ path: 'Board.ax', dir: true })
-  assert.equal(JSON.parse(fs.readFileSync(join(root, 'Board.ax/index.json'))).project.title, 'Board')
+  await create({ path: 'Board.cx', dir: true })
+  assert.equal(JSON.parse(fs.readFileSync(join(root, 'Board.cx/index.json'))).project.title, 'Board')
   await assert.rejects(
-    create({ type, path: 'Bad.ax', values: '{"note":"hidden"}' }),
+    create({ type, path: 'Bad.cx', values: '{"note":"hidden"}' }),
     /INVALID_INPUT/,
   )
   await assert.rejects(
-    create({ type, path: 'Bad.ax', values: '{"__proto__":{}}' }),
+    create({ type, path: 'Bad.cx', values: '{"__proto__":{}}' }),
     /INVALID_INPUT/,
   )
-  await assert.rejects(create({ type, path: '../Bad.ax' }), /INVALID_INPUT/)
+  await assert.rejects(create({ type, path: '../Bad.cx' }), /INVALID_INPUT/)
   sample.active = false
-  await assert.rejects(create({ type, path: 'Bad.ax' }), /NOT_FOUND/)
-  assert(!fs.existsSync(join(root, 'Bad.ax')))
+  await assert.rejects(create({ type, path: 'Bad.cx' }), /NOT_FOUND/)
+  assert(!fs.existsSync(join(root, 'Bad.cx')))
   const project = 'Draft.mindmap'
   await create({ path: project, dir: true })
   const map = await call('files.get-mindmap', { project })
@@ -792,25 +831,25 @@ test('Folder browsing stays local to the tab and resource discovery respects pro
   const { call, plugins, root, state, config } = fixture(t)
   assert.equal(await call('explorer.get-current-folder'), '')
   state.tabs[0].browseFolder = true
-  assert.equal(await call('explorer.get-current-folder'), 'Demo.ax')
-  assert.deepEqual(await call('explorer.list-tabs'), [{ path: 'Demo.ax', dir: true }])
+  assert.equal(await call('explorer.get-current-folder'), 'Demo.cx')
+  assert.deepEqual(await call('explorer.list-tabs'), [{ path: 'Demo.cx', dir: true }])
   delete state.tabs[0].browseFolder
   config.slotAssociations = {
-    '["resource.views",true,".ax"]': { owner: 'explorer', id: 'folder-browser' },
+    '["resource.views",true,".cx"]': { owner: 'explorer', id: 'folder-browser' },
   }
-  assert.equal(await call('explorer.get-current-folder'), 'Demo.ax')
-  const match = { dir: true, extensions: ['.ax'] }
+  assert.equal(await call('explorer.get-current-folder'), 'Demo.cx')
+  const match = { dir: true, extensions: ['.cx'] }
   const plugin = {
     active: true,
     id: 'extra',
     contributions: [
       { slot: 'project.types', id: 'doc', match, identify: { allFiles: ['extra.txt'] } },
       { slot: 'resource.views', id: 'doc', match },
-      { slot: 'resource.views', id: 'reader', projectType: 'document:ai' },
+      { slot: 'resource.views', id: 'reader', projectType: 'canvas:canvas' },
       {
         slot: 'resource.views',
         id: 'other',
-        condition: { 'item.dir': true, 'item.name': 'Other.ax' },
+        condition: { 'item.dir': true, 'item.name': 'Other.cx' },
       },
     ],
   }
@@ -819,11 +858,11 @@ test('Folder browsing stays local to the tab and resource discovery respects pro
     (await call('explorer.resolve-resource', { path }))
       .map((r) => r.type)
       .filter((id) => id.startsWith('extra:'))
-  assert.deepEqual(await candidates('Demo.ax'), ['extra:reader'])
-  fs.mkdirSync(join(root, 'Empty.ax'))
-  assert.deepEqual(await candidates('Empty.ax'), [])
+  assert.deepEqual(await candidates('Demo.cx'), ['extra:reader'])
+  fs.mkdirSync(join(root, 'Empty.cx'))
+  assert.deepEqual(await candidates('Empty.cx'), [])
   plugin.active = false
-  assert.deepEqual(await candidates('Demo.ax'), [])
+  assert.deepEqual(await candidates('Demo.cx'), [])
 })
 
 test('Resource discovery distinguishes creation extensions and examples grant only the selected conversion route', async (t) => {
@@ -835,9 +874,9 @@ test('Resource discovery distinguishes creation extensions and examples grant on
     fallback.map((r) => r.type),
     ['explorer:basic-file'],
   )
-  const bundle = await call('explorer.resolve-resource', { path: 'Demo.ax' })
+  const bundle = await call('explorer.resolve-resource', { path: 'Demo.cx' })
   assert(bundle.some((r) => r.type === 'explorer:folder-browser'))
-  assert(bundle.some((r) => r.type === 'document:ai'))
+  assert(bundle.some((r) => r.type === 'canvas:canvas'))
   const md = await call('explorer.get-resource-type', { type: 'files:markdown' })
   assert.deepEqual(md.createExtensions, ['.md'])
   assert(md.extensions.includes('.mdx'))
@@ -856,59 +895,16 @@ test('Resource discovery distinguishes creation extensions and examples grant on
   assert.equal(fs.readFileSync(join(root, 'Plan.opml'), 'utf8').includes('Plan'), true)
 })
 
-test('Document language services expose relative paths with both permissions', async (t) => {
+test('CX validates the manifest regardless of language and requires both permissions', async (t) => {
   const { folder, doc, caller } = fixture(t)
   fs.writeFileSync(join(folder, 'index-en.mdx'), '# Synthetic')
-  assert.deepEqual(await doc('list-document-languages'), [
-    { language: 'en', entry: 'index-en.mdx' },
-  ])
-  assert.equal((await doc('resolve-document-entry')).entry, 'index-en.mdx')
+  assert.equal((await doc('verify-resource')).valid,true)
   for (const permissions of [['read'], ['project.info.read']]) {
     caller.permissions = permissions
-    await assert.rejects(doc('resolve-document-entry'), /PERMISSION_DENIED/)
+    await assert.rejects(doc('verify-resource'), /PERMISSION_DENIED/)
   }
 })
 
-test('Entry resolution tracks active language packs, preferences and nested variants', async (t) => {
-  const { folder, doc, config, plugins } = fixture(t)
-  const resolve = () => doc('resolve-document-entry')
-  const pack = {
-    id: 'french',
-    active: true,
-    contributions: [{ slot: 'ui.languages', id: 'fr-CA' }],
-  }
-  plugins.push(pack)
-  config.language = 'fr-CA'
-  config.documentEntry = './docs/guide.mdx'
-  fs.mkdirSync(join(folder, 'docs'))
-  for (const suffix of ['', '-fr', '-fr-CA', '-en'])
-    fs.writeFileSync(join(folder, 'docs/guide' + suffix + '.mdx'), '# Synthetic')
-  assert.deepEqual(await resolve(), {
-    language: 'fr-CA',
-    base: 'docs/guide.mdx',
-    entry: 'docs/guide-fr-CA.mdx',
-    following: true,
-    matchedLanguage: 'fr-CA',
-  })
-  fs.unlinkSync(join(folder, 'docs/guide-fr-CA.mdx'))
-  assert.equal((await resolve()).matchedLanguage, 'fr')
-  config.followDocumentLanguage = false
-  assert.deepEqual(await resolve(), {
-    language: 'fr-CA',
-    base: 'docs/guide.mdx',
-    entry: 'docs/guide.mdx',
-    following: false,
-    matchedLanguage: '',
-  })
-  assert.equal((await doc('list-document-languages')).length, 2)
-  config.followDocumentLanguage = true
-  pack.active = false
-  assert.equal((await resolve()).entry, 'docs/guide-en.mdx')
-  pack.active = true
-  assert.equal((await resolve()).entry, 'docs/guide-fr.mdx')
-  config.documentEntry = '../outside.mdx'
-  assert.equal((await resolve()).entry, 'index.mdx')
-})
 
 test('JSON formatting preserves literals and source references use normalized UTF-16 positions', async () => {
   const { prettyJSON, reference } = await import('../../plugins/files/src/text-tools.ts')
@@ -963,7 +959,7 @@ test('Physical directory trust, revocation, overrides and execution boundaries',
   fs.mkdirSync(folder)
   assert.equal(policy.current().mode,'ask')
   assert(ordinaryBuild({permissions:['read','write'],services:['save','watch']}))
-  for(const high of [{permissions:['manage']},{runtime:'native'},{consumes:['other.read']},{services:['execute']}])
+  for(const high of [{permissions:['manage']},{runtime:'server'},{consumes:['other.read']},{services:['execute']}])
     assert(!ordinaryBuild(high))
 })
 
@@ -971,12 +967,12 @@ test('A trusted channel creates, edits and diagnoses documents with live scope c
   const {root,api,plugins,state}=fixture(t)
   let allowed=false
   const bridge=resourceBridge({snapshot:()=>plugins,external:api.external.bind(api),allowed:()=>allowed})
-  const project='Battle.ax'
-  const run=(name,fields={},channel='cli')=>bridge({channel,id:'document.'+name,payload:{project,...fields}})
-  await assert.rejects(run('create-project',{body:'# Test'}),/PERMISSION_DENIED/)
+  const project='Battle.cx'
+  const run=(name,fields={},channel='cli')=>bridge({channel,id:'canvas.'+name,payload:{project,...fields}})
+  await assert.rejects(run('create-project',{}),/PERMISSION_DENIED/)
   allowed=true
-  await assert.rejects(run('create-project',{project:'../Battle.ax',body:'# Test'}),/INVALID_PROJECT/)
-  await run('create-project',{body:'# Test'})
+  await assert.rejects(run('create-project',{project:'../Battle.cx'}),/INVALID_PROJECT/)
+  await run('create-project',{})
   const {revision}=await run('get-board',{},'mcp')
   const batch={expectedRevision:revision,tasks:[{title:'Test',columnId:'todo'},{title:'Ship',columnId:'done'}]}
   state['dirty:'+project]=true
@@ -985,28 +981,37 @@ test('A trusted channel creates, edits and diagnoses documents with live scope c
   await run('create-tasks',batch)
   await assert.rejects(run('create-tasks',batch),/VERSION_CONFLICT/)
   const report=await run('verify-resource')
-  assert.deepEqual([report.valid,report.compiled,report.tasks,report.nodes,report.errors],[true,true,2,1,[]])
-  fs.writeFileSync(join(root,project,'index.mdx'),'# {')
+  assert.deepEqual([report.valid,report.compiled,report.tasks,report.nodes,report.errors],[true,false,2,0,[]])
+  const path=join(root,project,'index.json')
+  const canvas=json(path)
+  canvas.canvas.nodes.push({id:'preview',component:'File',props:{src:'./demo.mdx'},x:0,y:0,width:500,height:360})
+  fs.writeFileSync(path,JSON.stringify(canvas))
+  fs.writeFileSync(join(root,project,'demo.mdx'),'# Valid')
+  assert.equal((await run('verify-resource')).compiled,true)
+  fs.writeFileSync(join(root,project,'demo.mdx'),'# {')
   assert.equal((await run('verify-resource')).valid,false)
   allowed=false
   await assert.rejects(run('get-board'),/PERMISSION_DENIED/)
 })
 
-test('Project reminders bind one channel and exact request without granting trust',async t=>{
- const {api,plugins,project}=fixture(t)
- const opts={snapshot:()=>plugins,external:api.external.bind(api),canConfirm:()=>true}
- const bridge=resourceBridge(opts)
- const data={id:'document.create-project',channel:'cli',payload:{project:'One.ax',body:'# Test'}}
- const confirmed={...data,confirmed:true}
- await assert.rejects(bridge(confirmed),/CONFIRMATION_EXPIRED/)
- await assert.rejects(bridge(data),/PROJECT_CONFIRMATION_REQUIRED/)
- await assert.rejects(bridge({...confirmed,channel:'mcp'}),/CONFIRMATION_EXPIRED/)
- await assert.rejects(bridge({...confirmed,payload:{...data.payload,body:'changed'}}),/CONFIRMATION_EXPIRED/)
- assert((await bridge(confirmed)).revision)
- await assert.rejects(bridge(confirmed),/CONFIRMATION_EXPIRED/)
- await assert.rejects(bridge({channel:'cli',id:'document.get-board',payload:{project}}),/PROJECT_CONFIRMATION_REQUIRED/)
- await assert.rejects(bridge({channel:'cli',id:'document.get-task-extension',payload:{project,id:'x'}}),/PERMISSION_DENIED/)
- await assert.rejects(resourceBridge({...opts,readonly:true})(data),/READ_ONLY/)
+test('Open project services accept repeated CLI and MCP calls without granting private access', async t => {
+  const { api, plugins } = fixture(t)
+  const opts = { snapshot: () => plugins, external: api.external.bind(api), allowed: () => true }
+  const bridge = resourceBridge(opts)
+  const readonly = resourceBridge({ ...opts, readonly: true })
+  for (const [plugin, project] of [['canvas', 'Battle.cx']]) {
+    const create = { channel: 'cli', id: plugin + '.create-project', payload: { project } }
+    await assert.rejects(readonly(create), /READ_ONLY/)
+    assert((await bridge(create)).revision)
+    for (const channel of ['cli', 'mcp']) {
+      const request = { channel, id: plugin + '.verify-resource', payload: { project } }
+      const catalog = await bridge({ channel, operation: 'discover' })
+      assert(catalog.find(p => p.id === plugin).services.some(s => s.id === 'verify-resource'))
+      assert.equal((await bridge(request )).valid, true)
+      assert.equal((await readonly(request )).valid, true)
+      await assert.rejects(bridge({ channel, id: plugin + '.get-task-extension', payload: { project, id: 'x' } }), /PERMISSION_DENIED/)
+    }
+  }
 })
 
 test('Generated resource IDs survive phone filtering without exempting user content', async t => {
@@ -1036,4 +1041,35 @@ test('Generated resource IDs survive phone filtering without exempting user cont
     ...args, expectedRevision: added.revision, title: '13900000000',
   }), /^Error: PROTECTED_RESOURCE$/)
   assert.equal(fs.readFileSync(path, 'utf8'), before)
+})
+
+test('Active views get ordinary interactions without trusted host privileges', async () => {
+  const { granted } = await import('../../packages/contracts/view-grants.mjs')
+  for (const right of ['shortcuts.hints', 'resource.links', 'clipboard.write', 'activity.receive']) {
+    assert(granted({ active: true }, right))
+    assert(!granted({ active: false }, right))
+    assert(!granted(undefined, right))
+  }
+  for (const right of ['install.approve', 'protection.viewer', 'protection.filter',
+    'state.write', 'state.read', 'commands.send', 'commands.receive', 'activity.send']) {
+    assert(!granted({ active: true }, right))
+    assert(granted({ active: true, viewGrants: [right] }, right))
+    assert(!granted({ active: false, viewGrants: [right] }, right))
+  }
+})
+
+test('Ordinary UI actions need only their contract while file operations keep read and write checks', (t) => {
+  const { api, caller } = fixture(t)
+  caller.permissions = []
+  const action = (id, payload = {}) => api.resolve(caller, { id, kind: 'action', payload })
+  for (const name of ['pick-file', 'pick-folder', 'refresh', 'create-file', 'create-folder'])
+    assert.equal(action('explorer.' + name).row.runtime, 'view')
+  const open = () => action('explorer.open-resource', { path: 'note.md' })
+  const remove = () => action('explorer.request-file-operation', { paths: ['note.md'], operation: 'delete' })
+  assert.throws(open, /PERMISSION_DENIED/)
+  caller.permissions = ['read']
+  assert.equal(open().row.runtime, 'view')
+  assert.throws(remove, /PERMISSION_DENIED/)
+  caller.permissions.push('write')
+  assert.equal(remove().row.runtime, 'view')
 })

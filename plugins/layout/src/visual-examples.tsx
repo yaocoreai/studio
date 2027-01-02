@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import {
   InlineMessage,
   ConfirmDialog,
@@ -28,23 +28,7 @@ import {
   Toolbar,
   useLabels,
 } from '@studio/ui'
-import {
-  ArrowLeft,
-  ArrowRight,
-  Bold,
-  Check,
-  ChevronRight,
-  Globe,
-  Italic,
-  LayoutGrid,
-  Palette,
-  Plus,
-  Settings,
-  Star,
-  Trash2,
-  Underline,
-  X,
-} from 'lucide-react'
+import { GlyphArrowLeft as ArrowLeft, GlyphArrowRight as ArrowRight, GlyphBold as Bold, GlyphCheck as Check, GlyphChevronRight as ChevronRight, GlyphGlobe as Globe, GlyphItalic as Italic, GlyphLayoutGrid as LayoutGrid, GlyphPalette as Palette, GlyphPlus as Plus, GlyphSettings as Settings, GlyphStar as Star, GlyphTrash2 as Trash2, GlyphUnderline as Underline, GlyphX as X } from '@studio/ui'
 
 export function Buttons() {
   const t = useLabels(),
@@ -59,7 +43,7 @@ export function Buttons() {
       <Button variant="outline" onClick={() => s.notice(t('Done'))}>
         {t('Secondary')}
       </Button>
-      <Button variant="secondary">{t('Secondary action')}</Button>
+      <Button variant="secondary" wrap>{t('Secondary action')}</Button>
       <Button variant="danger">{t('Delete')}</Button>
       <Button variant="link">{t('Link')}</Button>
       <Button variant="unstyled" onClick={() => s.notice(t('Done'))}>
@@ -99,16 +83,16 @@ export function Notifications() {
       <Alert tone="warning">{t('Storage almost full')}</Alert>
       <InlineMessage kind="alert">{t('Could not load')}</InlineMessage>
       <div className="flex flex-wrap gap-2">
-        <Button onClick={() => s.notice(t('Notification'))}>
+        <Button variant="outline" onClick={() => s.notice(t('Notification'))}>
           {t('Send notification')}
         </Button>
-        <Button onClick={() => s.notice(t('Changes saved'), 'success')}>
+        <Button variant="outline" onClick={() => s.notice(t('Changes saved'), 'success')}>
           {t('Success toast')}
         </Button>
-        <Button onClick={() => s.notice(t('Unsaved changes'), 'warning')}>
+        <Button variant="outline" onClick={() => s.notice(t('Unsaved changes'), 'warning')}>
           {t('Warning toast')}
         </Button>
-        <Button onClick={() => s.notice(t('Save failed. Try again.'), 'error')}>
+        <Button variant="outline" onClick={() => s.notice(t('Save failed. Try again.'), 'error')}>
           {t('Error toast')}
         </Button>
       </div>
@@ -138,7 +122,7 @@ export function Identity() {
           </IconButton>
         </div>
       ) : (
-        <Button onClick={() => set(true)}>{t('Restore tag')}</Button>
+        <Button variant="outline" onClick={() => set(true)}>{t('Restore tag')}</Button>
       )}
     </>
   )

@@ -16,8 +16,18 @@ export function transferPart(grant, url, body) {
   state.size += part.length
   if (!last) {
     partial.set(grant, state)
+    if (!offset) {
+      const owner = new WeakRef(grant)
+      const timer = setTimeout(() => {
+        const key = owner.deref()
+        if (key && partial.get(key)?.timer === timer) partial.delete(key)
+      }, 60000)
+      timer.unref()
+      state.timer = timer
+    }
     return
   }
+  clearTimeout(state.timer)
   partial.delete(grant)
   const safe = { 'content-length': String(state.size) }
   valid(headers && typeof headers === 'object' && !Array.isArray(headers))

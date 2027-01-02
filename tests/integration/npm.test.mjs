@@ -11,6 +11,8 @@ import { once } from 'node:events'
 import { createHash } from 'node:crypto'
 import { environment, directoryExtensions } from '../../packages/services/environment.mjs'
 import * as tar from 'tar'
+const projectHome = (home, root) =>
+  join(home, '.studio', 'projects', createHash('sha256').update(fs.realpathSync(root)).digest('hex'))
 test('npm installation and removal preserve explorer data', (t) => {
   const temp = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-npm-'))
   t.after(() => fs.rmSync(temp, { recursive: true, force: true }))
@@ -44,6 +46,13 @@ test('npm installation and removal preserve explorer data', (t) => {
     '--prefer-offline',
   )
   const local = join(project, 'node_modules/.bin/studio')
+  // Load each standalone command from the installed tarball without invoking it.
+  const installed = join(project, 'node_modules/@yaocoreai/studio')
+  const { bin } = JSON.parse(fs.readFileSync(join(installed, 'package.json')))
+  for (const entry of new Set(Object.values(bin))) {
+    if (entry !== bin.studio)
+      run(installed, process.execPath, '--input-type=module', '-e', 'await import(' + JSON.stringify('./' + entry) + ')')
+  }
   // Resolve the provider and driver from the tarball alone, without build tools.
   run(
     project,
@@ -82,17 +91,18 @@ test('npm installation and removal preserve explorer data', (t) => {
   run(root, local, 'extension','list')
   assert.deepEqual(fs.readdirSync(root), [])
   assert(!fs.existsSync(join(temp, '.studio/plugins/layout/plugin.json')))
-  run(project, local, 'extension','disable','document','-w',root,'--local')
+  run(project, local, 'extension','disable','canvas','-w',root,'--local')
   assert(!fs.existsSync(join(root,'.studio/plugins')))
-  const localHome = join(root, '.studio')
+  const localHome = projectHome(temp, root)
+  assert(!fs.existsSync(join(root,'.studio')))
   assert(run(root, local, 'doctor').includes('Studio environment ' + localHome))
   assert(run(project, local, 'doctor', '-w', root).includes('Studio environment ' + localHome))
   assert.equal(
-    environment({ home: localHome }).inspect().find(r=>r.id==='document').enabled,
+    environment({ home: localHome }).inspect().find(r=>r.id==='canvas').enabled,
     false,
   )
   assert.equal(
-    environment({ home: join(temp, '.studio') }).inspect().find(r=>r.id==='document').enabled,
+    environment({ home: join(temp, '.studio') }).inspect().find(r=>r.id==='canvas').enabled,
     true,
   )
   assert(
@@ -102,7 +112,7 @@ test('npm installation and removal preserve explorer data', (t) => {
   const nested = join(root, 'nested')
   fs.mkdirSync(nested)
   assert(run(nested, local, 'doctor').includes('Studio environment ' + join(temp, '.studio')))
-  fs.symlinkSync(localHome, join(nested, '.studio'), 'dir')
+  fs.symlinkSync(localHome, projectHome(temp,nested), 'dir')
   assert.throws(() => run(nested, local, 'doctor'), /symbolic link/)
   assert(
     run(nested, local, 'doctor', '--home', localHome).includes('Studio environment ' + localHome),
@@ -114,13 +124,13 @@ test('npm installation and removal preserve explorer data', (t) => {
   run(temp, 'npm', 'install', '--prefix', prefix, '-g', pkg, '--ignore-scripts', '--prefer-offline')
   if (process.platform === 'darwin') {
     const cli = join(prefix, 'bin/studio')
-    assert.equal(JSON.parse(run(root, cli, 'app', 'status', '--json')).installed, false)
-    const bundle = JSON.parse(run(root, cli, 'app', 'install', '--window', '--json')).path
-    assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/packages/cli/mac-window.js')))
-    assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/packages/cli/mac-choose.js')))
+    assert.equal(JSON.parse(run(root, cli, 'launcher', 'status', '--json')).installed, false)
+    const bundle = JSON.parse(run(root, cli, 'launcher', 'install', '--window', '--json')).path
+    assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/clients/launcher/mac-window.js')))
+    assert(fs.existsSync(join(prefix,'lib/node_modules/@yaocoreai/studio/clients/launcher/mac-choose.js')))
     assert(fs.statSync(join(bundle, 'Contents/Resources/Studio.icns')).size > 0)
     assert(fs.readFileSync(join(bundle, 'Contents/Resources/Studio.sh'), 'utf8').includes(prefix))
-    run(root, cli, 'app', 'uninstall')
+    run(root, cli, 'launcher', 'uninstall')
     assert(!fs.existsSync(bundle))
   }
   run(root, join(prefix, 'bin/studio'), 'extension','disable','dashboard', '--home', join(temp, 'custom'))
@@ -192,20 +202,10 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
       const meta = {
         name,
         version,
-        studio: { type, manifest: type + '.json' },
+        studio: { type, id, apiVersion: 1, title: 'Fixture',
+          description: 'Release ' + version, skill: 'skill/SKILL.md' },
       }
       fs.writeFileSync(join(pkg, 'package.json'), JSON.stringify(meta))
-      fs.writeFileSync(
-        join(pkg, type + '.json'),
-        JSON.stringify({
-          id,
-          type,
-          version,
-          apiVersion: 1,
-          title: 'Fixture',
-          description: 'Release ' + version, skill: 'skill/SKILL.md',
-        }),
-      )
       fs.mkdirSync(join(pkg, 'skill'), { recursive: true })
       fs.writeFileSync(join(pkg, 'skill/SKILL.md'), '# fixture ' + version)
       const fname = name + '-' + version + '.tgz'
@@ -248,7 +248,7 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
     [explorer, 'plugin'],
     [root, 'guide'],
   ]) {
-    const installed = environment({ home: join(base, '.studio') })
+    const installed = environment({ home: base === explorer ? projectHome(root, explorer) : join(root, '.studio') })
       .inspect()
       .filter((r) => r.active)
     assert(installed.some((r) => r.id === 'layout'))
@@ -257,7 +257,7 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
       ['plugin'],
     )
   }
-  const local = environment({ home: join(explorer, '.studio') })
+  const local = environment({ home: projectHome(root, explorer) })
   const globalEnv = environment({ home: join(root, '.studio') })
   const doctor = (...flags) =>
     execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), 'doctor', ...flags], {
@@ -274,11 +274,11 @@ test('Local registry install, upgrade, rollback and conflict checks', async (t) 
   const merged = combined.inspect()
   assert(merged.some((r) => r.id === 'demo-plugin' && r.active && !r.global))
   assert(merged.some((r) => r.id === 'demo-guide' && r.active && r.global))
-  assert.equal(merged.filter((r) => r.id === 'document').length, 1)
+  assert.equal(merged.filter((r) => r.id === 'canvas').length, 1)
   assert(merged.every(r => r.type === 'plugin'))
-  local.toggle('plugin', 'document', false)
-  assert(!combined.inspect().find((r) => r.id === 'document').active)
-  assert(globalEnv.inspect().find((r) => r.id === 'document').active)
+  local.toggle('plugin', 'canvas', false)
+  assert(!combined.inspect().find((r) => r.id === 'canvas').active)
+  assert(globalEnv.inspect().find((r) => r.id === 'canvas').active)
   const before = combined.load()
   globalEnv.toggle('plugin', 'demo-guide', false)
   assert.notDeepEqual(combined.load(), before)
@@ -447,14 +447,14 @@ test('Development defaults to the selected explorer root', (t) => {
     })
       .split('\n')
       .slice(0, 2)
-  assert.deepEqual(run(), ['Folder ' + cwd, 'Studio environment ' + join(cwd, '.studio')])
+  assert.deepEqual(run(), ['Folder ' + cwd, 'Studio environment ' + projectHome(temp, cwd)])
   assert(!fs.existsSync(join(cwd, 'studio-debug')))
   const other = join(cwd, 'demo')
   fs.mkdirSync(other)
   for (const args of [['-w', 'demo'], ['--cwd=demo']])
     assert.deepEqual(run(...args), [
       'Folder ' + other,
-      'Studio environment ' + join(other, '.studio'),
+      'Studio environment ' + projectHome(temp, other),
     ])
 })
 
@@ -478,14 +478,17 @@ test('Project environment supplements global extensions only with a managed lock
   assert.throws(() => cli('.', '--local'), /extension management/)
   assert.deepEqual(fs.readdirSync(local), ['keep'])
   assert.equal(fs.readFileSync(join(local, 'keep'), 'utf8'), 'unchanged')
-  const lock = join(local, 'extensions.lock.json')
+  const managed = projectHome(home,cwd)
+  fs.mkdirSync(managed,{recursive:true})
+  const lock = join(managed, 'extensions.lock.json')
   fs.symlinkSync(join(home, 'missing'), lock)
   assert.throws(current, /Linked configuration/)
   fs.unlinkSync(lock)
   fs.writeFileSync(lock, '{}')
   assert.throws(current, /Invalid environment manifest/)
   fs.writeFileSync(lock, JSON.stringify({ format: 1, entries: {} }))
-  assert.equal(current(), 'Studio environment ' + local)
+  assert.equal(current(), 'Studio environment ' + managed)
+  assert.deepEqual(fs.readdirSync(local), ['keep'])
 })
 
 test('Unified CLI loads defaults directly and limits project changes to explicit management', t => {
@@ -507,8 +510,8 @@ test('Unified CLI loads defaults directly and limits project changes to explicit
   assert(JSON.parse(run('info','dashboard','--global','--json')).active)
   assert(!JSON.parse(run('info','files','--json')).active)
   assert.deepEqual(JSON.parse(run('list','--local','--json')).map(r => r.id), ['dashboard'])
-  for (const parent of [cwd,home]) {
-    const dir = join(parent,'.studio')
+  assert(!fs.existsSync(join(cwd,'.studio')))
+  for (const dir of [projectHome(home,cwd),join(home,'.studio')]) {
     assert(!fs.existsSync(join(dir,'plugins')))
     assert.deepEqual(JSON.parse(fs.readFileSync(join(dir,'extensions.lock.json'))).entries,{})
   }

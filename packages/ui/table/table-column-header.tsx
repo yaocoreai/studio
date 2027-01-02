@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react'
+import { GlyphArrowDown as ArrowDown, GlyphArrowUp as ArrowUp, GlyphArrowUpDown as ArrowUpDown } from '../glyphs'
 
 import { t } from '../advanced-support'
 import { Button } from '../shadcn/button'

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useKeybinding, useStudio, useData, fileSystem, type Item } from '@studio/sdk'
+import { useKeybinding, useStudio, useData, fileSystem, type Item } from '@studio/sdk/react'
 import { QuickList, useLabels } from '@studio/ui'
 
 export function QuickOpen() {

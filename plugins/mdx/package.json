@@ -1,0 +1,65 @@
+{
+  "name": "@yaocoreai/studio-plugin-mdx",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@lezer/javascript": "^1.5.8",
+    "@mdx-js/mdx": "^3.1.1",
+    "esbuild": "0.28.2",
+    "remark-gfm": "^4.0.1"
+  },
+  "studio": {
+    "id": "mdx",
+    "type": "plugin",
+    "apiVersion": 1,
+    "description": "Preview Markdown documents with embedded interactive components.",
+    "title": "MDX",
+    "registration": true,
+    "styles": "src",
+    "viewBundle": "view.js",
+    "entry": "src/index.tsx",
+    "permissions": [
+      "read"
+    ],
+    "services": [
+      "read",
+      "list",
+      "watch"
+    ],
+    "server": {
+      "endpoint": "/mdx-compile",
+      "commands": []
+    },
+    "serverEntry": "server/index.mjs",
+    "assets": {
+      "preview.js": {
+        "entry": "src/preview.ts"
+      }
+    },
+    "consumes": [
+      {
+        "contract": "web.transform",
+        "optional": true,
+        "version": 1
+      }
+    ],
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.de.md",
+      "skill/SKILL.ko.md"
+    ],
+    "skill": "skill/SKILL.md"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "lucide-react": "0.561.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  }
+}

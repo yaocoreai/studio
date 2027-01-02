@@ -17,6 +17,8 @@ const studioRequest = (() => {
         return ()=>{holds.delete(token)}
       },
       project:Object.freeze({
+        text(base, options) { return ctx.services.call({ projectText: true }, { base, create: options?.create === true }) },
+        verify(base,name,revision,text){return ctx.services.call({projectVerify:true},{base,name,revision,text})},
         list(base,folder=''){return ctx.services.call({projectList:true},{base,folder})}
       }),
       services:Object.freeze({

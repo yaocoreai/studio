@@ -1,3 +1,4 @@
+import {hash} from '../../packages/services/files.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -16,7 +17,7 @@ function fixture(t) {
   })
   const root = join(home, 'explorer')
   fs.mkdirSync(root)
-  const local = join(root, '.studio'),
+  const local = join(home,'.studio','projects',hash(root)),
     global = join(home, '.studio')
   const cli = (...args) =>
     execFileSync(
@@ -74,6 +75,7 @@ test('Local plugin dry runs enforce source and build restrictions', (t) => {
   }
   assert(!fs.existsSync(join(global, 'extensions.lock.json')))
   assert(!fs.existsSync(join(dir, 'view.js')))
+  fs.mkdirSync(join(global,'projects'),{recursive:true})
   fs.symlinkSync(global, local)
   assert.throws(() => cli('deploy', 'journal', '--local', '--yes'))
   fs.unlinkSync(local)
@@ -93,17 +95,17 @@ test('Personal and project deployment respect disabled overrides', (t) => {
   ]) {
     cli('create', 'journal', scope)
     const dir = source(base)
-    const meta = JSON.parse(read(dir, 'plugin.json'))
+    const meta = JSON.parse(read(dir, 'package.json'))
     fs.writeFileSync(
-      join(dir, 'plugin.json'),
+      join(dir, 'package.json'),
       JSON.stringify({
-        id: meta.id,
+        ...meta,studio:{id: meta.studio.id,
         apiVersion: 1,
-        version: meta.version,
+
         type: 'plugin',
         title: scope,
         host: 'host.js',
-        commands: [{ id: 'hello', title: 'Hello' }],
+        commands: [{ id: 'hello', title: 'Hello' }],}
       }),
     )
     fs.writeFileSync(join(dir, 'host.js'), 'function execute(){return {message:"' + scope + '"}}')
@@ -112,9 +114,8 @@ test('Personal and project deployment respect disabled overrides', (t) => {
     assert.deepEqual(fs.readdirSync(installation(base)).sort(), [
       'host.js',
       'package.json',
-      'plugin.json',
     ])
-    assert.equal(JSON.parse(read(installation(base), 'plugin.json')).title, scope)
+    assert.equal(JSON.parse(read(installation(base), 'package.json')).studio.title, scope)
   }
   const dir = source(local)
   const first = read(installation(local), 'host.js')
@@ -157,7 +158,7 @@ function commandSource(t) {
     commands: [{ id: 'hello', title: 'Hello' }],
   }
   const manifest = (fields = {}) =>
-    fs.writeFileSync(join(dir, 'plugin.json'), JSON.stringify({ ...meta, ...fields }))
+    fs.writeFileSync(join(dir, 'package.json'), JSON.stringify({name:'journal',version:'1.0.0',studio:{ ...meta, ...fields }}))
   manifest()
   fs.writeFileSync(join(dir, 'host.js'), 'function execute(){return {message:"ok"}}')
   return { ...fixtureData, dir, manifest }
@@ -217,7 +218,7 @@ test('Shared packages deduplicate across environments without sharing activation
   const original = read(dir, 'host.js')
   const before = fs.statSync(path).ino
   deploy(other)
-  const second = join(other, '.studio')
+  const second = join(global,'projects',hash(other))
   assert.equal(installation(second), path)
   assert.equal(fs.statSync(path).ino, before)
   assert.equal(fs.existsSync(join(second, 'plugins')), false)
@@ -281,10 +282,10 @@ test('An open folder follows its first local deployment, updates and lock remova
   assert(!fs.existsSync(local))
   cli('create', 'journal', '--local')
   assert.equal(await plugin(), undefined)
-  const manifest = join(source(local), 'plugin.json')
+  const manifest = join(source(local), 'package.json')
   const deploy = title => {
     fs.writeFileSync(manifest, JSON.stringify({
-      id: 'journal', type: 'plugin', version: '1.0.0', apiVersion: 1, title,
+      name:'journal',version:'1.0.0',studio:{id: 'journal', type: 'plugin', apiVersion: 1, title},
     }))
     cli('deploy', 'journal', '--local', '--yes')
   }

@@ -1,9 +1,9 @@
 import { FileControl } from './shadcn/input'
 import { useState, type ComponentProps, type ReactNode } from 'react'
 import { format } from 'date-fns'
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 import * as UI from './shadcn'
-import { CalendarDays } from 'lucide-react'
+import { GlyphCalendarDays as CalendarDays } from './glyphs'
 import { Input, EmptyState, useLabels } from './index'
 
 export function Field({

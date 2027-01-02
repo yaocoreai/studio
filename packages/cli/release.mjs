@@ -10,7 +10,8 @@ const conflict = 'Package changed after preview. Review again.'
 const recoveryError = 'Update failed. Recovery record kept.'
 const program = resolve(base)
 const homePath = () => userStudioHome()
-const appPath = () => join(dirname(homePath()), 'Applications', 'Studio.app')
+import {installedBundle} from './client-catalog.mjs'
+const appPath = () => installedBundle(dirname(homePath()))
 const modulePath = join('@yaocoreai', 'studio')
 const lockName = 'extensions.lock.json'
 const dirs = ['backups']
@@ -35,7 +36,7 @@ function paths(mutex, journal, target = program) {
       return [target, staged, join(prefix, 'previous')]
     }
     if (name === 'app') {
-      check(process.platform === 'darwin', recoveryError)
+      check(appPath(), recoveryError)
       return [appPath(), join(mutex, 'launcher'), join(mutex, 'previous-app')]
     }
     check(

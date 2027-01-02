@@ -1,4 +1,4 @@
-import { report } from "./output.mjs"
+import { report } from './output.mjs'
 import { createInterface } from 'node:readline'
 import { check } from '../contracts/index.mjs'
 import { discover } from '../services/control.mjs'
@@ -9,8 +9,8 @@ const tools = [
   ['studio.skill', 'Read an enabled extension guide', { target: string }, ['target']],
   [
     'studio.call',
-    'Call a service by id, or a URI by operation. Use read and write on the same studio://file URI with optional #L2-L5 or #L2C1-L5C3. Supply payload.text and payload.revision for write. On PROJECT_CONFIRMATION_REQUIRED ask the user, then repeat the identical call with confirmed=true only after approval.',
-    { confirmed:{type:'boolean'}, id: string, uri: string, operation: string, payload: { type: 'object' } },
+    'Call a service by id, or a URI by operation. Use read and write on the same studio://file URI with optional #L2-L5 or #L2C1-L5C3. Supply payload.text and payload.revision for write. Binary providers use encoding base64, with sync upload or download for explicit transfers.',
+    { id: string, uri: string, operation: string, payload: { type: 'object' } },
   ],
 ].map(([name, description, properties, required = []]) => ({
   name,
@@ -29,6 +29,16 @@ export async function bridgeCommand(cmd, args, v, opts, runtime) {
     check(client, 'NO_SESSION')
     return client.dispatch({ ...data, channel: cmd === 'mcp' ? 'mcp' : 'cli' })
   }
+  check(
+    !(v.binary || v.sync !== undefined) ||
+      (cmd === 'file' &&
+        !args[1]?.startsWith('studio://file/') &&
+        (v.sync === undefined
+          ? ['read', 'write'].includes(args[0])
+          : !v.binary && args[0] === 'write' && ['upload', 'download', 'auto'].includes(v.sync))),
+    'INVALID_INPUT',
+  )
+  if (cmd === 'mcp') check(v.cursor === undefined, 'Unexpected option')
   if (cmd !== 'mcp') {
     const file = cmd === 'file'
     check(args.length === (file ? 2 : 3), 'INVALID_INPUT')
@@ -36,8 +46,34 @@ export async function bridgeCommand(cmd, args, v, opts, runtime) {
     const write = file && operation === 'write'
     check(!file || ['stat', 'read', 'list', 'write', 'open'].includes(operation), 'UNSUPPORTED')
     check(!file || !v.stdin, 'Unexpected --stdin')
-    let payload = {}
-    if (write || v.stdin) {
+    if (v.cursor !== undefined)
+      check(
+        file &&
+          operation === 'list' &&
+          !uri.startsWith('studio://file/') &&
+          v.cursor.length > 0 &&
+          v.cursor.length <= 2048,
+        'INVALID_CURSOR',
+      )
+    let payload = v.cursor === undefined ? {} : { cursor: v.cursor }
+    if (write && (v.binary || v.sync)) {
+      check(v.revision, 'REVISION_REQUIRED')
+      const chunks = []
+      let size = 0
+      if (!v.sync)
+        for await (const chunk of process.stdin) {
+          size += chunk.length
+          check(size <= 8388608, 'INPUT_TOO_LARGE')
+          chunks.push(chunk)
+        }
+      check(v.sync || size, 'INVALID_INPUT')
+      payload = {
+        text: Buffer.concat(chunks).toString('base64'),
+        encoding: 'base64',
+        revision: v.revision,
+        ...(v.sync ? { sync: v.sync } : {}),
+      }
+    } else if (write || v.stdin) {
       let body = ''
       process.stdin.setEncoding('utf8')
       for await (const chunk of process.stdin) {
@@ -47,9 +83,17 @@ export async function bridgeCommand(cmd, args, v, opts, runtime) {
       payload = write ? { text: body, revision: v.revision } : JSON.parse(body)
     }
     const result = await call(
-      file ? { operation, uri, payload } : { id: args[1] + '.' + args[2], payload, confirmed:v.yes },
+      file ? { operation, uri, payload } : { id: args[1] + '.' + args[2], payload },
     )
-    return report(file ? "File " + operation : "Service result", result, v.json)
+    if (file && operation === 'read' && v.binary) {
+      check(result.encoding === 'base64', 'NOT_BINARY')
+      if (!v.json) {
+        check(!process.stdout.isTTY, 'REDIRECT_BINARY_OUTPUT')
+        process.stdout.write(Buffer.from(result.text, 'base64'))
+        return
+      }
+    }
+    return report(file ? 'File ' + operation : 'Service result', result, v.json)
   }
   check(!args.length, 'Unexpected arguments')
   let initialized = false
@@ -90,12 +134,16 @@ export async function bridgeCommand(cmd, args, v, opts, runtime) {
         try {
           let result
           if (tool.name === 'studio.skill') {
-            const client=await discover(v.port&&!v.cwd?undefined:opts.root,v.home||v.local||v.global?opts.home:undefined,v.port)
-            check(client||!v.port,'NO_SESSION')
-            result=client?await client.dispatch({channel:'mcp',query:['skill',data.target]}):
-              await extensionQuery(['skill', data.target],opts,runtime,true)
-          }
-          else
+            const client = await discover(
+              v.port && !v.cwd ? undefined : opts.root,
+              v.home || v.local || v.global ? opts.home : undefined,
+              v.port,
+            )
+            check(client || !v.port, 'NO_SESSION')
+            result = client
+              ? await client.dispatch({ channel: 'mcp', query: ['skill', data.target] })
+              : await extensionQuery(['skill', data.target], opts, runtime, true)
+          } else
             result = JSON.stringify(
               await call(tool.name === 'studio.discover' ? { operation: 'discover' } : data),
             )

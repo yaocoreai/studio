@@ -1,19 +1,15 @@
-import { useEffect } from 'react'
-import { ProjectCard } from './project-card'
-import { Star, History, Boxes } from 'lucide-react'
-import { useStudio, useTranslation, useQuery, useQueryClient, watchFiles, type Item } from '@studio/sdk'
-import { Button, EmptyState, FileIcon, IconButton, LoadingState, ErrorState } from '@studio/ui'
+import { GlyphStar as Star, GlyphHistory as History } from '@studio/ui'
+import { useStudio, useTranslation, type Item } from '@studio/sdk/react'
+import { Button, EmptyState, FileIcon, IconButton } from '@studio/ui'
 
 function Resources({
   items,
   empty,
-  cards,
   icon,
 }: {
   icon: React.ReactNode
   items: Item[]
   empty: string
-  cards?: boolean
 }) {
   const s = useStudio()
   const favorites: Item[] = s.state.favorites || []
@@ -27,7 +23,6 @@ function Resources({
             key={item.path}
           >
             <Button
-              style={cards ? { height: 'auto' } : undefined}
               className="flex-1 min-w-0 justify-start! pl-0! text-left"
               tooltip={item.path || s.name}
               onClick={() => {
@@ -35,14 +30,8 @@ function Resources({
                 s.navigate('explorer')
               }}
             >
-              {cards ? (
-                <ProjectCard item={item} compact />
-              ) : (
-                <>
-                  <FileIcon item={item} />
-                  <span className="truncate">{item.path || s.name}</span>
-                </>
-              )}
+              <FileIcon item={item} />
+              <span className="truncate">{item.path || s.name}</span>
             </Button>
             <IconButton
               label={saved ? "Remove favorite" : "Favorites"}
@@ -88,26 +77,4 @@ export function Favorites() {
       empty={t("Select the star beside an item to save it here")}
     />
   )
-}
-
-export function Projects() {
-  const s = useStudio(),
-    t = useTranslation()
-  const cache = useQueryClient()
-  useEffect(() => watchFiles(events => {
-    if (events.some(e => e.type === 'reset' || !e.path.includes('/')))
-      cache.invalidate(['projects'])
-  }), [cache])
-  const { data, error } = useQuery({
-    key: ['projects'],
-    query: async signal => {
-    const { folders } = await s.api('overview', { foldersOnly: true }, signal)
-    return (folders as Item[])
-      .filter((item) => s.registry.get('project.types', { item }).length)
-      .map((item) => ({ ...item, project: true }))
-    },
-  })
-  if (!data)
-    return error ? <ErrorState>{error}</ErrorState> : <LoadingState>Loading…</LoadingState>
-  return <Resources icon={<Boxes />} cards items={data} empty={t("No projects yet")} />
 }

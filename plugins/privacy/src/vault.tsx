@@ -18,7 +18,7 @@ import { AiReview } from './ai'
 import { DocumentReview } from './document-review'
 import { Review } from './review'
 import { useEffect, useRef, useState } from 'react'
-import { useData, useStudio } from '@studio/sdk'
+import { useData, useStudio } from '@studio/sdk/react'
 type Key = { kind: string; id: string; key: string }
 type RecordInfo = { id: string; name: string; size: number }
 function KeyInput({ label, accept }: { label: string; accept: (key: Key | null) => void }) {
@@ -223,7 +223,7 @@ export function Vault({
                   />
                 </label>
                 <small>Measured from the last interaction. Default: 30 minutes. Set to 0 to lock manually.</small>
-                <Button type="submit" disabled={busy}>
+                <Button variant="outline" type="submit" disabled={busy}>
                   Save timeout
                 </Button>
               </form>
@@ -270,6 +270,7 @@ export function Vault({
                         row.name,
                       ) && (
                         <Button
+                          variant="outline"
                           disabled={busy}
                           onClick={() =>
                             run(async () => {
@@ -284,6 +285,7 @@ export function Vault({
                       )}
                       {/[.](txt|csv|md|json|log)$/i.test(row.name) && (
                         <Button
+                          variant="outline"
                           disabled={busy}
                           onClick={() =>
                             run(async () => {
@@ -300,6 +302,7 @@ export function Vault({
                         </Button>
                       )}
                       <Button
+                        variant="outline"
                         disabled={busy}
                         onClick={() =>
                           run(async () => {
@@ -360,6 +363,7 @@ export function Vault({
                       }}
                     />
                     <Button
+                      variant="outline"
                       onClick={() =>
                         run(async () => {
                           const { matches } = await request('scan', { token, content: text })
@@ -377,7 +381,7 @@ export function Vault({
                       source={text}
                       apply={(replace) => redact(replace(text))}
                     />
-                    <Button onClick={() => download(new Blob([text]), 'review-' + preview.name)}>
+                    <Button variant="outline" onClick={() => download(new Blob([text]), 'review-' + preview.name)}>
                       Download reviewed copy
                     </Button>
                     <Publish

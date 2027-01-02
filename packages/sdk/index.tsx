@@ -1,15 +1,7 @@
-import { createResourceId as generateResourceId } from '../contracts/forms.mjs'
-/** Generate a UUID for persisted resource data, without long decimal runs. */
-export const createResourceId: () => string = generateResourceId
-import { formatResourceRange, filePath, fileUri, parseResource } from '../contracts/uri.mjs'
-/** Encode a POSIX absolute path without granting file access. */
-export const toFileUri: (path: string) => string = fileUri
-/** Decode one file URI, rejecting traversal and encoded separators. */
-export const fromFileUri: (uri: string) => string = filePath
-/** Return the protocol and the untouched address. */
-export const parseStudioUri: (uri: string) => {protocol:string;uri:string} = parseResource
+import {fromFileUri} from './core'
+export * from './core'
 import { passwordTarget } from '../contracts/keybindings.mjs'
-import { useExtensionCatalog, type PluginDescriptor } from './catalog'
+import { usePluginSettings,useExtensionCatalog, type PluginDescriptor } from './catalog'
 export * from './catalog'
 export * from './queries'
 export * from './keybindings'
@@ -22,7 +14,7 @@ export {
   useExtensionContext,
   usePublicAction,
 } from './capabilities'
-import { requestSignal } from './capabilities'
+import { useExtensionActions,useExtensionEvents,requestSignal } from './capabilities'
 import { LockKeyhole } from 'lucide-react'
 import { EmptyState, ErrorState } from '../ui/empty-state'
 import { currentText } from './i18n'
@@ -59,11 +51,32 @@ export function useViewRetention(eligible: boolean) {
     }
   }, [eligible])
 }
+export type ResourceIntent='open'|'preview'|'browse'|'edit'|'compare'|'reveal'
+export type ResourcePresentation = {
+  resource: string
+  title: string
+  instanceId: string
+  mode: 'page' | 'embed' | 'preview'
+  selector?: {
+    label: string
+    value: string
+    options: { value: string; label: string }[]
+  }
+}
+
 export type Item = {
+  presentationContext?: ResourcePresentation
+  presentationChain?: string[]
+
+  intent?:ResourceIntent
+  searchMode?:'deny'|'self'|'traverse'|'delegate'|{files?:string[];directories?:string[];projects?:true}
+  location?:{line:number;column:number}
   /** Optional heading target for this navigation only. */
   fragment?: string
   /** Transient identifier for repeated jumps to the same heading. */
   navigationId?: string
+  /** Transient file to reveal in a project viewer that declares linkFiles. */
+  linkedFile?: Item
   name: string
   path: string
   dir: boolean
@@ -74,8 +87,10 @@ export type Item = {
   size?: number
   blocked?: boolean
   readOnly?: boolean
+  resourceCapabilities?: Record<string, { version: number; options: Record<string, unknown> }>
   projectUri?: boolean
   hostedTree?: boolean
+  mountUri?: string
   project?: boolean
   presentation?: 'package' | 'folder'
   projectState?:
@@ -93,12 +108,19 @@ export type Item = {
   readOnlyReason?: string
 }
 export type Meta = {
+  runtime?: 'server' | 'host' | 'isolated'
   externalOpen?: {page:string;command:string}
   description?: string
   toolkits?: string[]
   installed?: boolean
   pending?: boolean
+  /** Single-purpose declarations from the installed manifest, independent of activation. */
+  declarationGroup?: {
+    kind: 'contracts' | 'ui.languages' | 'ui.themes' | 'ui.icons' | 'ui.fonts'
+    count: number
+  }
   hasGuide?: boolean
+  guidePaths?: string[]
   installationScope?: 'global' | 'local' | 'custom'
   distribution?: 'official' | 'local' | 'community'
   shadowedGlobalVersion?: string
@@ -109,13 +131,13 @@ export type Meta = {
   services?: string[]
   origin?: string
   viewBundle?: string
-  layout?: boolean
   id: string
   title: string
   version: string
   generation?: string
   active: boolean
   source?: string
+  trustedCatalog?: boolean
   viewGrants?: string[]
   global?: boolean
   script?: string
@@ -138,7 +160,10 @@ export type Meta = {
   contributions?: Contribution[]
 }
 export type Snapshot = {
-  providerBindings?: Record<string,string>
+  contractCatalog?: {
+    contract: string; version: number; kind: string; selection?: string; group?: string
+    providers: string[]; consumers: string[]; optional?: boolean; active?: string[]; error?: string
+  }[]
   initialResource?: Item
   availableBindings?: string[]
   root: string
@@ -167,11 +192,14 @@ export type ShellEvent = { id: number } & (
   | { kind: 'configSaved' | 'saveFailed'; message?: string }
 )
 export type API = Snapshot & {
+  iconPaths?: Record<string,string>
+  trustedText?: (text: string) => string
   /** Display hint only. The host verifies callers independently. */
   invokeBinding?: (id: string) => void
-  commandBridge?: boolean
+  /** Owner of the selected shell.root view. Does not grant access to actions. */
+  shellOwner?: string
   resourceLinks?: boolean
-  /** Views granted activity.receive can observe activity signals without input contents. */
+  /** Active views can observe activity signals without input contents. */
   onUserActivity: (listener: () => void) => () => void
   registry: Registry
   api: (op: string, args?: any, signal?: AbortSignal) => Promise<any>
@@ -198,7 +226,10 @@ export function resourceCommands(
     blocked: !!target.blocked,
     readOnly: !!(s.readonly || target.readOnly || target.blocked),
   }
-  return s.registry.get(type + '.menu', { ...context, item }).map((row) => ({
+  return s.registry.get(type + '.menu', { ...context, item }).filter(row =>
+    !row.requiresProvider || s.contractCatalog?.some(d => d.contract === row.requiresProvider.contract &&
+      d.version === row.requiresProvider.version && d.active?.includes(row.owner))
+  ).map((row) => ({
     title: row.title,
     disabled: item.blocked || (item.readOnly && !!row.requiresWrite),
     run: () => s.run(row.command, item),
@@ -373,10 +404,12 @@ export function useData<T>(load: (signal: AbortSignal) => Promise<T>, deps: any[
   return { data, error }
 }
 export const baseName = (p: string) => p.split('/').pop()!
-export const parent = (p: string) => (p.includes('/') ? p.slice(0, p.lastIndexOf('/')) || '/' : '')
+export const parent = (p: string) => {
+  const prefix=p.includes('/') ? p.slice(0,p.lastIndexOf('/')) || '/' : ''
+  return p.startsWith('studio://resource/') && prefix.endsWith('!') ? prefix+'/' : prefix
+}
 export const pathJoin = (p: string, n: string) => (n.startsWith('/') || !p ? n : p.replace(/\/$/, '') + '/' + n)
 
-export * from './files'
 export * from './storage'
 export * from './privacy'
 export * from './project'
@@ -429,6 +462,18 @@ export function viewerSummary(row?: { [key: string]: any }) {
   ]
     .filter(Boolean)
     .join(' / ')
+}
+export function canEmbedResource(studio: API, item: Item) {
+  if (item.blocked || item.guarded || item.sourceBlob) return false
+  const row = resolveViewer(studio, item).current
+  return !!row && (row.viewerCapabilities?.embed ?? !item.dir)
+}
+
+// A result is scoped to this mounted view. The parent validates the selected value.
+export function returnViewResult(value: unknown) {
+  if (window.parent !== window && document.referrer) {
+    window.parent.postMessage({ type: 'studio-view-result', value }, new URL(document.referrer).origin)
+  }
 }
 export const ViewerSelection = createContext<((owner: string, id: string) => void) | null>(null)
 /**
@@ -483,9 +528,18 @@ export function requestViewer(owner: string, id: string) {
  */
 export function ResourceView({
   item,
+  container,
+  presentation,
+  onSelectOption,
   children,
   onViewerChange,
-}: React.PropsWithChildren<{ item: Item; onViewerChange?: (next: Item) => void }>) {
+}: React.PropsWithChildren<{
+  item: Item
+  container?: Item
+  presentation?: ResourcePresentation
+  onSelectOption?: (value: string) => void
+  onViewerChange?: (next: Item) => void
+}>) {
   const s = useStudio()
   const [local, set] = useState<Item>()
   const target =
@@ -502,7 +556,25 @@ export function ResourceView({
       ? { ...target, viewer: pinned.current.viewer, viewerOwner: pinned.current.viewerOwner }
       : target,
   )
-  const active = current ? { ...item, viewer: current.id, viewerOwner: current.owner } : item
+  const navigate = useResourceLink()
+  // Keep link resolution relative to the real file even when its host displays a folder.
+  const relay = (source: string, href: string) => {
+    if (!container || !presentation || source !== item.path || !item.path.startsWith(container.path + '/') ||
+        /^(?:[a-z]+:|\/|#)/i.test(href)) return navigate(source,href)
+    const prefix = item.path.slice(container.path.lastIndexOf('/') + 1,item.path.lastIndexOf('/') + 1)
+    navigate(container.path, prefix.split('/').map(encodeURIComponent).join('/') + href)
+  }
+  const chain = container ? [...(container.presentationChain ?? []), container.path] : item.presentationChain ?? []
+  const active = {
+    ...item,
+    ...(current && { viewer: current.id, viewerOwner: current.owner }),
+    presentationChain: chain,
+    presentationContext: item.sourceBlob || item.guarded ? undefined : presentation ?? item.presentationContext,
+  }
+  const selectOption = (value: unknown) => {
+    if (typeof value === 'string' && active.presentationContext?.selector?.options.some(o => o.value === value))
+      onSelectOption?.(value)
+  }
   useEffect(() => {
     pinned.current = active
   }, [item.path, current?.id, current?.owner])
@@ -513,19 +585,22 @@ export function ResourceView({
     if (onViewerChange) onViewerChange(next)
     else set(next)
   }
-  if (item.blocked) return <>{children}</>
+  if (item.blocked || chain.length > 8 || chain.includes(item.path)) return <>{children}</>
   return (
+    <ResourceLink.Provider value={presentation ? relay : navigate}>
     <ViewerSelection.Provider value={change}>
       <Slot
         name="resource.views"
         first
         item={active}
+        onViewResult={onSelectOption ? selectOption : undefined}
         select={current?.id}
         selectOwner={current?.owner}
       >
         {children}
       </Slot>
     </ViewerSelection.Provider>
+    </ResourceLink.Provider>
   )
 }
 /** Write text with browser clipboard permission and a user gesture. Handle denial. */
@@ -578,7 +653,7 @@ export function useExtensionServices() {
     callContract: (contract: string, version: number, payload: unknown, signal?: AbortSignal): Promise<unknown> =>
       api('callService', {id: {contract, version}, payload}, signal),
     has: (id: string) => catalog.services().some((r) => r.id === id && r.active),
-    canCall: (id: string, version?: number) => api('canCall', { id, version }) as Promise<boolean>,
+    canCall: (id: string | { contract: string; version: number }, version?: number) => api('canCall', { id, version }) as Promise<boolean>,
     call: async <K extends string>(id: K, ...args: ServiceArgs<K>): Promise<ServiceResult<K>> => {
       const [payload, options = {}] = args
       const controlled = options.timeout === 0 && !!options.signal
@@ -605,6 +680,16 @@ import { TranslationContext } from './translation-context'
  * @example
  * const t = useTranslation()
  */
+// Project dictionaries must not change the meaning of a host approval.
+export function TrustedText({children}: { children: React.ReactNode }) {
+  const trusted = useStudio()?.trustedText
+  return trusted ? <TranslationContext.Provider value={trusted}>{children}</TranslationContext.Provider> : <>{children}</>
+}
+export function useTrustedText() {
+  const api = useStudio()
+  const current = useTranslation()
+  return api?.trustedText ?? current
+}
 export function useTranslation() {
   return useContext(TranslationContext)
 }
@@ -621,9 +706,22 @@ export type ResourceNode = {
 }
 export type ResourcePage = {items:ResourceNode[];nextCursor?:string}
 /** Access the active resource provider with the current view's grants. */
+export function useCapabilities(owner:string){
+  const methods=useExtensionServices(),actions=useExtensionActions(),events=useExtensionEvents()
+  const state=usePluginSettings(owner)
+  const {registry}=useStudio()
+  return {methods,actions,state,events,contributions:(slot:string,context:Context={})=>registry.get(slot,context)}
+}
 export function useResources(){
-  const {api}=useStudio()
+  const {api,root}=useStudio()
+  const actions=useExtensionActions()
   return {
+    search:(query:string,options:{scope?:string;content?:boolean}={},signal?:AbortSignal):Promise<Item[]>=>api('search',{query,...options},signal),
+    open:(uri:string,intent:ResourceIntent='open')=>{
+      const file=uri.startsWith('studio://file/')?fromFileUri(uri):uri
+      const path=file.startsWith(root+'/')?file.slice(root.length+1):file
+      return intent==='reveal'?actions.run({contract:'resource.reveal',version:1},{path}):actions.run({contract:'resource.open',version:1},{paths:[path],intent})
+    },
     initialUri:(signal?:AbortSignal):Promise<string|null> => api('initialUri',{},signal),
     list:(target:{uri:string}|{project:string},cursor?:string,signal?:AbortSignal):Promise<ResourcePage> =>
       api('resource',{operation:'list',...target,payload:cursor?{cursor}:{}},signal),
@@ -631,43 +729,8 @@ export function useResources(){
       api('resource',{operation,uri,payload},signal),
   }
 }
+export {connectStudio,bindStudioEmbed,type EmbedCapability} from './overlay'
+export {StudioEmbed,useEmbedRuntime,usePreviewChannel} from './embed'
+export {usePopoverAnchor,useWorkbenchPopover} from './anchors'
 
-/** Resolve copy targets without reading file contents. Providers may supply their own URI. */
-export function resourceAddress(item: Item, root: string) {
-  if (item.blocked || item.guarded || item.sourceBlob) return
-  if (item.path.startsWith('studio://')) return { uri: parseStudioUri(item.path).uri }
-  const base = root.replace(/\/$/, '')
-  const absolute = item.path.startsWith('/') ? item.path : item.path && item.path !== '.' ? base + '/' + item.path : root
-  if (!absolute || (!root && !item.path.startsWith('/'))) return
-  const relative = !root ? undefined : absolute === root ? '.' : absolute.startsWith(base + '/') ? absolute.slice(base.length + 1) : undefined
-  let local: string
-  try { local = toFileUri(absolute) } catch { return }
-  const owner = item.projectType?.split(':')[0]
-  const uri = owner && (item.hostedTree || item.projectUri) ? local.replace('studio://file/', 'studio://' + owner + '/') : local
-  return { uri, absolute, relative }
-}
-
-/** Copy addresses only. Read the current workbench guide once per batch. */
-export function aiInstructions(...uris: string[]) {
-  if (!uris.length) throw Error('INVALID_URI')
-  return [...new Set(uris.map(uri => parseStudioUri(uri).uri)), 'studio extension skill studio'].join('\n')
-}
-
-/** Editor offsets are UTF-16 and end-exclusive. Line numbers are one-based. */
-export function fileSelection(uri: string, text: string, start: number, end: number) {
-  fromFileUri(uri)
-  const source = text.replace(/\r\n?/g, '\n')
-  const point = (offset:number) => {
-    const before=source.slice(0,offset)
-    return {line:before.split('\n').length,column:offset-before.lastIndexOf('\n')}
-  }
-  const {line,column}=point(start)
-  const last=point(end)
-  const whole = start === end || (column===1 && (last.column===1 || end===source.length || source[end]==='\n'))
-  const endLine = whole && end>start && last.column===1 ? last.line-1 : last.line
-  const range = whole ? {startLine:line,endLine} : {startLine:line,startColumn:column,endLine,endColumn:last.column}
-  return {line,column,endLine,length:end-start,uri:formatResourceRange(uri,range)}
-}
-
-export { parseResourceRange, formatResourceRange, readTextRange, replaceTextRange } from '../contracts/uri.mjs'
-export type { ResourceRange } from '../contracts/uri.mjs'
+export { getEmbedRuntime, installEmbedRuntime, type EmbedRuntime, type EmbedState } from './embed-runtime'

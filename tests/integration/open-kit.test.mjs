@@ -33,12 +33,13 @@ test('Public CLI builds static extensions without a UI or node_modules, validate
   const { run, root } = setup(t)
   run('extension', 'create', 'atlas', '--standalone')
   const dir = join(root, 'atlas')
-  const meta = JSON.parse(fs.readFileSync(join(dir, 'plugin.json')))
+  const pkg = JSON.parse(fs.readFileSync(join(dir, 'package.json')))
+  const meta = pkg.studio
   assert(!meta.permissions && !meta.host && !meta.viewBundle)
   fs.mkdirSync(join(dir, 'skill'))
   fs.writeFileSync(join(dir, 'skill/SKILL.md'), '[Theme](./theme.md)')
   meta.skill = 'skill/SKILL.md'
-  const save = () => fs.writeFileSync(join(dir, 'plugin.json'), JSON.stringify(meta))
+  const save = () => fs.writeFileSync(join(dir, 'package.json'), JSON.stringify(pkg))
   save()
   assert.throws(() => run('extension', 'build', 'atlas'), /skill link/)
   meta.resources = ['skill/theme.md']
@@ -145,7 +146,7 @@ test('Raw resource routing preserves address and never mixes provider operations
     assert.throws(() => filePath('studio://file/' + suffix))
 })
 test('Contract calls retain original caller, version, permission and read-only checks', async () => {
-  const id = { contract: 'sample.lookup', version: 1 }
+  const id = { contract: 'vendor.lookup', version: 1 }
   const caller = {
     id: 'client',
     active: true,
@@ -159,12 +160,14 @@ test('Contract calls retain original caller, version, permission and read-only c
       {
         id: 'lookup',
         command: 'query',
-        implements: id.contract,
+        implements: id.contract, input: { type: 'object' }, output: { type: 'string' },
         permissions: ['write'],
         effect: 'write',
       },
     ],
   }
+  provider.contracts = [{ id: id.contract, version: 1, kind: 'service', selection: 'single',
+    input: { type: 'object' }, output: { type: 'string' }, permissions: ['write'], effect: 'write' }]
   const plugins = [caller, provider]
   const make = (readonly) =>
     publicAPI({ snapshot: () => ({ plugins }), readonly, verify: () => {} })
@@ -466,8 +469,9 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
   const { createInterface } = await import('node:readline')
   const { setTimeout: wait } = await import('node:timers/promises')
   run('extension', 'create', 'sample', '--standalone')
-  const file = join(root, 'sample/plugin.json')
-  const meta = JSON.parse(fs.readFileSync(file))
+  const file = join(root, 'sample/package.json')
+  const pkg = JSON.parse(fs.readFileSync(file))
+  const meta = pkg.studio
   meta.host = 'backend.js'
   meta.provides = [
     {
@@ -478,7 +482,7 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
       output: { type: 'string' },
     },
   ]
-  fs.writeFileSync(file, JSON.stringify(meta))
+  fs.writeFileSync(file, JSON.stringify(pkg))
   const change = (value) =>
     fs.writeFileSync(
       join(root, 'sample/backend.js'),
@@ -522,7 +526,7 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
     change('three')
     await until(() => reloads === 2)
     assert.equal(read(), 'three')
-    fs.writeFileSync(file, JSON.stringify({ ...meta, permissions: ['write'] }))
+    fs.writeFileSync(file, JSON.stringify({ ...pkg,studio:{...meta, permissions: ['write']} }))
     await until(() => error.includes('Restart dev'))
     assert.equal(read(), 'three')
   } finally {
@@ -533,26 +537,30 @@ test('Dev rebuild replaces a live backend, rejects malformed code and revokes th
 
 test('Release checks compare structured grants by contract identity and require caller permissions', async (t) => {
   const { matchesGrants } = await import('../../packages/services/plugin-security.mjs')
-  const dependency = { contract: 'vendor.query', version: 1 }
+  const dependency = { contract: 'provider.query', version: 1 }
   assert(
     matchesGrants(
       { consumes: [dependency] },
-      { consumes: [{ version: 1, contract: 'vendor.query' }] },
+      { consumes: [{ version: 1, contract: 'provider.query' }] },
     ),
   )
   assert(!matchesGrants({ consumes: [dependency] }, { consumes: [{ ...dependency, version: 2 }] }))
   const { root, run } = setup(t)
   for (const name of ['consumer', 'provider']) run('extension', 'create', name, '--standalone')
   const change = (id, data) => {
-    const path = join(root, id, 'plugin.json')
-    fs.writeFileSync(path, JSON.stringify({ ...JSON.parse(fs.readFileSync(path)), ...data }))
+    const path = join(root, id, 'package.json')
+    const pkg=JSON.parse(fs.readFileSync(path))
+    Object.assign(pkg.studio,data)
+    fs.writeFileSync(path, JSON.stringify(pkg))
   }
   change('consumer', { consumes: [dependency] })
   change('provider', {
     host: 'host.js',
+    contracts: [{ id: dependency.contract, version: 1, kind: 'service', selection: 'single',
+      input: { type: 'object' }, output: { type: 'boolean' }, effect: 'pure', permissions: ['read'] }],
     provides: [
       {
-        id: 'query',
+        id: 'query', input: { type: 'object' }, output: { type: 'boolean' },
         command: 'query',
         implements: dependency.contract,
         permissions: ['read'],
@@ -576,14 +584,10 @@ test('Installation validates declared resources before accepting third-party arc
   const { root, run } = setup(t)
   run('extension', 'create', 'incomplete', '--standalone')
   const dir = join(root, 'incomplete')
-  const meta = join(dir, 'plugin.json')
-  fs.writeFileSync(
-    meta,
-    JSON.stringify({
-      ...JSON.parse(fs.readFileSync(meta)),
-      skill: 'skill/SKILL.md',
-    }),
-  )
+  const meta = join(dir, 'package.json')
+  const pkg=JSON.parse(fs.readFileSync(meta))
+  pkg.studio.skill='skill/SKILL.md'
+  fs.writeFileSync(meta,JSON.stringify(pkg))
   await create(
     {
       cwd: dir,
@@ -591,7 +595,7 @@ test('Installation validates declared resources before accepting third-party arc
       file: join(root, 'incomplete.tgz'),
       gzip: true,
     },
-    ['package.json', 'plugin.json'],
+    ['package.json'],
   )
   assert.throws(
     () => run('extension', 'install', './incomplete.tgz', '--global', '--yes'),
@@ -626,36 +630,15 @@ test('Third party defaults are limited to exposed, ordinary slots', async () => 
 })
 
 test(
-  'Native execution is session-bound and managed children are retired with their owner',
-  { skip: process.platform === 'win32' },
-  async (t) => {
+  'Unsigned workers require explicit terminal approval and cannot run in read-only sessions',
+  async t => {
     const { root } = setup(t)
-    const { nativeApproval } = await import('../../packages/cli/native-approval.mjs')
-    const entries = [{ meta: { id: 'site', runtime: 'native' } }]
-    await assert.rejects(nativeApproval(entries, root, root, true), /read-only/)
+    const { approveWorkers } = await import('../../packages/cli/worker-approval.mjs')
+    const entries = [{ meta: { id: 'site', runtime: 'server' } }]
+    await assert.rejects(approveWorkers(entries, () => root, root, true), /read-only/)
     if (!process.stdin.isTTY)
-      await assert.rejects(nativeApproval(entries, root, root, false), /local terminal/)
-    const code = `async function execute(req,ctx){
-    if(req.start){
-      await ctx.tasks.start('preview',process.execPath,['-e','setInterval(()=>{},1000)'])
-      return {root:ctx.root, tasks:ctx.tasks.list(),pid:process.pid}
-    }
-    if(req.call)return ctx.services.call("index.test",{})
-    return typeof process
-  }`
-    const hosts = pool({ root, native: (id, source) => id === 'site' && source === code })
-    t.after(() => hosts.close())
-    const result = await hosts.run('site', code, { start: true }, true)
-    assert.equal(result.root, root)
-    assert.deepEqual(result.tasks, ['preview'])
-    assert.notEqual(result.pid, process.pid)
-    assert.equal(await hosts.run('site', code, { call: true }, true, async () => 42), 42)
-    assert.equal(await hosts.run('other', code, {}, true), 'undefined')
-    const child = hosts.children.get('site').child
-    const exited = new Promise((resolve) => child.once('exit', resolve))
-    assert.equal(await hosts.run('site', code + ' ', {}, true), 'undefined')
-    await exited
-    assert.throws(() => process.kill(result.pid, 0))
+      await assert.rejects(approveWorkers(entries, () => root, root, false), /local terminal/)
+    assert.throws(() => valid({id:'site',type:'plugin',runtime:'native',version:'1.0.0',apiVersion:1},'plugin'), /Invalid runtime/)
   },
 )
 
@@ -675,7 +658,8 @@ test('Product verifier runs only from the signed product CLI and the server bund
     join(root, 'gate/server.mjs'),
     `
     export function execute(){return 'ready'}
-    export async function verifyInstall({prompt,digest,challenge}){
+    export function capabilities(){return {method:'test',interaction:'prompt',available:true,methods:[]}}
+    export async function verify({prompt,digest,challenge}){
       if(await prompt('Test password')!=='Fictional Vault 2026')throw Error('Denied')
       return {digest,challenge}
     }`,

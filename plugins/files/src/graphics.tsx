@@ -1,8 +1,8 @@
 import { UnsupportedFile } from './file-summary'
 import { useRef, useEffect, useState } from 'react'
-import { useData } from '@studio/sdk'
+import { useData } from '@studio/sdk/react'
 import { PreviewControls } from './preview-slots'
-import { RotateCcw, Box, Ruler } from 'lucide-react'
+import { GlyphRotateCcw as RotateCcw, GlyphBox as Box, GlyphRuler as Ruler } from '@studio/ui'
 import { IconButton, LoadingState } from '@studio/ui'
 export function Model({ bytes, name }: { bytes: Uint8Array; name: string }) {
   const mount = useRef<HTMLDivElement>(null)

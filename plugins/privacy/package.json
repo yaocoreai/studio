@@ -22,10 +22,75 @@
   },
   "studio": {
     "type": "plugin",
-    "manifest": "plugin.json",
     "registration": true,
-    "server": "server/index.mjs",
+    "server": {
+      "endpoint": "/vault",
+      "filters": true,
+      "uploadHeader": "x-vault",
+      "commands": [
+        "rotate"
+      ]
+    },
     "serverServices": "server/capabilities.mjs",
-    "styles": "src"
+    "styles": "src",
+    "permissions": [
+      "read"
+    ],
+    "contributes": {
+      "keybindings": [
+        {
+          "id": "privacy.lock",
+          "title": "Lock vault",
+          "titleEn": "Lock vault",
+          "keys": "Mod+Alt+L",
+          "secondary": "Leader L",
+          "scope": "global"
+        },
+        {
+          "id": "privacy.vault",
+          "title": "Open vault",
+          "titleEn": "Open vault",
+          "keys": "Mod+Alt+V",
+          "secondary": "Leader B",
+          "scope": "global"
+        },
+        {
+          "id": "privacy.encrypt",
+          "title": "Encrypt file",
+          "titleEn": "Encrypt file",
+          "keys": "Mod+Alt+E",
+          "secondary": "Leader C",
+          "scope": "global"
+        },
+        {
+          "id": "privacy.redact",
+          "title": "Redact fields",
+          "titleEn": "Redact fields",
+          "keys": "Mod+Alt+M",
+          "secondary": "Leader M",
+          "scope": "global"
+        }
+      ]
+    },
+    "id": "privacy",
+    "title": "Privacy",
+    "exposes": {
+      "slots": []
+    },
+    "apiVersion": 1,
+    "entry": "src/index.tsx",
+    "services": [
+      "watch"
+    ],
+    "description": "Mask sensitive information, encrypt files and manage the privacy vault.",
+    "viewBundle": "view.js",
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md",
+      "skill/SKILL.zh.md"
+    ],
+    "serverEntry": "server/index.mjs"
   }
 }

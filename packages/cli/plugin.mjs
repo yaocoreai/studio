@@ -1,3 +1,4 @@
+import {packageMeta} from '../contracts/package.mjs'
 import { localize } from './localize.mjs'
 import fs from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -20,11 +21,10 @@ export function createPlugin(id, parent = '.') {
   const version = '1.0.0'
   const suffix = '.' + id
   const match = { dir: true, extensions: [suffix] }
-  write('package.json', {
+  const pkg = {
     name: 'studio-plugin-' + id,
     version,
-    files: ['plugin.json', 'view.js', 'skill/'],
-    studio: { type: 'plugin', manifest: 'plugin.json' },
+    files: ['view.js', 'skill/'],
     scripts: { build: 'studio extension build .', typecheck: 'tsc --noEmit' },
     devDependencies: {
       typescript: '^5.9.3',
@@ -34,7 +34,7 @@ export function createPlugin(id, parent = '.') {
       react: '^19.0.0',
       'react-dom': '^19.0.0',
     },
-  })
+  }
   fs.cpSync(join(base, 'dist/plugin-types'), join(dir, 'types'), { recursive: true })
   write('tsconfig.json', {
     compilerOptions: {
@@ -45,7 +45,7 @@ export function createPlugin(id, parent = '.') {
       strict: true,
       skipLibCheck: true,
       resolveJsonModule: true,
-      paths: { '@studio/sdk': ['./types/sdk/index.d.ts'], '@studio/ui': ['./types/ui/index.d.ts'] },
+      paths: { '@studio/sdk/react': ['./types/sdk/index.d.ts'], '@studio/sdk':['./types/sdk/core.d.ts'], '@studio/sdk/*':['./types/sdk/*'], '@studio/ui': ['./types/ui/index.d.ts'] },
     },
   })
   fs.mkdirSync(join(dir, 'skill'))
@@ -57,10 +57,9 @@ description: Inspect and edit .${id} projects using the ${id} plugin.
 Use Studio to open the .${id} directory. Read index.md before editing.
 Preserve other resources and check the revision before saving.
 `, { flag: 'wx' })
-  write('plugin.json', {
+  write('package.json', {...pkg, studio:{
     skill: 'skill/SKILL.md',
     id,
-    version,
     title: id,
     apiVersion: 1,
     type: 'plugin',
@@ -92,7 +91,7 @@ Preserve other resources and check the revision before saving.
         { slot: 'resource.views', id, title: id, match, render: true, order: -10 },
       ],
     },
-  })
+  }})
   fs.copyFileSync(
     join(base, 'packages/cli/project-template.txt'),
     join(dir, 'index.tsx'),
@@ -130,7 +129,7 @@ export function bundleInputs(dir, meta) {
   const sources = new Set([
     input,
     ...assets.values(),
-    ...[meta.host, meta.view, meta.viewScript].filter(Boolean).map((name) => join(dir, name)),
+    ...[meta.host, meta.server?.entry, meta.mount?.entry, meta.view, meta.viewScript].filter(Boolean).map((name) => join(dir, name)),
   ])
   for (const name of [...assets.keys(), meta.viewBundle]) {
     const file = join(dir, name)
@@ -146,11 +145,11 @@ export function bundleInputs(dir, meta) {
 export async function buildPlugin(directory, target, manifest, optionsForBuild = {}) {
   const dir = fs.realpathSync(directory)
   const meta =
-    manifest ?? valid(JSON.parse(fs.readFileSync(join(dir, 'plugin.json'), 'utf8')), 'plugin')
+    manifest ?? valid(packageMeta(JSON.parse(fs.readFileSync(join(dir, 'package.json'), 'utf8'))), 'plugin')
   installedFormat(meta, optionsForBuild.product === true)
   const { input, assets } = bundleInputs(dir, meta)
   const require = createRequire(join(dir, 'package.json'))
-  const { build } = require('esbuild')
+  const { build } = meta.adapter==='dom' ? await import('esbuild') : require('esbuild')
   const sdk = resolve(optionsForBuild.sdk ?? join(base, 'dist/plugin-sdk'))
   const options = {
     bundle: true,
@@ -160,12 +159,17 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
     target: 'es2022',
     jsx: 'automatic',
     alias: {
-      '@studio/sdk': join(sdk, 'sdk.js'),
+      '@studio/sdk': join(sdk, 'core.js'),
+      '@studio/sdk/core': join(sdk, 'core.js'),
+      '@studio/sdk/dom': join(sdk, 'dom.js'),
+      ...(meta.adapter === 'dom' ? {} : {
+      '@studio/sdk/react': join(sdk, 'sdk.js'),
       '@studio/ui': join(sdk, 'ui.js'),
       react: require.resolve('react'),
       'react-dom': require.resolve('react-dom'),
       'react/jsx-runtime': require.resolve('react/jsx-runtime'),
       'react-dom/client': require.resolve('react-dom/client'),
+      }),
     },
     define: { 'process.env.NODE_ENV': '"production"' },
   }
@@ -186,7 +190,7 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
       format: 'esm',
       ...(optionsForBuild.registration
         ? {
-            plugins: [localize(dir, require('typescript')), {
+            plugins: [...(meta.adapter==='dom'?[]:[localize(dir, require('typescript'))]), {
               name: 'mdx',
               setup(build) {
                 build.onLoad({ filter: /\.mdx$/ }, async ({ path }) => {
@@ -209,7 +213,7 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
           'import rows from ' +
           JSON.stringify(input) +
           ';import {start} from ' +
-          JSON.stringify(join(sdk, 'runtime.js')) +
+          JSON.stringify(join(sdk, meta.adapter === 'dom' ? 'dom.js' : 'runtime.js')) +
           ';start(' +
           JSON.stringify(meta.id) +
           ', rows)',

@@ -1,0 +1,79 @@
+# Cross-plugin acceptance
+
+[Architecture](../architecture.mx/en.md)
+
+On a clean system without Node.js or npm, install the desktop package. Verify application menu launch, folder selection, cancellation, restart and removal. Separately test both CLI shortcut modes, name conflicts and link refusal.
+
+[Architecture and entry points](../architecture.mx/en.md)
+
+[Simplified Chinese](zh-CN.mdx) · [Back to Studio](../../README.md)
+
+Open two directories with Desktop launcher. Check that the dropdown opens under the sidebar title and dismisses on Escape or an outside click. Verify project switching, picker cancellation, duplicate names with distinct paths and refusal with unsaved edits. Manage projects should open Desktop launcher settings and renaming should update the heading. Ordinary browser links should omit the switch button. Check root actions on empty tree space and separate actions on child folders.
+
+Declare project sources in `package.json` under `studio.plugins`. Install declared dependencies with `studio install` and inspect available plugins with `studio list --json`. Project declarations take precedence over sources in `~/.studio/package.json`.
+
+`npm run dev` prints the local URL without opening a browser. Press Ctrl+C to stop the server. Closing a browser tab leaves the terminal session running. If npm exits unexpectedly, the launcher stops its build and server children. Source changes use filesystem notifications with a 30-second reconciliation scan. When notifications are unavailable the launcher falls back to polling.
+
+
+Repeat `studio .` or `npm run dev` to reuse a compatible folder service. The second command prints its URL and exits. Development and regular launches stay separate. Use `studio status --all --json` to list instances and `-p PORT` to select one. Use `-w DIR` to choose the workspace. Read-only mode, explicit environments and port choices constrain reuse. A single-file launch stays independent.
+
+For Codex, run `studio open "docs/report.md" --no-open --json`. Open `resources[0].url` in the built-in browser and check the rendered document. The top-level `url` points to the workspace. This starts a missing service without launching the system browser or changing existing tabs. A ready link confirms path validation only. Links are local to the running instance, expire on restart or eviction and recheck access when visited. Request a fresh link if necessary. Omit `--no-open` to open or focus a tab in the existing workbench.
+
+An interactive `studio .` previews the workbench instructions before asking once per writable folder. Enter Y to append them or N to remember a refusal locally. Reload existing AI sessions. Scripts, previews, read-only launches, empty windows and single files skip the terminal question. Workbench settings and the terminal share the decision. Proactive hints are optional. Use `studio extension list --skills --json` for available summaries. Resolve a file URI or path with `studio extension resolve TARGET --json`. Keep the original selection even when a containing project is returned.
+
+Run `studio extension list --sources --json` to find existing project plugins before creating one. The commands `studio extension create inspector`, `studio extension dev inspector` and `studio extension deploy inspector` default to the project. Use `--global` for personal plugins or `--standalone` with create and dev for independent packages. Edit the generated skill/SKILL.md. Review source and dependencies before installing them in the returned source directory. Share source and the package lock with teammates. Use `npm ci` in a reviewed checkout. Preview or deploy with `--dry-run` first. Interactive approval trusts the build. Automation requires explicit `--yes` after review. The open folder picks up deployed changes. Check `studio extension info inspector --local --json` and `studio extension skill inspector`.
+
+## Resource and provider changes
+
+- Open a project as a folder and edit an unknown UTF-8 file. Close the folder tab. The child draft survives. External edits refresh clean text and prevent stale drafts from overwriting changes.
+- Choose different creation, viewing and conversion defaults. An inactive default falls back. An explicit inactive selection fails.
+- Switch providers and reload. Verify version, consumers, filter order and permissions. Remove a required provider and check refusal, including mismatched ciphertext and drafts.
+- Cancel authorization, retry a single-use grant, replace a provider with the same ID from another source and lock the session. Verify refusal, revision conflicts and a key rotation round trip.
+
+## Help, developer interfaces and AI discovery
+
+Use the active plugin list to discover localized guides in English, Chinese, German, Japanese and Korean. List available guides with `studio extension list --skills --json`, then use `studio extension skill explorer` for resource handling. Direct queries work with discovery off.
+
+For a project plugin, review the dry run and run `studio extension deploy ID --yes --json`. For preview only, use `studio extension dev ID --yes --json`. Use the plugin ID from the same installation as the open writable folder. Trusted ordinary local builds run automatically. Only request review if the workbench prompts. Wait for the command to finish. Never request passwords or codes in chat. A Mac app window works without a terminal. One preview lasts until replacement, deployment of that ID or shutdown. Open its URL and select its port with `-p PORT`. Use `studio open PATH --verify --json` for one resource at a time. Compare verification.viewer with `studio extension resolve PATH --json`. Test interactions separately.
+
+The workbench also handles single-package `studio extension install PACKAGE --local --yes`. Check the target scope before approving. A signed product uses its own trust boundary. Custom environments, collections, recovery and offline CLI operations retain terminal verification. Only a distribution view with the exclusive `install.approve` grant, the `installReview` service and management permission can claim a request. The workbench accepts one request at a time for up to two minutes. Cancellation, a changed source, a disconnected caller, an expired request or a replaced reviewer prevents approval. The verifier checks the approved package and configured factors separately from any unlocked workbench session.
+
+Open settings for each installed extension. Developer lists Developer interfaces first and AI guide second only when the extension is active and has a guide. Expand the guide on a narrow screen, check the command, text and scrolling, and verify that viewing it does not write to the project.
+
+- Set separate defaults for files and folders with the same extension. Select a project type under New file to initialize a template. Open as folder only browses the contents.
+
+- In General → Type mappings, search by plugin or extension. Check multiple viewers, customized and unavailable mappings, and reset. For .md, verify that the context menu and toolbar omit Open with. Preview and Edit are mutually exclusive and preserve defaults. A mapping change takes effect after pending edits are saved. CX omit the project preview toggle. Embedded files retain their own preview controls. Disable and reactivate a plugin to verify fallback and recovery.
+
+- Open Help in General. Check four tabs, cross-section search, copy, narrow scrolling and links between references and plugin settings. SDK signatures and component props should work offline.
+- Inspect the distinctions between offered slots, contributions, services, settings, commands and dependencies below plugin preferences. Disabled providers retain descriptions but reject calls. Check denied dependencies, bad input and read-only writes from a third-party plugin.
+- Verify guides before and after connecting a folder. Disabling the extension must deny access in both cases.
+
+## Shared extension store checks
+
+Install identical content in two projects and count its size once. Verify that preview writes nothing, prune preserves the other project and rollback versions, and a damaged index prevents deletion.
+
+## Private plugin storage checks
+
+Install two plugins and use the same key in each area. Verify that neither plugin can read, change or delete the other plugin's record. Check access with only the storage service declared, missing services, links, stale revisions, read-only sessions and deactivation. Clear cache independently of data and relocate the store without editing plugin code.
+
+## Project navigation and authorized requests
+
+Check deep project selection, wrong-owner denial, atomic rejection of protected text exports, token grant expiry and revocation, and cross-origin and private network refusal. Server workers are unavailable in read-only windows. Ordinary folders remain browsable.
+
+
+Choose D at the first interactive folder prompt, or enable Trust local plugin builds in the workbench guide preview. Y enables the guide alone. Workbench settings support parent directory grants for local plugin builds. Local builds run with your OS privileges. Trust only reviewed locations. A folder decision overrides inherited trust. Workers, global packages and third-party packages still need review. Trust does not unlock private data.
+
+A distribution server may expose a project service to CLI and MCP with a required relative project field and read or write effect. The host verifies active ownership, project paths, schemas and read-only mode. Resource views may set `data-studio-check` to pending, ready or failed after loading their own data. A visible view alone does not verify behavior. A read-only `verify-resource` service can add diagnostics on explicit verification.
+
+Call exposed project services directly in the open folder. Read-only mode, revisions and privacy filters still apply. Plugin installation requires separate approval.
+
+Issue two simultaneous reads with the same key in one independent view and verify a single request. Subscribe for two projects and confirm only the matching project refreshes. Hide, change data and return. Check denied subscriptions after revocation and release of pending reads and watches on close.
+
+## Architecture acceptance checklist
+
+1. Run `stu .` in an unconfigured temporary directory. Ordinary files should open without creating project configuration. A bare command prints help. Keep read-only, single-file and distinct client sessions isolated.
+2. Exercise project and personal packages, disabled plugins and missing providers. Compare `stu list --json` with `stu extension list --json`. Ordinary browsing must survive removal of an optional implementation.
+3. Check CX viewport restoration, task boards, nesting rejection and MX fallback. Exercise relative links, denied mount search and revision conflicts.
+4. Disable the default client and select an independent implementation. Check first launch, unsaved drafts, revocation and switching. Run `npm run test:mac:orbit` to verify signing, installation, cold start without build inputs and shutdown.
+
+Disable Git and Sitenera. Check private resource calls, revision verification, denied access, cancellation, revocation and process group cleanup with an independent npm worker. Confirm that neither bundled worker has an in-process copy in the distribution.

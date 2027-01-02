@@ -1,0 +1,10 @@
+{
+  "id": "tideline",
+  "title": "Tideline",
+  "origin": "https://tideline.example",
+  "defaultLocale": "zh",
+  "locales": [
+    "zh",
+    "en"
+  ]
+}

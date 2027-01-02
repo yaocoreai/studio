@@ -5,6 +5,34 @@ description: Studio-Plugins entwickeln, debuggen und paketieren, Beiträge für 
 
 # Plugin-Entwicklung
 
+## Architekturentscheidungen
+
+Dateien und Verzeichnisse sind Ressourcen. Plugins geben ihnen eine fachliche Bedeutung. Bevorzugen Sie Markdown, HTML und JSON. Fehlt ein optionaler Viewer, bleibt der normale Zugriff im Rahmen der Berechtigungen und Filter erhalten.
+
+1. Nutzen Sie zuerst Betriebssystem, Browser, npm und Projektabhängigkeiten. Eigenständige Anwendungen lassen sich über Komponenten, Dienste oder einen Proxy einbinden.
+2. Erweitern Sie das Plugin, das Daten und Schreibregeln verwaltet. Dashboard ordnet Widgets an. CX liefert die Aufgaben und verschiebt Karten.
+3. Erstellen Sie ein Plugin, wenn sich die Funktion unabhängig deaktivieren lassen soll.
+4. Nutzen Sie öffentliche Verträge. Neue Verträge brauchen konkrete Anbieter und Verbraucher sowie Regeln für Berechtigungen, Fehler und fehlende Anbieter.
+5. Ändern Sie den Kern nur für fehlende allgemeine Mechanismen. Begründen Sie die Lücke und lassen Sie Geschäftsregeln und Plugin-IDs im Plugin.
+
+Deaktivieren Sie den Standardanbieter. Prüfen Sie mit einem unabhängigen Plugin und gleichen Rechten den öffentlichen SDK-Zugriff, abgelehnte Zugriffe und die Bereinigung beim Entladen. Untersuchen Sie Lücken in der Architektur.
+
+## Start und Geltungsbereich
+
+Mit `stu .` das aktuelle Verzeichnis öffnen. `stu client list` zeigt die Clients. Mit `stu client use ID` auswählen und mit `stu client start` starten. `stu launcher list` zeigt gespeicherte Ordner, `stu status --all --json` laufende Sitzungen. `stu run NAME` führt ein Projektskript aus. Zuerst `stu .` starten, dann `stu proxy list` im selben Ordner. Dienste mit `npm run dev` starten. Die Vorschau installiert keine Projektpakete.
+
+Projektpakete in studio.plugins der package.json eintragen und mit `stu list --json` prüfen. Bei `stu extension create ID --local --json` den zurückgegebenen Quellpfad verwenden. Die CLI speichert den Bereitstellungsstatus im Benutzerverzeichnis. Native Clients nur für den Benutzer registrieren und den Code prüfen. `stu client revoke ID` widerruft die Clientfreigabe, `stu trust revoke .` das Ordnervertrauen.
+
+Clientansichten mit clientView registrieren, Sitzungen mit clientSessions suchen und mit navigateTo wechseln. Bei signierten Produkten kann createClient(product, sdk) die Methode openSession(session) für das native Fenster zurückgeben. Tickets von launchUrl geheim halten. Den unabhängigen Client im Studio-Repository mit `npm run test:mac:orbit` testen.
+
+Öffne einen Ordner mit `studio .`. Die Konfiguration ist optional. Definiere plugins und config im Feld studio von package.json. Verwende `studio run dev` für ein vorhandenes Skript und `studio link ./tools/outline` für lokale Quellen. Vertrauenswürdiger Code läuft mit Benutzerrechten. Reine Vertragspakete können contractNamespace deklarieren. !/ markiert einen Wechsel des Dateisystems.
+
+Reine Vertrags-Plugins (`contracts`) stehen unter Plugin-Verträge. Pakete mit nur einem Slot (`ui.languages`, `ui.themes`, `ui.icons`, `ui.fonts`) erscheinen unter Erscheinungsbild. Mehrere Einträge im selben Slot zählen als ein Paket. Gemischte Plugins und Plugins mit Einstellungen oder Code bleiben in der Seitenleiste. Suche und `layout.open-settings` mit `pluginId` öffnen auch deaktivierte Pakete.
+
+Jedes Plugin der Standardauswahl muss `studio.description` in `package.json` angeben. Für Drittanbieter ist das Feld optional. Beschreibe den Nutzen in einem kurzen englischen Satz. Verwende ihn in allen Sprachpaketen einschließlich Englisch als Schlüssel für Tooltips, Suche und Plugin-Details. Pflege Anleitungen und Skill-Zusammenfassungen getrennt.
+
+Mit `skill` in package.json lässt sich der Leitfaden bei Bedarf abrufen. Mit `"proactiveSkill": true` erscheint unter KI-Fähigkeiten ein Schalter. Nutzer entscheiden, ob die Zusammenfassung in die Projektanweisungen aufgenommen wird.
+
 Nach Prüfung direkt `studio extension deploy ID --yes --json` verwenden. Nur zur Vorschau `studio extension dev ID --yes --json` verwenden. Vertrauenswürdige lokale Builds laufen automatisch. Nur bei Aufforderung bestätigen. Die Mac-App benötigt kein Terminal. Keine Passwörter anfordern. Eine Vorschau bleibt bis zum Ersatz, zur Installation derselben ID oder zum Beenden aktiv. Für den verbundenen Tab `studio open PATH --verify --json` verwenden. Die Ansicht meldet ihre Sichtbarkeit. Interaktionen separat testen.
 
 Projektlokale Plugins sind Standard. Quellen und Abhängigkeiten vor der Freigabe prüfen.
@@ -20,33 +48,26 @@ Projektlokale Plugins sind Standard. Quellen und Abhängigkeiten vor der Freigab
 
 explorer.canvas und explorer.difference zeigen jeweils eine Ansicht unter den Tabs. Dateiinhalte werden nicht übergeben. Frage Tabs und Dateien mit eigenen Berechtigungen ab.
 
-Nutze `item.fragment` für die Überschrift und `item.navigationId` für wiederholte Sprünge. Beide Werte sind flüchtig. Interne Linkweiterleitung erfordert resource.links.
+Nutze `item.fragment` für die Überschrift und `item.navigationId` für wiederholte Sprünge. Beide Werte sind flüchtig.
 
-## Persönliche und projektbezogene Entwicklung
+Mit `linkFiles: true` in `project.types` öffnet das Projekt verlinkte Dateien. `item.linkedFile` und `item.navigationId` dienen nur der Navigation und werden nicht gespeichert.
 
-Für persönliche Plugins `--global` und `~/.studio/plugins/outline` verwenden, für Projekt-Plugins `--local` und `./.studio/plugins/outline`. Im Stammordner des Arbeitsbereichs beginnen. Bei vorhandenem Quellcode die Erstellung überspringen und den Pfad an dev und deploy übergeben. Vor `--yes` Quellcode, Abhängigkeiten, Rechte und Ziel prüfen. Die Vorschau hat echte Dateirechte. Mit fiktiven Daten testen und nur auf Wunsch bereitstellen.
+## Entwurfsmuster für die Oberfläche
 
-Mit `studio extension store list` Speicherbedarf und Verweise prüfen. Vor der manuellen Bereinigung mit `studio extension store prune` die Vorschau `studio extension store prune --dry-run` verwenden.
+Verwende `@studio/ui` und die Designvariablen des Themas. Aktiviere die Komponenten unter Darstellung und öffne „Entwurfsmuster“. Prüfe die Eigenschaften mit `studio docs ui PreferenceRow --json`.
 
-```sh
-studio extension create outline --local
-npm --prefix ./.studio/plugins/outline install
-studio extension dev outline --local --dry-run
-studio extension dev outline --local --yes
-# Ctrl+C
-npm --prefix ./.studio/plugins/outline run typecheck
-studio extension deploy outline --local --dry-run
-studio extension deploy outline --local --yes
-studio extension info outline --local
-```
+- `SettingsExample`. In `settings.content` gruppiert `PreferenceGroup` zusammengehörige Optionen. `description` erklärt den Geltungsbereich, `footer` enthält Fußnoten. Nutze `PreferenceSwitch` für Schalter und `PreferenceRow` für Beschriftung und Beschreibung links sowie das Steuerelement rechts. Für dichte Listen eignet sich `compact`.
+- `ResultsExample`. Zeige zuerst `LoadingState`, bei Fehlern `ErrorState` mit Abhilfe und nur nach erfolgreicher leerer Antwort `EmptyState`. In `Disclosure` passt `compact`. Nutze `ViewState` für Bereiche und `InlineMessage` für Felder. Beende offene Vorgänge beim Entfernen der Ansicht.
+- Mit `TagInput` bearbeiten Sie eine kommagetrennte Zeichenfolge über `value` und `onChange`. Eingabetaste, Komma und mehrzeiliges Einfügen erzeugen Tags. Prüfen Sie vor dem Speichern auch die laufende Eingabe.
+- `ActionsExample`. Bei `Button` steht `primary` für die Hauptaktion, `outline` für einzelne Aktionen und `ghost` für die Werkzeugleiste. Beschrifte `IconButton` und bestätige Löschvorgänge mit `ConfirmDialog`. Verwende `<Button variant="outline" wrap>` für lange übersetzte Beschriftungen einzelner Schaltflächen in schmalen Zeilen.
 
-Die Wiederherstellung nach Buildfehlern und ungespeicherte Änderungen testen. Bei geänderten Rechten erneut prüfen und die Vorschau neu starten. Für Updates erneut deploy verwenden. Lokale Plugins müssen nicht veröffentlicht werden.
+Übersetze Texte. Prüfe Tastatur, Fokus, schmale Ansichten, helle und dunkle Themen, Schreibschutz und fehlende Anbieter. Verlasse dich nie allein auf Farbe oder Hover.
 
 ## Umsetzung und Verteilung
 
-1. Anbieter des Slots, Beitrags-ID, Eingaben, Berechtigungsprüfungen und Verhalten bei fehlenden Abhängigkeiten klären. Dazu `docs/runtime.ax/index.mdx`, das öffentliche SDK und das Manifest des Anbieters prüfen. Eine eigene ID wählen und die offiziellen Voreinstellungen beibehalten.
-2. Den Ordner der [Befehlsvorlage](templates/command-de/plugin.json) kopieren. Paketnamen, ID, Titel und Befehl ändern. In `package.json` den Wert von `studio.manifest` auf `plugin.json` setzen. Beide Versionen müssen übereinstimmen. Nur benötigte Berechtigungen und Dienste deklarieren.
-3. Ansichten unter `contributes.slots` registrieren. Für Karten `dashboard.widgets`, für Einstellungen `settings.content` verwenden. Zum Ersetzen einer öffentlichen Ansicht denselben Slot und dieselbe Beitrags-ID verwenden, `render` auf true setzen und eigene Rechte anfordern. React-Ansichten verwenden `@studio/ui` und `@studio/sdk`. Die Felder `entry` und `viewBundle` deklarieren, die Reihenfolge des Manifests beachten und nach Installation der Entwicklungsabhängigkeiten `studio extension build <dir>` ausführen. Projekt-Plugins mit `studio extension create <id>` anlegen.
+1. Anbieter des Slots, Beitrags-ID, Eingaben, Berechtigungsprüfungen und Verhalten bei fehlenden Abhängigkeiten klären. Dazu `docs/runtime.mx/en.mdx`, das öffentliche SDK und das Manifest des Anbieters prüfen. Eine eigene ID wählen und die offiziellen Voreinstellungen beibehalten.
+2. Den Ordner der [Befehlsvorlage](templates/command-de/package.json) kopieren. Paketnamen, ID, Titel und Befehl ändern. In `package.json` stehen name und version auf oberster Ebene und die Plugin-Felder unter studio. Nur benötigte Berechtigungen und Dienste deklarieren.
+3. Ansichten unter `contributes.slots` registrieren. Für Karten `dashboard.widgets`, für Einstellungen `settings.content` verwenden. Zum Ersetzen einer öffentlichen Ansicht denselben Slot und dieselbe Beitrags-ID verwenden, `render` auf true setzen und eigene Rechte anfordern. React-Ansichten verwenden `@studio/ui` und `@studio/sdk/react`. Die Felder `entry` und `viewBundle` deklarieren, die Reihenfolge des Manifests beachten und nach Installation der Entwicklungsabhängigkeiten `studio extension build <dir>` ausführen. Projekt-Plugins mit `studio extension create <id>` anlegen.
 4. Dateidienst und Filter des Hosts verwenden. Bei fehlgeschlagenen Prüfungen Zugriff verweigern. Keine direkten Zugriffe auf fremde DOMs, interne Module oder den Datenträger. Beim Deaktivieren Abonnements, Ansichten, Timer und Aufgaben freigeben.
 5. Paket mit `npm pack --dry-run` prüfen und mit `npm pack` erstellen. In einem temporären HOME und Testarbeitsbereich `studio extension install ./package.tgz --local` und `studio doctor` ausführen. Vor und nach der Freigabe, ohne optionale Abhängigkeiten, nach erneuter Aktivierung und Deinstallation sowie auf schmalen Bildschirmen testen. Nur auf ausdrücklichen Wunsch veröffentlichen.
 
@@ -93,7 +114,7 @@ studio docs ui ViewerSwitcher --json
 
 Nutze `pluginStorage(useStudio(), area)` für Einstellungen, Cache und Daten des Plug-ins. Der Host bestimmt Pfad und Identität. Keine Zugangsdaten speichern.
 
-`config | cache | data` · `services: ["pluginStorage"]` · `permissions: ["plugin.storage.read", "plugin.storage.write"]` · `studio docs sdk pluginStorage --json`
+`config | cache | data` · `services: ["pluginStorage"]` · `studio docs sdk pluginStorage --json`
 
 ## Projekterkennung und Anzeigefunktionen
 
@@ -106,41 +127,36 @@ In `project.types` Verzeichnisendung und `identify` angeben. `allFiles`, `anyFil
 ]
 ```
 
-### .ax-Projekt- und Aufgabenstatus
+### CX · Aufgaben im Board
 
-Den Projektstatus nur als `project.status` in `index.json` speichern. Erstellung, Einstellungen und Karten verwenden diesen Wert. Jede Aufgabe hat eine eigene `column` in den drei festen Spalten. Das Verschieben einer Aufgabe ändert den Projektstatus nicht.
+CX zeigt offene Aufgaben im Dashboard. Der Name öffnet die Arbeitsfläche, der Titel die Karte. Der Status verschiebt die Karte. Erledigte Aufgaben verschwinden aus der Liste.
+
+Der Status steht nur in `column`. `canvas.get-board` benötigt `project.tasks.read`. Änderungen erfordern `project.tasks.write` und die aktuelle Revision von index.json. Bei Änderungen neu laden und Löschungen mit `get-task` prüfen.
 
 `todo` · `in-progress` · `done`
 
-Die feste Spalten-ID hat Vorrang vor Name und Abschlusskennzeichen. Bei unbekanntem Projektstatus verwenden Karten und SDK den Standardwert, ohne die Datei zu ändern. Vor dem Speichern der Projekteinstellungen einen gültigen Status auswählen.
-
-`document.get-board` benötigt `project.tasks.read` und `project.info.read`. status ist der Projektstatus, revision gilt nur für das Board. Für Statusänderungen die Revision von get-project-status verwenden.
-
-Für `list-tasks` und `get-board-summary` genügt `project.tasks.read`. Änderungen erfordern zusätzlich `project.tasks.write`. Statusänderungen benötigen `project.info.read` und `project.info.write`. Anfangswerte lesen, Projekt und Board getrennt abonnieren und bei Änderungen erneut lesen. Löschungen im offenen Board bestätigen lassen. true bedeutet nur Annahme der Anfrage. Abbrechen erhält die Aufgabe. Mit `get-task` prüfen.
-
 ```tsx
-useExtensionEvent('document.status-changed', refreshStatus, onError, { project })
-useExtensionEvent('document.board-changed', refreshTasks, onError, { project })
+useExtensionEvent('canvas.board-changed', refreshTasks, onError, { project })
 const actions = useExtensionActions()
-const requestDelete = () => actions.run('document.delete-task', {
+const requestDelete = () => actions.run('canvas.delete-task', {
   path: project, id, expectedRevision: board.revision,
 })
 ```
 
 ## Funktionen gezielt nachschlagen
 
-Mit studio docs service document.list-tasks --json den Vertrag prüfen. Vollständige IDs in consumes und nur nötige permissions angeben. Nach useExtensionEvent Daten neu laden und beim Schreiben expectedRevision senden. Typen und Zugriffsverweigerung in einem separaten Projekt testen.
+Mit studio docs service canvas.list-tasks --json den Vertrag prüfen. Vollständige IDs in consumes und nur nötige permissions angeben. Nach useExtensionEvent Daten neu laden und beim Schreiben expectedRevision senden. Typen und Zugriffsverweigerung in einem separaten Projekt testen.
 
 ## API für Mindmaps
 
 Dateien bietet mindmap für Projektordner, mindmap.exchange für XMind, FreeMind und OPML sowie optional mindmap.markdown für Markdown. Für Ordner dir auf true setzen. Vor dem Öffnen Projekttyp und Berechtigungen prüfen.
 
-Nur benötigte Aufrufe in `consumes` deklarieren. `files.list-formats`, `files.list-viewers`, `files.detect-format` und das Ereignis `files.viewers-changed` beziehen sich standardmäßig auf Dateien. Für Ordner `{ "dir": true }` übergeben. Endungen liefern nur Kandidaten. Mit `explorer.projects.read` über `explorer.list-projects` den `projectType` `files:mindmap` prüfen. Die Einstiegsdatei ist `map.json`. Leere Ordner und gleichnamige Dateien gelten nicht als Projekte. `files.get-capabilities` erteilt keine Rechte. `explorer.open-with` nur auf Benutzeraktion mit `explorer.tabs.run` und `read` aufrufen. Externe Formate vor dem Bearbeiten in eine Kopie umwandeln. `mindmap` nicht als Plugin-ID verwenden und Zuordnungen nie direkt ändern.
+Nur benötigte Aufrufe in `consumes` deklarieren. `files.list-formats`, `files.list-viewers`, `files.detect-format` und das Ereignis `files.viewers-changed` beziehen sich standardmäßig auf Dateien. Für Ordner `{ "dir": true }` übergeben. Endungen liefern nur Kandidaten. Mit `explorer.projects.read` über `explorer.list-projects` den `projectType` `files:mindmap` prüfen. Die Einstiegsdatei ist `map.json`. Leere Ordner und gleichnamige Dateien gelten nicht als Projekte. `files.get-capabilities` erteilt keine Rechte. `explorer.open-with` nur auf Benutzeraktion mit `read` aufrufen. Externe Formate vor dem Bearbeiten in eine Kopie umwandeln. `mindmap` nicht als Plugin-ID verwenden und Zuordnungen nie direkt ändern.
 
 ```json
 {
   "consumes": ["files.detect-format", "files.get-capabilities", "explorer.open-with"],
-  "permissions": ["explorer.tabs.run", "read"]
+  "permissions": ["read"]
 }
 ```
 
@@ -156,16 +172,17 @@ const openOutline = () => actions.run('explorer.open-with', {
 
 ## Globale Dialoge aus verschachtelten iframes
 
-Ergänze `plugin.json` um diese Felder. Öffne `GlobalPrompt` aus `@studio/ui` nach einer Benutzeraktion und entferne die Komponente in `onConfirm`, `onCancel` und `onError`.
+Ergänze `package.json` um diese Felder. Öffne `GlobalPrompt` aus `@studio/ui` nach einer Benutzeraktion und entferne die Komponente in `onConfirm`, `onCancel` und `onError`.
 
 ```json
 {
-  "consumes": ["layout.show-prompt"],
-  "permissions": ["layout.prompts.run"]
+  "studio": { "consumes": ["layout.show-prompt"] }
 }
 ```
 
-Rufe `layout.show-prompt` mit `useExtensionActions()` aus `@studio/sdk` auf. Das Ergebnis enthält `confirmed`, `value` und `choice`. Unterscheide Abbruch und fehlende Berechtigung. Pro Plugin darf nur eine Anfrage offen sein. Übermittle keine Passwörter, Tokens oder geschützten Originaltexte.
+Das Beispiel nutzt das Standardlayout. Für andere Anbieter die Aktions-ID oder den versionierten Vertrag in `studio.consumes` deklarieren und an `GlobalPrompt.action` oder `ViewerSwitcher.settingsAction` übergeben.
+
+Rufe `layout.show-prompt` mit `useExtensionActions()` aus `@studio/sdk/react` auf. Das Ergebnis enthält `confirmed`, `value` und `choice`. Unterscheide Abbruch und fehlende Berechtigung. Pro Plugin darf nur eine Anfrage offen sein. Übermittle keine Passwörter, Tokens oder geschützten Originaltexte.
 
 ## Ressourcen erstellen und konvertieren
 
@@ -239,7 +256,7 @@ Das Ergebnis von explorer.get-create-schema mit JSON.parse lesen und mit SchemaF
 
 ```tsx
 import { useState } from 'react'
-import { useExtensionServices, useData } from '@studio/sdk'
+import { useExtensionServices, useData } from '@studio/sdk/react'
 import { Button, SchemaForm } from '@studio/ui'
 
 function CreateMap() {
@@ -289,28 +306,9 @@ Prüfe Schreibrechte und Version vor dem Speichern. Übertrage keine vertraulich
 
 ## Mehrsprachige Dokumente
 
-Die englische Standarddatei ist index.mdx. Ergänzen Sie index-zh.mdx oder index-zh-CN.mdx. In den Plugin-Einstellungen ist „Oberflächensprache übernehmen“ standardmäßig aktiv. Die Reihenfolge ist Sprachvariante, Sprache, Basisdatei. Deaktiviert gilt die Basisdatei. Ein gültiger Plugin-Pfad hat Vorrang vor entry in index.json. Zu docs/home.mdx passt docs/home-de.mdx. Nur MDX wird berücksichtigt. Übersetzungen selbst bereitstellen. Die angezeigte Datei bearbeiten, explizite Pfade und Manifest beibehalten. Alle Varianten teilen Canvas, Board und Medien und werden zusammen exportiert.
+CX öffnet die unendliche Arbeitsfläche mit Aufgabenboard. Beim ersten Öffnen sind alle Elemente sichtbar, danach werden Position und Zoom wiederhergestellt. CX darf auch in Unterordnern kein weiteres CX enthalten. Ein File-Knoten mit `props.src` auf `./Manual.mx` zeigt MX an.
 
-`followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
-
-```json
-{
-  "permissions": ["read", "project.info.read"],
-  "consumes": ["document.list-document-languages", "document.resolve-document-entry"]
-}
-```
-
-```ts
-const api = useExtensionServices()
-const project = 'Demo.ax'
-const variants = await api.call('document.list-document-languages', { project })
-const { base, entry, language, matchedLanguage, following } =
-  await api.call('document.resolve-document-entry', { project })
-```
-
-Ohne Sprachabgleich wird die Basisdatei verwendet. Der Wechsel wartet auf ausstehende Speichervorgänge. Manuell geöffnete Dateien behalten ihren Pfad. Für die automatische Auswahl einen Program-Knoten ohne src verwenden. Die Basisdatei behalten. Mehrdeutige Varianten wie index-zh-CN.mdx und index-zh_CN.mdx werden übersprungen.
-
-list-document-languages liefert auch bei deaktivierter Sprachwahl projektbezogene Pfade. Bei resolve-document-entry steht ein leeres matchedLanguage für die Basisdatei. Beide Dienste liefern nur Metadaten. Zum Speichern Pfad und Revision vom Bearbeitungsbeginn verwenden.
+In `Manual.mx/` liegen Dateien wie `de.md` und `en.mdx` zur direkten Bearbeitung ohne Manifest oder vorgeschriebenen Ressourcenordner. Vorrang haben die lokale Auswahl, die Oberflächensprache, dieselbe Sprache und Schrift, dann die erste lesbare Sprachdatei in Namensreihenfolge. CX und MX gelten nur für Verzeichnisse.
 
 ## Tastenkürzel
 
@@ -322,10 +320,87 @@ Verwende `primary` oder `keys` und optional `secondary` (etwa `Leader J`). Regis
 
 Plugin authorization · `studio docs sdk useAuthorization --json` · `useEncryption()` · `useSecrets()` · `usePrivacy()` · `privacy.authorize.run` · `privacy.prepare-grant` + `privacy.approve-grant`
 
-Unter macOS nur auf Wunsch `studio app install` ausführen. Beim ersten Start oder fehlendem Standardordner einen Ordner wählen. `studio` fügt einen Arbeitsbereich hinzu. Manuell in der Seitenleiste wechseln. Für Tests `--no-open` verwenden.
+Nur auf Wunsch `studio launcher install` ausführen. `stu` zeigt Hilfe, `stu .` öffnet den Browser. Ordner im Launcher wählen.
 
-`studio app start --window -w .` öffnet WebKit, `--browser` den Browser. Die Adresse von `studio app status` öffnet eine unabhängige Seite.
+`studio launcher start --window -w .` öffnet WebKit, `--browser` den Browser. Die Adresse von `studio launcher status` öffnet eine unabhängige Seite.
 
 Mit `studio status --all --json` die Instanzen anzeigen und bei Bedarf mit `-p PORT` auswählen. Nach `studio open "docs/report.md" --no-open --json` die URL aus `resources[0].url` im integrierten Codex-Browser öffnen und die Darstellung prüfen. Bestehende Tabs bleiben unverändert. Nach einem Neustart einen neuen Link anfordern.
 
 Mit `useViewLifecycle()` die Sichtbarkeit prüfen und mit `useQuery` unkritische Abfragen in derselben Ansicht wiederverwenden. Der Anbieter meldet deklarierte Änderungen über `useExtensionEvents().emit`. Abonnenten deklarieren die ID in `consumes` und verwenden `invalidateOn`.
+
+## Datenschutz für Projekte
+
+Das optionale Feld `resourceCapabilities["privacy.resource"]` in project.types bestimmt die Aktionen pro Datei. children delegiert eine Ebene an die Regeln des jeweiligen Projekts. Ohne Deklaration entfällt das Projektmenü für Datenschutz. Einzeldateien behalten ihre eigenen Befehle.
+
+```json
+{
+  "slot": "project.types",
+  "id": "book",
+  "match": {
+    "dir": true,
+    "extensions": [
+      ".book"
+    ]
+  },
+  "resourceCapabilities": {
+    "privacy.resource": {
+      "version": 1,
+      "options": {
+        "rules": [
+          {
+            "names": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact"
+            ]
+          },
+          {
+            "extensions": [
+              ".md",
+              ".mdx"
+            ],
+            "exclude": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact",
+              "encrypt",
+              "decrypt"
+            ]
+          }
+        ],
+        "children": [
+          "multilingual:mx"
+        ]
+      }
+    }
+  }
+}
+```
+
+Verträge werden unter contracts definiert. Implementierungen verwenden provides mit implements. Verbraucher geben ID und Version unter consumes an. Die Auswahl erfolgt in den Einstellungen.
+
+`studio docs contracts --json`
+
+ctx.provide(name, binding, version) folgt der Anbieterauswahl. JS, MJS, TS und web.transform können mount(root) für stu preview open exportieren.
+
+DOM-Ansichten nutzen @studio/sdk und @studio/sdk/dom, React-Hooks @studio/sdk/react. npm-Pakete mit runtime server und system.native.run benötigen eine eigene Freigabe in stu . und laufen mit Benutzerrechten. Mit stu trust revoke . widerrufen und neu starten.
+
+Mit `stu extension create sample --dom` ein DOM-Plugin ohne React erstellen.
+
+Mit stu host use PAKET global geprüfte npm-Hostmodule auswählen. Aktuelle Prüfung vor dem Wechsel erforderlich. Vollzugriff in allen Projekten. Danach neu starten.
+
+`stu host list` · `stu host remove ID`
+
+Standardmäßig wird das Betriebssystem verwendet. In Einstellungen → Arbeitsbereich → Autorisierung lässt sich ein eigenes Passwort festlegen. Der Tresor bleibt unabhängig. Anbieter exportieren capabilities und verify.
+
+## Übersetzungen prüfen
+
+Mit `useTranslation()` aus `@studio/sdk/react` feste englische Schlüssel für Titel, Beschreibungen, Beiträge, barrierefreie Beschriftungen und ganze Meldungen verwenden. Platzhalter wie `{count}` erst nach der Übersetzung ersetzen. IDs und Benutzerdaten unverändert lassen. Für vorinstallierte Plugins `languages/<locale>/package.json` für en, zh-CN, de, ja und ko aktualisieren. Drittanbieter können über `ui.languages` einzelne Einträge ersetzen.
+
+`node --test tests/integration/language.test.mjs tests/integration/translation-coverage.test.mjs`
+
+## ResourceView · CX / MX
+
+CX benötigt nur index.json. Inhalte sind optionale File-Knoten. MX bietet die Sprachwahl in der Dateileiste an. Automatische Auswahl löscht die lokale Präferenz. Links und Änderungen beziehen sich auf die echte Datei. Beide Plugins funktionieren unabhängig. Eigene Ansichten nutzen viewerCapabilities.embed und ResourceView mit container, item, presentation.selector und onSelectOption. Bei inlineToolbar zuerst ungesicherte Änderungen klären und dann returnViewResult aufrufen. Beispiel unter tests/fixtures/variant-view.

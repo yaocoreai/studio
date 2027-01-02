@@ -1,3 +1,5 @@
+import { SelectField } from '@studio/ui'
+import { returnViewResult } from '@studio/sdk/react'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   useViewRetention,
@@ -8,8 +10,8 @@ import {
   Slot,
   useStudio,
   type Item,
-} from '@studio/sdk'
-import { Eye, Pencil } from 'lucide-react'
+} from '@studio/sdk/react'
+import { GlyphEye as Eye, GlyphPencil as Pencil } from '@studio/ui'
 import {
   ResourceStatus,
   ActionTooltip,
@@ -68,6 +70,13 @@ export function useFileRetention(item: Item, source: Pick<TextPreviewResult, 'pr
 const PreviewAction = createContext<(() => void) | undefined>(undefined)
 export const usePreviewAction = () => useContext(PreviewAction)
 
+export function sourceEditor(s: ReturnType<typeof useStudio>, item: Item) {
+  const result = s.registry.resolve('resource.views', { item }, s.config.slotAssociations)
+  const eligible = (row: any) => row?.role === 'editor' && row.viewerCapabilities?.edit &&
+    row.viewerCapabilities?.embed !== false && row.view
+  return eligible(result.preferred) ? result.preferred : result.choices.find(eligible)
+}
+
 export function EditSourceButton({
   item,
   onClick,
@@ -78,7 +87,7 @@ export function EditSourceButton({
   disabled?: boolean
 }) {
   const s = useStudio()
-  if (s.readonly || item.readOnly || item.sourceBlob || item.guarded) return null
+  if (s.readonly || item.readOnly || item.sourceBlob || item.guarded || !sourceEditor(s,item)) return null
   return (
     <IconButton
       label={'Edit'}
@@ -92,16 +101,24 @@ export function EditSourceButton({
 
 export function SourceView({ item, back }: { item: Item; back: () => void }) {
   const s = useStudio()
+  const editor = sourceEditor(s,item)
   const preview = (
     <IconButton label={'Preview'} disabled={!!s.state['dirty:' + item.path]} onClick={back}>
       <Eye />
     </IconButton>
   )
+  if (!editor) return preview
   return (
     <PreviewAction.Provider value={back}>
       <Slot
         name="resource.views"
-        select="text-editor"
+        select={editor.id}
+        selectOwner={editor.owner}
+        onViewResult={(value:unknown)=>{
+          if (s.state['dirty:'+item.path]) return
+          if (value === 'return-to-preview') back()
+          else if (item.presentationContext?.selector?.options.some(o=>o.value===value)) returnViewResult(value)
+        }}
         item={{ ...item, viewer: undefined, viewerOwner: undefined }}
       >
         {preview}
@@ -134,6 +151,7 @@ export function useTextStats(text?: string, reset = 0, snapshot?: () => string, 
 }
 
 type Props = {
+  chooseOption?: (value: string) => void
   item: Item
   kind: string
   tools: ReactNode
@@ -155,6 +173,7 @@ type Props = {
 }
 
 export function FileFrame({
+  chooseOption,
   item,
   kind,
   tools,
@@ -177,9 +196,11 @@ export function FileFrame({
   const actions = useExtensionActions()
   const reveal = () =>
     actions
-      .run('explorer.reveal-resource', { path: item.path })
+      .run({contract:'resource.reveal',version:1}, { path: item.path })
       .catch((e) => s.notice(e.message, 'error'))
   // Never forward a decrypted Blob or draft to a contributed view.
+  const presentation = item.presentationContext
+  const selector = presentation?.selector
   const context = { item, kind, details: { kind, ...stats } }
   return (
     <div className="column" aria-busy={busy}>
@@ -195,10 +216,12 @@ export function FileFrame({
         >
           <ActionTooltip label={item.name}>
             <b className={item.toolbarInsets ? 'min-w-0 truncate' : 'min-w-0 truncate pl-0!'}>
-              {item.name}
+              {presentation?.title || item.name}
             </b>
           </ActionTooltip>
           <Toolbar className="min-w-0 max-w-[80%] shrink-0 overflow-x-auto [&_button:disabled]:pointer-events-auto">
+            {selector && <SelectField label={selector.label} items={selector.options}
+              value={selector.value} onValueChange={chooseOption ?? returnViewResult} />}
             {leading}
             <Slot name="file.toolbar" {...context} editor={editor} editing={!!editor} />
             {tools}

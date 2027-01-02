@@ -24,7 +24,7 @@ function fixture(t) {
     id: 'outline',
     active: true,
     services: ['pluginStorage'],
-    permissions: ['plugin.storage.read', 'plugin.storage.write'],
+    permissions: [],
   }
   const row = {
     type: 'plugin',
@@ -92,16 +92,15 @@ test('User storage isolates installations and survives cache eviction and first 
   assert.throws(() => files.list('.studio/plugin-storage'))
 })
 
-test('Writes require a current revision, a live owner and explicit storage grants', (t) => {
+test('Writes require a current revision, a live owner and the storage service', (t) => {
   const { call, plugin } = fixture(t)
-  assert.deepEqual(grantedHostServices(plugin, ['read', 'write']), [])
+  assert.deepEqual(grantedHostServices({services:['read','save']}, []), [])
   assert.deepEqual(grantedHostServices(plugin, plugin.permissions), ['pluginStorage'])
   for (const config of [
     { plugin: { active: false } },
     { row: { active: false } },
     { row: { preview: true } },
     { opts: { preview: true } },
-    { plugin: { permissions: ['read', 'write'] } },
     { plugin: { services: [] } },
     { row: { id: 'other' } },
   ])
@@ -124,7 +123,6 @@ test('Writes require a current revision, a live owner and explicit storage grant
   for (const config of [
     { opts: { readonly: true } },
     { opts: { dryRun: true } },
-    { plugin: { permissions: ['plugin.storage.read'] } },
   ]) {
     assert.equal(call(read, config).revision, revision)
     assert.throws(() => call(remove, config))

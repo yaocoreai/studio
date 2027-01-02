@@ -1,0 +1,81 @@
+# 构建独立发行版
+
+[架构](../architecture.mx/zh-CN.md)
+
+## 独立扩展与发行工具
+
+运行 `studio extension create vendor --standalone` 只生成一个包含 studio 字段的 package.json。加 `--ui` 生成根布局示例、公开类型和开发依赖。静态扩展可直接执行 `studio extension build vendor`、`studio extension verify vendor` 和 `studio extension pack vendor`。视图需要先在扩展内安装依赖。组合文件 distribution.json 中的 extensions 列出相对目录。用 `studio distribution dev distribution.json` 在临时目录联调。源码仓库执行 `npm run build:core` 生成独立工具包，离线说明在 studio-core/README.md。签名发行包使用独立可信公钥验证，签名发行包默认无目录启动，支持 `-w 目录`、`--readonly` 和 `--uri studio://vendor/add`。状态按签名者和产品 ID 隔离。
+
+用 `studio extension resolve 目标 --json` 查询地址归属。扩展通过 skill 声明 skill/SKILL.md，用 resources 列出子指南。启用所属扩展后，按需读取 `studio extension skill vendor` 或 `studio extension skill vendor/theme.md`。不要将指南正文写入项目。
+
+运行中的实例支持 `studio file read studio://file/绝对路径`。write 从标准输入读取正文，已有本地文件需传 `--revision`。Core 维护 studio://file，零扩展也执行文件权限、版本和过滤检查。隔离服务在 provides 声明 protocol、resourceOperation、输入输出和 expose。使用 `studio extension call vendor query --stdin` 或 `studio mcp` 调用已授权入口。MCP 仅提供 studio.discover、studio.skill 和 studio.call。
+
+工程类型通过 `project.types` 中的 `tree: true` 选择托管目录，提供者声明 list 操作。视图声明 resource 服务和 read 权限，通过 `useResources().list({project: path})` 读取首层。子节点以 URI 继续展开。声明 acceptsUri 的视图可以用 `useResources().initialUri()` 获取启动地址。
+
+声明 `treeFolders: "project"` 后，资源管理器在所属工程标签页中打开可展开节点。片段是相对工程 URI 或其本地文件 URI 的解码路径。无效路径或工程外路径会被拒绝。此选项不授予文件访问权限，视图仍需校验片段并使用自身获准的服务。
+
+同时声明 `treeFolders: "project"` 和 `treeLeaves: "project"` 后，所属协议且位于同一工程地址下的叶子节点会定位到工程标签页中的片段。文件叶子保持原行为。具有 read 权限和 list 服务的列表提供方可用 `ctx.project.list(base, folder)` 获取可见名称和目录标记。宿主重新校验规范工程 URI、当前所有者和每级目录，拒绝嵌套调用。
+
+受信工作进程在可写窗口中具备 read 权限、resource 和 download 服务时可调用 `ctx.resources.exportTexts(paths)`。每批最多 64 个可编辑文件、合计 1 MiB，返回文本与修订。读取和导出过滤均生效，出现受保护字段或导出转换时拒绝整批。
+
+可选的隐私服务 `prepare-bearer`、`request-bearer` 要求 write、`privacy.authorize.run`、`privacy.bearer.run` 和 `approve-grant` 动作。用户在受信确认视图为一个以斜杠结尾的公开 HTTPS 地址输入令牌。授权绑定安装、代次和地址，有效期 15 分钟。支持 JSON GET、POST、PATCH、DELETE。拒绝重定向、私有地址、自定义请求头、锁定后访问和跨来源请求。JSON 请求与响应上限分别为 256 和 512 KiB。授权下载可向 request-bearer 传入 GET_BINARY 和空请求体。服务发送 GET，仅对完整、非空、最大 8 MiB 的 HTTP 200 application/octet-stream 响应在 text 中返回 Base64。拒绝凭据回显。授权前请核对插件及目标。
+
+可选服务 `prepare-transfer` 和 `request-transfer` 使用相同权限和确认流程，按 HTTPS 基址单独授权。仅支持无令牌、无 Cookie 的 JSON POST 和二进制 PUT。按序提交 upload、offset、chunk、last 和末段 headers。每段原始数据最多 128 KiB，采用 base64 编码。每份授权只在内存中暂存一个上传，最多 32 MiB。仅接受 content-type、if-none-match (*) 及 x-amz-meta-* 请求头。中间响应为 202，最终响应提供可用的 ETag。
+
+R2 标准账户端点按桶单独授权。受信确认页说明覆盖和删除权限。地址须等于授权基址，LIST、GET、PUT、DELETE 使用 JSON 参数，服务端签名。分块上限 128 KiB，组装上限 32 MiB。验证路径越界、撤权和分块错序拒绝。
+
+使用 host.mjs 时，导出异步 execute(request, ctx)。可通过 ctx.services.call 调用已声明的一层下游隔离服务。后台空闲五秒后回收，ctx.keepAlive(reason) 返回释放函数。开发模式自动重建源码，清单变更需要重启。
+
+## 外部链接与发行更新
+
+macOS 的 `studio launcher install` 在应用清单中声明 `studio://`。系统将链接交给该应用后，用户确认才会用全局环境只读打开。外部链接不会选择项目环境。请勿在链接中放置凭据。
+
+使用独立可信公钥执行 `studio distribution install release --output my-app --public-key public.pem`。发行包需要稳定的产品 ID。更新时指定同一目录，运行 `studio distribution run my-app --public-key public.pem`。用 `studio distribution rollback my-app --public-key public.pem` 切回已验证的上一版。切换仅影响后续启动，不恢复用户数据，旧版本保留在安装目录。
+
+扩展可在 `viewDefaults.page` 和 `viewDefaults.resource` 列出自身已公开的普通插槽。每项只接受 `slot` 和可选的布尔字段 `render`。仅未显式声明渲染位置的声明式视图使用这些默认值。
+
+## 签名发行的服务端模块
+
+发行方用 `distribution.json` 的 `servers` 指定扩展 ID，将各自独立的 `server.mjs` 编入运行时。服务声明 `runtime: "server"`，通过公开契约检查调用来源、权限、版本和读写状态。模块可导出 execute、activate 以及 capabilities 和 verify。可选的 `verifier` 必须指向其中一个模块。安装候选包不能验证自身。服务端代码具有进程权限，须审查后签名。先用独立工具包和可信公钥验证，再用发行包自己的运行时启动。普通安装和预览不加载这些代码。完整示例见公开工具包 README 的 Product server modules。
+
+## 视图授权与嵌入页面
+
+发行组合通过 `defaults.viewGrants` 给编译视图分配权限，例如 `{"shell":["commands.send"],"reader":["commands.receive","protection.viewer"]}`。自定义发行包需要签名。清单自述、同名安装、预览和替换视图都不能取得原实例的授权。
+活动视图默认可以接收快捷键提示和活动信号、打开资源链接并申请浏览器剪贴板写入。共享状态、任意跨帧命令和可信活动上报仍需发行版授权。
+`protection.filter` 和 `protection.viewer` 各自最多指定一个所有者，分别负责受保护视图和接收只读 Blob。两项权限均不授予 AI 解密能力，也不加载服务端代码。发行包服务模块的 `activate` 可返回 `endpoint`、正整数请求字节上限 `requestLimit` 和 `handle(files, body, upload, call)`。只有该模块当前启用的视图可通过 `requestProvider` 调用私有端点。
+
+视图收到初始快照并注册监听器后，如果其余快照字段未变，宿主可以只发送当前页面和授权范围内的状态。扩展目录、权限或配置发生变化时，宿主仍会按权限发送完整快照。
+
+优先在需要无限画布和任务看板时使用 CX。例如，把资料放在画布上分组、连线，配合看板跟踪任务。单篇阅读直接用 Markdown，无需包装成 CX。
+
+CX 负责画布与任务。MDX 可直接相对导入项目组件，例如 `import Panel from "../src/Panel.jsx"`。保持业务工具可独立运行，清理卸载后的监听和连接。受信任项目可用 Web Preview 与 Proxy 挂载已启动的服务，避免仅为取数嵌入整套应用。
+
+编译视图可选择嵌入 HTTP(S) 页面。嵌入页保留自己的来源，不获得 Studio 会话，目标服务器的嵌入策略仍然生效。文档可以发起网络请求，只打开可信文档。
+
+### 可运行文档
+
+`.cx` 工程用 `index.json` 保存画布与看板，文件节点显式引用资源，无需 MDX 入口。
+
+在工程目录安装浏览器依赖，例如 `npm install three`，再用 Studio 打开该目录。可以在 MDX 顶层写 `import { REVISION } from 'three'`，在正文中用 `{REVISION}` 展示版本。`js live`、`ts live`、`jsx live`、`tsx live` 代码块也能导入依赖，各自有独立的 DOM。普通代码块只展示源码。只预览可信文档。
+
+MDX 插件通过 esbuild 编译浏览器代码，支持相对路径、npm 子路径导出、CSS、JSON、`./model.glb?url` 等静态资源和 `new URL('./texture.png', import.meta.url)` 字面量。优先使用工程中版本一致且不低于 18 的 React 和 React DOM，否则使用内置运行时。保存源码依赖后自动刷新。安装缺失依赖后点「重试」。直接打开 MDX 也可以导入同级模块。
+
+### 独立构建发行版
+
+所有厂商共用 `studio distribution build distribution.json --sign-key /path/to/private.pem`。默认组合构建后使用 `dist/distribution.json`，其中包含预编译视图（studio.compiled、studio.chunks）和已整理的服务目录（serverRoot）。自定义组合直接指定各扩展源目录。服务端代码具有进程权限，只签署已审查的内容。
+
+在目标平台按每个扩展的锁文件执行 npm ci。构建器将已安装的生产依赖、可用的可选依赖及嵌套版本复制到各自服务私有的 node_modules。构建工具放 devDependencies，运行时编译器放 dependencies，额外服务文件用 studio.serverFiles 列出相对路径。缺失必需包或使用链接依赖时构建失败。文档引用的 three 从文档工程解析。Core 不携带 MDX 编译器和 Three.js。
+
+### 从扩展源码构建产品
+
+每个扩展独立维护 package.json 和 package-lock.json。将 studio.type 设为 plugin，在 studio.id 中填写插件标识，例如 vendor。所有发行方共用源码编译器。可选的 studio.registration 从视图入口默认导出生成插槽，支持分块、已知界面文案翻译和构建时展开 capabilities.mjs。仅构建受信任的源码。开发依赖安装 TypeScript 和 esbuild。若需独立生成工具类样式，设置 studio.styles 为 src 等相对目录，并安装 tailwindcss 和 @tailwindcss/cli 4。
+
+发行方的服务模块使用 @studio/sdk/server。签名产品通过已验证的运行时 CLI 启动。-w 接受文件或目录，--uri 接受 studio:// 地址。单文件以父目录为基准。用 -p PORT 指定运行实例，查询 extension list、info、resolve 和 skill，或对发行成员执行 enable、disable、uninstall。签名成员卸载记录在发行方配置中，保留原签名文件，可再次启用。发行运行时使用 --safe-mode 和 --public-key 检查验证器，追加 restore 在本地终端恢复。
+
+裸命令 `stu` 显示帮助。`stu .` 在浏览器打开当前目录，不修改桌面记录。`stu client start` 启动所选客户端。Launcher 首次要求选择工作目录，在设置中选择上次目录、固定目录或每次询问。目录失效时重新选择。移除记录保留文件。
+
+客户端记录和终端会话隔离。仅复用同一客户端的兼容服务。切换使用一次性凭证，不传递隐私授权。
+
+macOS 启动器会沿用安装时选择的窗口或浏览器模式打开文件、目录和已确认的链接。`studio launcher start --window -w PATH` 接受文件或目录。外部 `studio://` 链接需确认并只读打开，忽略项目环境。维护者完成构建后可在已登录的 macOS 图形会话中运行 `npm run test:mac`，需要 Chrome、Xcode 命令行工具及辅助功能权限。验收通过 LaunchServices 定向打开临时应用，不改系统默认关联。
+
+开发模式和 npm 安装版使用编译后的扩展产物。日常用 `npm test` 快速检查源码，无需构建。也可只跑相关文件，例如 `node --test tests/integration/skills.test.mjs`。`npm run verify` 执行类型检查、构建、集成测试和浏览器测试，不含独立启动测试。完成构建后可用 `npm run test:startup` 单独验证开发模式冷启动与缓存命中、npm 安装版和签名发行版。测试使用隔离目录。

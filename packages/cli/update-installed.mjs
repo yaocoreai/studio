@@ -1,3 +1,4 @@
+import {productClient} from './client-catalog.mjs'
 import fs from 'node:fs'
 import { registerWorker } from '../services/update-lock.mjs'
 import { join, resolve } from 'node:path'
@@ -30,17 +31,17 @@ try {
       )
     }
     if (journal.mode && !process.exitCode) {
-      const { writeLauncher } = await import('./mac-app.mjs')
+      const { writeLauncher } = await productClient()
       const stage = join(mutex, 'launcher')
       mkdir(stage)
-      writeLauncher(stage, journal.mode, join(journal.program, 'packages/cli'))
+      await writeLauncher(stage, journal.mode, join(journal.program, 'packages/cli'))
     }
   } else {
     check(resolve(base) === journal.program, 'Invalid transaction record')
     check(phase === 'verify' || phase === 'index', 'Invalid transaction record')
     if (phase === 'verify' && journal.mode) {
-      const { appCommand } = await import('./mac-app.mjs')
-      check((await appCommand('inspect')) === journal.mode, 'Studio.app conflict')
+      const { inspectInstallation } = await productClient()
+      check((await inspectInstallation()) === journal.mode, 'Client installation conflict')
     }
     if (phase === 'index') {
       const marker = join(mutex, 'committed.json')

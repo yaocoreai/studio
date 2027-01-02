@@ -1,7 +1,7 @@
 import { Shadcn as UiKit, LoadingState, ErrorState, Button, Input } from '@studio/ui'
 import { AiReview } from './ai'
 import { useState } from 'react'
-import { useData } from '@studio/sdk'
+import { useData } from '@studio/sdk/react'
 
 export function DocumentReview({
   token,
@@ -109,6 +109,7 @@ export function DocumentReview({
       />
       <Input value={replacement} onChange={(e) => replace(e.target.value)} placeholder={"Replace with"} />
       <Button
+        variant="outline"
         disabled={!query || !filtered.length}
         onClick={() => {
           const next = { ...changes }
@@ -134,6 +135,7 @@ export function DocumentReview({
       </div>
       {filtered.length > 200 && <small>Showing the first 200 paragraphs. Refine your search.</small>}
       <Button
+        variant="outline"
         disabled={!Object.keys(changes).length}
         onClick={() => save(data.export(changes), 'review-' + name)}
       >

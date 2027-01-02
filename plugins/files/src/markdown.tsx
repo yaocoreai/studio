@@ -1,16 +1,17 @@
-import { ResourceLink, useResourceLink } from '@studio/sdk'
+import {imageSource} from './document-assets'
+import { ResourceLink, useResourceLink } from '@studio/sdk/react'
 import { indexHeadings, followLink, jumpTo } from './document-links'
 import { useReview, useReadingPosition } from './reading'
-import { usePublicAction } from '@studio/sdk'
+import { usePublicAction } from '@studio/sdk/react'
 import { FileSummary } from './file-summary'
 import { TextPreview } from './text-preview'
-import { EditSourceButton, FileFrame, SourceView, useReadStart, useFileRetention } from './file-frame'
-import { readTextPreview } from '@studio/sdk'
+import { sourceEditor, EditSourceButton, FileFrame, SourceView, useReadStart, useFileRetention } from './file-frame'
+import { readTextPreview } from '@studio/sdk/react'
 
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { isValidElement, useState, useMemo, useLayoutEffect, useRef, type ReactNode } from 'react'
-import { useStudio, useData, definePlugin, Slot, type Item } from '@studio/sdk'
+import { useStudio, useData, definePlugin, Slot, type Item } from '@studio/sdk/react'
 import {
   Button,
   documentStyles,
@@ -20,7 +21,12 @@ import {
   LoadingState,
   ErrorState,
 } from '@studio/ui'
-import { BookOpen } from 'lucide-react'
+import { GlyphBookOpen as BookOpen } from '@studio/ui'
+function EmbeddedImage({path,src,alt}:{path:string;src:string;alt:string}){
+  const {root}=useStudio()
+  const {data}=useData(signal=>imageSource(path,src,root,signal),[root,path,src])
+  return data?<img src={data} alt={alt}/>:<span>{alt}</span>
+}
 function MarkdownBody({ text, item, initial }: { text: string; item: Item; initial: number }) {
   const navigate = useResourceLink()
   const protectedSource = !!item.sourceBlob
@@ -66,6 +72,8 @@ function MarkdownBody({ text, item, initial }: { text: string; item: Item; initi
   const { client, viewer } = useDiagrams()
   const components = useMemo(
     () => ({
+      img: ({src,alt}:{src?:string|Blob;alt?:string})=>!protectedSource&&typeof src==='string'?
+        <EmbeddedImage path={item.path} src={src} alt={alt??''}/>:<span>{alt}</span>,
       table: ({ children }: { children?: ReactNode }) => (
         <div className="document-table-scroll">
           <table>{children}</table>
@@ -82,7 +90,7 @@ function MarkdownBody({ text, item, initial }: { text: string; item: Item; initi
         return <pre>{children}</pre>
       },
     }),
-    [protectedSource, client],
+    [protectedSource, client, item.path],
   )
   return (
     <>
@@ -175,7 +183,7 @@ function Document({ item }: { item: Item }) {
               {reveal ? 'Back to redacted source' : 'View original temporarily'}
             </Button>
           )}
-          {s.registry.get('resource.views', { item }).some((r) => r.id === 'text-editor') && (
+          {sourceEditor(s,item) && (
             <EditSourceButton
               item={item}
               disabled={!data?.editableText || reveal}
@@ -194,10 +202,11 @@ function Document({ item }: { item: Item }) {
         <ErrorState>{error}</ErrorState>
       ) : !data ? (
         <LoadingState>Reading…</LoadingState>
-      ) : mdx && !item.sourceBlob ? (
+      ) : !item.sourceBlob && (mdx || s.registry.get('file.preview', { item }).some(row => row.view)) ? (
         <ResourceLink.Provider value={navigate}>
-          <Slot name="file.preview" first item={item} revision={data.revision}>
-            <EmptyState>MDX preview unavailable. You can edit the source.</EmptyState>
+          <Slot name="file.preview" first forwardResourceLinks item={item} revision={data.revision}>
+            {mdx ? <EmptyState>MDX preview unavailable. You can edit the source.</EmptyState> :
+              <MarkdownBody text={data.text} item={item} initial={position.initial} />}
           </Slot>
         </ResourceLink.Provider>
       ) : (
@@ -216,7 +225,7 @@ export default definePlugin([
     title: 'Markdown',
     slot: 'resource.views',
     role: 'primary',
-    viewerCapabilities: { preview: true, edit: true },
+    viewerCapabilities: { preview: true, edit: true, text: true },
     inlineToolbar: true,
     match: { dir: false, extensions: ['.md', '.markdown', '.mdx'] },
     when,

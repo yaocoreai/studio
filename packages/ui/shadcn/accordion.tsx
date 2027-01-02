@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { ChevronDownIcon } from 'lucide-react'
+import { GlyphChevronDownIcon as ChevronDownIcon } from '../glyphs'
 import { Accordion as AccordionPrimitive } from 'radix-ui'
 
 import { cn } from './cn'

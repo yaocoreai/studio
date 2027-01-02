@@ -1,0 +1,84 @@
+# Building independent distributions
+
+[Architecture](../architecture.mx/en.md)
+
+## Independent extensions and distributions
+
+Run `studio extension create vendor --standalone` to generate a single package.json with a studio field. Add `--ui` for a root layout, public declarations and development dependencies. Static packages support `studio extension build vendor`, `studio extension verify vendor` and `studio extension pack vendor` without installing dependencies. Install dependencies inside the extension before building a view. List relative source directories in the extensions array of distribution.json. Run `studio distribution dev distribution.json` in a temporary sandbox. From the source tree, `npm run build:core` generates a standalone kit with studio-core/README.md. Verify signed releases using an independent trusted public key. Signed releases open without a directory by default. Use `-w DIR` to open a explorer, `--readonly` to limit writes and `--uri studio://vendor/add` to target a view with acceptsUri. Product state is scoped to the signer and product ID.
+
+Use `studio extension resolve TARGET --json` for discovery. Set skill to skill/SKILL.md and list linked guides in resources. With the extension enabled, read `studio extension skill vendor` or `studio extension skill vendor/theme.md` on demand. Keep guide bodies out of project instructions.
+
+Use `studio file read studio://file/absolute/path` in a running instance. For write, pipe text to stdin and supply the current local file version with `--revision`. Core owns studio://file and enforces scope and filtering even with no extensions. Isolated services declare protocol, resourceOperation, input, output and expose in provides. Invoke exposed services through `studio extension call vendor query --stdin` or `studio mcp`. MCP offers studio.discover, studio.skill and studio.call.
+
+Declare `tree: true` on a project.types contribution with a list operation to host a project branch. Views with the resource service and read grant call `useResources().list({project: path})` for the first level and use node URIs for descendants. A view declaring acceptsUri can call `useResources().initialUri()` for its launch address.
+
+With `treeFolders: "project"`, Explorer opens expandable nodes in the owning project tab. The fragment is the decoded relative path under the project URI or its local file URI. Invalid or unrelated paths fail. This option grants no file access. The view must check the fragment and use its own authorized services.
+
+With both `treeFolders: "project"` and `treeLeaves: "project"`, a leaf using the project owner's protocol under the same project address selects its fragment in the project tab. File leaves keep their normal behavior. A list provider with read permission and the list service can call `ctx.project.list(base, folder)` for visible names and directory flags. The host checks the canonical project URI, active owner and each directory segment. Nested calls have no such access.
+
+Authorized server workers with read permission and both resource and download services can use `ctx.resources.exportTexts(paths)` for up to 64 editable files and 1 MiB per call in a writable window. Read and export filters apply. A protected field or changed export refuses the batch. Each file includes its revision.
+
+The optional privacy services `prepare-bearer` and `request-bearer` require write, `privacy.authorize.run`, `privacy.bearer.run` and the `approve-grant` action. The trusted confirmation view accepts a bearer token for one public HTTPS base ending in a slash. A 15-minute grant is bound to the installation, generation and base. JSON GET, POST, PATCH and DELETE are supported. Redirects, private addresses, arbitrary headers, reads after lock and cross-origin requests fail. JSON request and response limits are 256 and 512 KiB. For authenticated file downloads, request-bearer also accepts GET_BINARY with an empty body. It sends GET and returns base64 in text only for complete, nonempty HTTP 200 application/octet-stream responses up to 8 MiB. Credential echoes fail. Review both the extension and the endpoint before granting write access.
+
+The optional `prepare-transfer` and `request-transfer` services use the same permissions and confirmation flow with a separate grant per HTTPS base. They send JSON POST or binary PUT without bearer credentials or cookies. Send ordered base64 parts of up to 128 KiB with upload, offset, chunk, last and final headers. Each grant stages one upload of up to 32 MiB in memory. Only content-type, if-none-match (*) and x-amz-meta-* headers are accepted. A partial response is 202. The final response contains the ETag when available.
+
+Standard R2 endpoints require a separate bucket grant. The trusted dialog discloses overwrite and deletion. The address must equal the grant base. LIST, GET, PUT and DELETE use JSON arguments and server-side signing. Chunks are limited to 128 KiB and assembled uploads to 32 MiB. Verify traversal, revocation and out-of-order chunk denial.
+
+For host.mjs, export async execute(request, ctx). Use ctx.services.call for one level of declared downstream isolated services. Idle workers retire after five seconds. ctx.keepAlive(reason) returns a release function. Dev reloads source changes. Restart after manifest changes.
+
+## External links and release updates
+
+On macOS, `studio launcher install` declares the `studio://` scheme. When macOS sends a link to the app, it asks for confirmation and opens it read-only in the global environment. External links do not select a project environment. Keep credentials out of links.
+
+Use an independent trusted key with `studio distribution install release --output my-app --public-key public.pem`. Specify a stable product ID in the release. Repeat with the same destination to update. Run `studio distribution run my-app --public-key public.pem` or switch back with `studio distribution rollback my-app --public-key public.pem`. The switch applies on next launch. User data stays in place and previous revisions remain on disk.
+
+Extensions can list their exposed ordinary slots in `viewDefaults.page` and `viewDefaults.resource`. Entries accept only `slot` and optional boolean `render`. Defaults apply to declarative views without explicit render contributions.
+
+## Signed product services
+
+List extension IDs in distribution.json under `servers` to build their standalone server.mjs modules into the executable. Declare `runtime: "server"` for services. The public registry checks caller, grants, version and read-only mode. Modules may export execute, activate and the capabilities and verify pair. Optional `verifier` selects one of those modules. Installation candidates cannot approve themselves. Review privileged code before signing. Verify with an independent kit and trusted key, then launch with the product runtime. Ordinary installs and previews cannot load server modules. See Product server modules in the kit README.
+
+## View grants and embedded pages
+
+The verified product assigns rights to compiled views in `defaults.viewGrants`, for example
+`{"shell":["commands.send"],"reader":["commands.receive","protection.viewer"]}`.
+A custom distribution must be signed. A view manifest, a matching ID, a preview or a replacement cannot grant itself rights.
+Active views can receive shortcut hints and activity signals, follow resource links and request browser clipboard writes by default. Shared state, unrestricted cross-frame commands and trusted activity reporting still require distribution grants.
+Each of `protection.filter` and `protection.viewer` has at most one owner. They select the protected view and the read-only Blob recipient. Neither authorizes decryption by AI or installs server code.
+A product server module can return `endpoint`, a positive byte limit `requestLimit` and `handle(files, body, upload, call)` from `activate`. Only its active view can use that private endpoint through `requestProvider`.
+
+After a view receives its initial snapshot and registers its listener, the host can send only the current page and permitted state when other snapshot fields are unchanged. Catalog, permission and configuration changes still require a full scoped snapshot.
+
+Choose CX for the infinite canvas and task board. Group and connect materials on the canvas and track work on the board. Use Markdown directly for a single document that only needs reading.
+
+Use CX for the canvas and tasks. MDX may import a project component directly, for example `import Panel from "../src/Panel.jsx"`. Keep the underlying tool independently runnable. Release listeners and connections on unmount. Trusted projects can mount existing services with Web Preview and Proxy, so components can request data without embedding another application.
+
+Compiled views can embed HTTP(S) pages. The page keeps its own origin and receives no Studio session. Its own framing policy still applies. Only open trusted documents, as they can initiate network requests.
+
+### Runnable documents
+
+A `.cx` project stores its layout and board in `index.json`. File nodes refer to resources explicitly. No MDX entry is required.
+
+Install browser packages in the project, for example with `npm install three`. Open the project folder in Studio. An MDX document can use `import { REVISION } from 'three'` and render `{REVISION}`. The same imports work in fences marked `js live`, `ts live`, `jsx live` or `tsx live`. Ordinary fences display source. Each live block has its own DOM. Only preview trusted documents.
+
+The Documents extension bundles project modules for the browser with esbuild. It resolves relative files, npm exports, CSS, JSON, static asset imports such as `./model.glb?url`, and literal `new URL('./texture.png', import.meta.url)` references. Use matching React and React DOM versions (18 or newer) or the bundled runtime. Save a source dependency to refresh the preview. After installing a missing package, choose Retry. Single MDX files can import sibling modules.
+
+### Independent distribution builds
+
+Use the same `studio distribution build distribution.json --sign-key /path/to/private.pem` for any vendor. The default build emits its composition at `dist/distribution.json` with precompiled views (`studio.compiled`, `studio.chunks`) and staged services (`serverRoot`). Use source directories for a custom composition. Only sign reviewed inputs. Server entries run with process privileges.
+
+Run npm ci per extension with its lockfile on the target platform. The builder copies installed dependencies and available optional dependencies into each server's private node_modules, including nested versions. Use devDependencies for build tools and dependencies for runtime compilers. List extra server assets in studio.serverFiles as relative file paths. Missing required packages or linked inputs fail the build. Project imports such as three resolve from the document project. Core ships neither the MDX compiler nor Three.js.
+
+### Building a product from source extensions
+
+Each extension is a standalone npm project with its own lockfile. Set package.json studio.type to plugin and declare its ID in studio.id. Use the same source builder for every publisher. The optional studio.registration flag derives slots from the default export of the view entry, enables split chunks and translation of known UI literals, and expands capabilities.mjs during a trusted build. Install TypeScript and esbuild locally. To generate scoped utilities set studio.styles to a relative folder such as src and install tailwindcss and @tailwindcss/cli 4 as development dependencies.
+
+Use @studio/sdk/server for publisher server modules. Start a signed product with its verified runtime CLI. The -w target may be a file or directory. Use --uri with a studio:// address for external requests. A single file sets the base directory to its parent. Select a running instance with -p PORT for extension list, info, resolve and skill. A product member can be disabled, enabled or uninstalled by the same instance using -p PORT. Signed members keep their original bytes and record removal in the publisher profile. Re-enable to restore them. Use --safe-mode with --public-key on the packaged runtime to check its verifier and add restore for terminal recovery.
+
+Bare `stu` prints help. `stu .` opens the folder in a browser without changing desktop history. `stu client start` runs the selected client. Launcher requires a folder on first use. Choose last, fixed or always ask in settings. Missing folders reopen the picker. Removing a listing preserves files.
+
+Client history is separate from terminal sessions. Reuse requires a compatible service for the same client. A one-use ticket carries no privacy grant.
+
+The macOS launcher uses the installed window or browser mode for files, folders and confirmed links. `studio launcher start --window -w PATH` accepts a file or folder. External `studio://` links require confirmation and open read-only without project settings. After building, maintainers can run `npm run test:mac` in a logged-in macOS GUI session with Chrome, Xcode command line tools and Accessibility permission. LaunchServices targets temporary apps without changing default associations.
+
+Development and npm installations use compiled extension artifacts. Use `npm test` for quick source checks without a build. Run an affected file directly with `node --test tests/integration/skills.test.mjs`, for example. Use `npm run verify` for type checks, a build, integration tests and browser tests. Launch tests run separately. After a build, `npm run test:startup` checks cold and cached development launches, the installed npm command and a signed product with isolated test data.

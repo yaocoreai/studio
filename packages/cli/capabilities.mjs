@@ -40,6 +40,9 @@ export function capabilities(meta, declare) {
     return row
   }
   declare({
+    publish(definition) {
+      ;(meta.contracts ??= []).push(definition)
+    },
     service: (...args) => add('service', ...args),
     action: (id, title, input, command, permission, output = 'boolean') =>
       add('action', id, title, input, output, permission, 'interactive', command),

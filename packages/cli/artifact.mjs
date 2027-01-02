@@ -1,3 +1,4 @@
+import { packageMeta } from '../contracts/package.mjs'
 import { execFileSync } from 'node:child_process'
 import { resources, verifyResources } from '../services/extension-resources.mjs'
 import fs from 'node:fs'
@@ -15,7 +16,7 @@ export function createExtension(id, ui = false) {
   fs.mkdirSync(id)
   const put = (name, data) =>
     fs.writeFileSync(join(id, name), JSON.stringify(data, null, 2) + '\n', { flag: 'wx' })
-  put('package.json', {
+  const pkg = {
     name: 'studio-extension-' + id,
     ...(ui
       ? {
@@ -24,10 +25,69 @@ export function createExtension(id, ui = false) {
         }
       : {}),
     version: '1.0.0',
-    studio: { type: 'plugin', manifest: 'plugin.json' },
-  })
-  const meta = { id, type: 'plugin', version: '1.0.0', apiVersion: 1, title: id }
-  if (!ui) return put('plugin.json', meta)
+    studio: { id, type: 'plugin', apiVersion: 1, title: id },
+  }
+  if (!ui) return put('package.json', pkg)
+  if (ui === 'dom') {
+    const types = join(base, 'dist/plugin-types')
+    for (const entry of [
+      'sdk/core',
+      'sdk/dom',
+      'sdk/overlay',
+      'sdk/embed-runtime',
+      'sdk/preview',
+      'sdk/files',
+      'sdk/file-events',
+      'sdk/subscriptions',
+      'sdk/visibility',
+      'sdk/server',
+      'contracts/links',
+      'contracts/uri',
+    ]) {
+      const name = entry + (entry.startsWith('contracts/') ? '.d.mts' : '.d.ts')
+      fs.cpSync(join(types, name), join(id, 'types', name))
+    }
+    put('package.json', {
+      ...pkg,
+      type: 'module',
+      devDependencies: { typescript: pkg.devDependencies.typescript },
+      studio: {
+        ...pkg.studio,
+        adapter: 'dom',
+        entry: 'index.ts',
+        viewBundle: 'view.js',
+        contributes: { slots: [{ slot: 'dashboard.widgets', id, title: id, render: true }] },
+      },
+    })
+    put('tsconfig.json', {
+      compilerOptions: {
+        target: 'ES2022',
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        strict: true,
+        types: [],
+        paths: { '@studio/sdk': ['./types/sdk/core.d.ts'], '@studio/sdk/*': ['./types/sdk/*'] },
+      },
+      exclude: ['node_modules', 'build'],
+    })
+    fs.writeFileSync(
+      join(id, 'index.ts'),
+      `import type { View } from '@studio/sdk/dom'
+
+export default [{
+  slot: 'dashboard.widgets',
+  id: '${id}',
+  mount(element, { signal }) {
+    const button = document.createElement('button')
+    button.textContent = '${id}'
+    button.addEventListener('click', () => { button.textContent = 'Ready' }, { signal })
+    element.append(button)
+  }
+}] satisfies View[]
+`,
+    )
+    return
+  }
   fs.cpSync(join(base, 'dist/plugin-types'), join(id, 'types'), {
     recursive: true,
     filter: (path) => !path.endsWith('/services.d.ts'),
@@ -43,21 +103,26 @@ export function createExtension(id, ui = false) {
       skipLibCheck: false,
       paths: {
         '@studio/sdk/server': ['./types/sdk/server.d.ts'],
-        '@studio/sdk': ['./types/sdk/index.d.ts'],
+        '@studio/sdk/react': ['./types/sdk/index.d.ts'],
+        '@studio/sdk': ['./types/sdk/core.d.ts'],
+        '@studio/sdk/*': ['./types/sdk/*'],
         '@studio/ui': ['./types/ui/index.d.ts'],
       },
     },
     exclude: ['build', 'node_modules'],
   })
-  put('plugin.json', {
-    ...meta,
-    entry: 'index.tsx',
-    viewBundle: 'view.js',
-    contributes: { slots: [{ slot: 'shell.root', id, render: true }] },
+  put('package.json', {
+    ...pkg,
+    studio: {
+      ...pkg.studio,
+      entry: 'index.tsx',
+      viewBundle: 'view.js',
+      contributes: { slots: [{ slot: 'shell.root', id, render: true }] },
+    },
   })
   fs.writeFileSync(
     join(id, 'index.tsx'),
-    `import {useStudio} from '@studio/sdk'
+    `import {useStudio} from '@studio/sdk/react'
 import {Button} from '@studio/ui'
 
 function Shell() {
@@ -73,20 +138,22 @@ export default [{slot:'shell.root',id:'${id}',view:Shell}]
 
 export function manifest(dir, servers = []) {
   const pkg = json(join(dir, 'package.json'))
-  const meta = valid(json(join(dir, 'plugin.json')), 'plugin')
+  const meta = valid(packageMeta(pkg), 'plugin')
   check(
     pkg?.studio?.type === 'plugin' &&
-      pkg.studio.manifest === 'plugin.json' &&
+      !Object.hasOwn(pkg.studio, 'manifest') &&
       typeof pkg.name === 'string' &&
       pkg.name &&
       pkg.version === meta.version,
     'Package and manifest mismatch',
   )
+  check(meta.runtime !== 'server' || !servers.includes(meta.id), 'Workers cannot be in-process providers')
   installedFormat(meta, servers.includes(meta.id))
   check(
     servers.includes(meta.id) ||
+      meta.runtime === 'server' ||
       (!meta.server && !meta.provides?.some((s) => s.runtime === 'server')),
-    'Server services require a signed distribution binding',
+    'Use a signed distribution for this build path. For npm packages use runtime "host" with stu host use or runtime "server" with worker approval.',
   )
   check(!meta.requires?.includes(meta.id), 'Self dependency')
   check(meta.viewBundle || (!meta.entry && !viewAssets(meta).length), 'Missing viewBundle')
@@ -103,7 +170,8 @@ export function verifyArtifact(dir, servers = []) {
   const { meta, pkg } = manifest(dir, servers)
   const expected = new Set([
     'package.json',
-    'plugin.json',
+    ...(meta.runtime === 'server' ? [meta.server.entry] : []),
+    ...(meta.mount ? [meta.mount.entry] : []),
     ...resources(meta),
     ...(pkg.studio.chunks ?? []),
     ...(meta.viewStyles === true ? ['view.css'] : []),
@@ -176,16 +244,33 @@ export async function compileArtifact(dir, target, descriptor = manifest(dir), o
   }
   const studio = {
     type: 'plugin',
-    manifest: 'plugin.json',
     compiled: true,
     chunks: view?.chunks ?? [],
   }
-  put('package.json', JSON.stringify({ name: pkg.name, version: pkg.version, studio }))
   delete output.entry
   if (output.assets)
     output.assets = Object.fromEntries(viewAssets(meta).map((name) => [name, { entry: name }]))
   for (const name of new Set([meta.view, meta.viewScript, ...resources(meta)].filter(Boolean)))
     put(name, fs.readFileSync(sourceFile(dir, name)))
+  if (meta.runtime === 'server' || meta.mount) {
+    const entry = meta.mount?.entry ?? meta.server.entry
+    const { build } = await import('esbuild')
+    const bundle = await build({
+      absWorkingDir: dir,
+      entryPoints: [sourceFile(dir, entry)],
+      platform: 'node',
+      // Resolve host APIs in the installed worker, never bake the build machine's paths into packages.
+      external: ['esbuild', '@studio/sdk/server'],
+      bundle: true,
+      write: false,
+      format: 'esm',
+      target: 'node24',
+      banner: {
+        js: 'import {createRequire as __createRequire} from "node:module";const require=__createRequire(import.meta.url);',
+      },
+    })
+    put(entry, bundle.outputFiles[0].contents)
+  }
   if (activation && meta.host) {
     output.host = 'activation.js'
     put(output.host, activation)
@@ -196,7 +281,7 @@ export async function compileArtifact(dir, target, descriptor = manifest(dir), o
       const result = await build({
         entryPoints: [file],
         bundle: true,
-        platform: meta.runtime === 'native' ? 'node' : 'neutral',
+        platform: 'neutral',
         format: 'iife',
         globalName: 'studioModule',
         write: false,
@@ -209,6 +294,14 @@ export async function compileArtifact(dir, target, descriptor = manifest(dir), o
       output.lifecycle = { activate: 'activate', deactivate: 'deactivate' }
     } else put(meta.host, fs.readFileSync(file))
   }
-  put('plugin.json', JSON.stringify(output))
+  delete output.version
+  put(
+    'package.json',
+    JSON.stringify(
+      { name: pkg.name, version: pkg.version, studio: { ...output, ...studio } },
+      null,
+      2,
+    ),
+  )
   return { ...verifyArtifact(target, descriptor.servers), metafile: view?.metafile }
 }

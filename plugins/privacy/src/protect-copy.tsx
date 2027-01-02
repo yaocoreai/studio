@@ -1,17 +1,52 @@
-import { useKeybinding } from '@studio/sdk'
-import { usePublicAction } from '@studio/sdk'
+import { useKeybinding } from '@studio/sdk/react'
+import { usePublicAction } from '@studio/sdk/react'
 import { ProtectFields } from './fields'
 import { useState } from 'react'
-import { InlineMessage, DialogActions, Modal } from '@studio/ui'
-import { useCommand, useData, useStudio, type Item } from '@studio/sdk'
+import type { ProjectContext } from './selection'
+import { Button, LoadingState, EmptyState, ErrorState, InlineMessage, DialogActions, Modal } from '@studio/ui'
+import { useCommand, useData, useStudio, type Item } from '@studio/sdk/react'
 import { useAccess } from './access'
 import { Vault } from './vault'
 import { request } from './request'
+
+type Operation = 'encrypt' | 'decrypt' | 'redact'
+type Row = { item: Item; operations: Operation[]; owner: string }
+const labels = { encrypt: 'Encrypt file', decrypt: 'Decrypt file', redact: 'Redact fields' }
+
+function ProjectPicker({ root, close, select }: {
+  root: Item
+  close: () => void
+  select: (row: Row, operation: Operation) => void
+}) {
+  const { data, error } = useData<Row[]>((signal) =>
+    request('projectTargets', { project: { path: root.path, type: root.projectType??(root.dir?'directory':'file') } }, undefined, signal),
+    [root.path, root.projectType])
+  return (
+    <Modal title="Privacy" open onOpenChange={open => { if (!open) close() }}>
+      <div className="scroll space-y-3 p-5">
+        <strong>{root.name}</strong>
+        {error ? <ErrorState>{error}</ErrorState> : !data ? <LoadingState>Reading…</LoadingState> :
+          !data.length ? <EmptyState>No files found</EmptyState> : data.map(row => (
+            <div key={row.item.path} className="space-y-1">
+              <p className="break-all">{root.dir?row.item.path.slice(root.path.length + 1):root.name}</p>
+              <div className="flex flex-wrap gap-2">
+                {row.operations.map(op => (
+                  <Button key={op} variant="outline" onClick={() => select(row, op)}>{labels[op]}</Button>
+                ))}
+              </div>
+            </div>
+          ))}
+      </div>
+    </Modal>
+  )
+}
 
 export function ProtectCopy() {
   const [item, choose] = useState<Item>(),
     [busy, wait] = useState(false),
     [error, fail] = useState('')
+  const [root, pick] = useState<Item>()
+  const [project, bind] = useState<ProjectContext>()
   const s = useStudio()
   const access = useAccess()
   const [operation, mode] = useState('encrypt')
@@ -21,19 +56,22 @@ export function ProtectCopy() {
     async () =>
       item && access && !fields
         ? request(decrypt ? 'inspectEncrypted' : 'inspectSource', {
+            project,
             path: item.path,
             token: access.token,
           })
         : undefined,
     [item?.path, access?.token, operation],
   )
-  function start(target: Item, action: 'encrypt' | 'decrypt' | 'fields') {
+  function start(target: Item, action: 'encrypt' | 'decrypt' | 'fields', context?: ProjectContext) {
     if (item || busy || !target?.path || target.dir || target.blocked) return false
     if (s.readonly || s.state['dirty:' + target.path]) {
       s.notice(s.readonly ? "Read-only window" : "Save the file first", 'warning')
       return false
     }
     if (action === 'decrypt' ? !target.guarded : target.readOnly || target.guarded) return false
+    bind(context)
+    pick(undefined)
     mode(action)
     fail('')
     choose(target)
@@ -61,6 +99,17 @@ export function ProtectCopy() {
   useCommand('privacy.protect', (item) => start(item, 'encrypt'))
   useCommand('privacy.decrypt', (item) => start(item, 'decrypt'))
   useCommand('privacy.fields', (item) => start(item, 'fields'))
+  function openProject(target: Item) {
+    if (busy || item || s.readonly || target?.resourceCapabilities?.['privacy.resource']?.version !== 1 ||
+        target.path.startsWith('studio://')) return false
+    pick(target)
+    return true
+  }
+  useCommand('privacy.resource', openProject)
+  usePublicAction('privacy.open-project', ({ item }) => openProject(item))
+  if (root) return <ProjectPicker root={root} close={() => pick(undefined)}
+    select={(row, op) => start(row.item, op === 'redact' ? 'fields' : op,
+      { path: root.path, type: root.projectType??(root.dir?'directory':'file'), owner: row.owner })} />
   if (!item) return null
   return (
     <Modal
@@ -82,7 +131,7 @@ export function ProtectCopy() {
         )}
         {problem && <p>{problem}</p>}
         {access && fields ? (
-          <ProtectFields item={item} token={access.token} done={() => choose(undefined)} />
+          <ProtectFields project={project} item={item} token={access.token} done={() => choose(undefined)} />
         ) : access ? (
           <DialogActions
             confirm={decrypt ? "Confirm file decryption" : "Confirm file encryption"}
@@ -96,6 +145,7 @@ export function ProtectCopy() {
                   id: source.id,
                   target: source.target,
                   revision: source.revision,
+                  project,
                   path: item.path,
                   token: access.token,
                   confirmed: true,

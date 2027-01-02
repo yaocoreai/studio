@@ -1,4 +1,4 @@
-import { definePlugin, Slot } from '@studio/sdk'
+import { definePlugin, Slot } from '@studio/sdk/react'
 import { Button } from '@studio/ui'
 import { useState } from 'react'
 function Bridge() {

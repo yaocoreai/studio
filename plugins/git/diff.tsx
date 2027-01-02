@@ -1,6 +1,6 @@
 import { VirtualRows } from './virtual'
 import { useMemo, useState } from 'react'
-import { LoadingState, InlineMessage, Button } from '@studio/ui'
+import { EmptyState, LoadingState, InlineMessage, Button } from '@studio/ui'
 import type { Label } from './languages/messages'
 
 type Line = [number, number, string, boolean?]
@@ -80,7 +80,7 @@ export function Diff({
         {t('denied')}
       </InlineMessage>
     )
-  if (!lines.length) return <p className="git-notice">{t('empty')}</p>
+  if (!lines.length) return <EmptyState compact>{t('empty')}</EmptyState>
   function cell(line?: Line, side?: 0 | 1) {
     if (!line) return <div />
     const [a, b, text] = line

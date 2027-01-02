@@ -1,4 +1,4 @@
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 import * as React from 'react'
 
 import { cn } from './cn'

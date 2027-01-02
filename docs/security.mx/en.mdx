@@ -1,0 +1,114 @@
+# Permissions and trust
+
+[Architecture](../architecture.mx/en.md)
+
+## Plugin authorization and encryption
+
+Local trust receipts for project plugins bind the installation directory, ID, digest, package name, registry, local build flag and grants. Automatically discovered project plugins with older receipts need renewed approval. Grants must be a subset of manifest permissions. Preview cannot read or write installed plugin storage. Revoking an operation also cancels its pending approval. Provider shutdown or replacement clears pending and active grants.
+
+Compiled views call the privacy provider through the registry. Use `useAuthorization()` for grants, `useEncryption()` for the installation's own data, `useSecrets()` for credentials and `usePrivacy()` for built-in checks, masking and protection dialogs. Store only ciphertext in ordinary plugin storage for protected data. Moving storage does not move vault keys or secrets. Uninstall retains encrypted data. Losing the vault makes ciphertext unrecoverable.
+
+```json
+{
+  "services": ["pluginStorage"],
+  "permissions": ["privacy.authorize.run", "privacy.encrypt.run", "privacy.decrypt.run"],
+  "consumes": ["privacy.prepare-grant", "privacy.approve-grant", "privacy.grant-status", "privacy.revoke-grant", "privacy.encrypt", "privacy.decrypt"]
+}
+```
+
+```tsx
+const auth = useAuthorization()
+const encryption = useEncryption()
+const data = pluginStorage(useStudio(), 'data')
+
+async function saveDraft(text: string) {
+  const old = await data.read('draft')
+  if (!await auth.request('encrypt')) return
+  await data.write('draft', await encryption.encrypt(text), old?.revision ?? null)
+}
+
+async function openDraft() {
+  const row = await data.read('draft')
+  if (typeof row?.value === 'string' && await auth.request('decrypt'))
+    return encryption.decrypt(row.value)
+}
+```
+
+Request from a user gesture. Default `once` expires after two minutes and is consumed on the first attempt. Alternatives are `{mode:'timed', minutes:5}` (1–60) and `{mode:'session'}` (until lock). Grants bind to this explorer server, installation, generation and operation across its views. Lock, expiry, deactivation, replacement and restart invalidate access. Cancellation returns false. Missing services, read-only mode, preview and unauthorized requests fail closed. Never fall back to plaintext. Privacy settings show revocation controls, usage and up to 100 in-memory audit events. Decryption returns the plugin's own data to that plugin. Revocation cannot recall returned data. No vault session, protected explorer plaintext, private rules or other installation's data is granted.
+
+Declare each service in consumes. Encrypt JSON or Uint8Array up to 1 MiB including the type byte. Base64 ciphertext must still fit the ordinary 1 MiB record limit when stored. For explorer files use `usePrivacy().openProtection(path)` with `privacy.open-protection`, `privacy.dialogs.run` and `read`.
+
+Request `secret-has`, `secret-set` and `secret-remove` separately and consume the corresponding services such as `privacy.secret-has`. Checking needs `privacy.secrets.read`. Changes require `privacy.secrets.write`. Use `inspect(key)` for existence and revision, `set(key,value)` to create, `set(key,value,revision)` to update and `remove(key,revision)` to delete. Recheck after conflicts. Limit 64 KiB each and 1024 entries per installation. No credential plaintext is returned.
+
+Declare custom scopes in `contributes.authorizations`, e.g. `[{"id":"export","title":"Export report"}]`, and consume `privacy.consume-grant`. After `auth.request('export')`, call `auth.consume('export')` immediately before the custom operation. The business plugin must enforce this check. It grants no host file access. Never treat `status()` as proof.
+
+## Installation approval and host access
+
+Manage activation and removal for the extensions in the selected distribution. Dependency checks apply. Settings keeps the active layout. Removing the last layout requires explicit headless confirmation in the CLI. Mandatory file checks remain active when the protection view is disabled.
+
+Review the source, permissions, digest and environment in the workbench for connected single-package installs. Use the local terminal for offline installation, updates and restoration. Approve through the selected identity provider. CLI commands display readable English output by default, including dry runs. Add `--json` for one JSON result on stdout. Interactive approval and background progress use stderr. Guide bodies and file content retain their original language. MCP always uses JSON-RPC. Credential input is hidden. The default provider uses system authentication independently of the vault. The `--yes` flag cannot replace authentication. Use `studio --safe-mode` for global verifier diagnostics. With a working distribution and access to the selected verifier, use `studio --safe-mode restore` to authenticate and restore the disabled or removed global verifier.
+
+Use `runtime: "server"`, `server.entry` and `system.native.run` for a plugin backend that runs local tools. Git and Sitenera use the same Server Worker API as independent packages. Workers run in a separate process with the OS user's file, network and process privileges. Only approve code and dependencies you trust. Studio denies worker execution in read-only and detached sessions and on Windows. Verified distribution workers inherit their installation trust. Project npm workers also need approval for the specific folder and build.
+
+Set `replaces` to the original provider ID for an ordinary view with the same slot and contribution ID. Set a host service’s `visibility` to `private` to restrict it to the owner. Private services cannot be exposed to CLI, MCP or other extensions.
+
+On macOS run `studio distribution app release --output Product.app --public-key public.pem` with an independent trusted public key to create a locally signed app including its runtime. Set `product.icon` to an icns file alongside the manifest. Signed workers run outside the application process after artifact verification. Public distribution requires platform signing and notarization.
+
+## Worker execution permissions
+
+The trusted layout needs `install.approve`, `manage`, `installReview` and `workerTrust`. Under Execution permissions, revoke a build to stop its worker and block further calls. Other sessions check the block before requests and retire running workers. Restoration requires verification and cannot grant installation or folder trust. The decision is bound to the package, source, version, permissions, execution mode and artifact digest. Distribution decisions apply across folders. Project decisions include the folder and installation scope.
+
+## Project privacy
+
+In Explorer, right-click a supported project and choose **Privacy**. Review one file at a time. CX allows field redaction on direct Markdown and MDX files. Its structural index.json is excluded from whole-file encryption. Direct MX children use their own rules. MX permits all three actions on direct Markdown and MDX files. Encrypted versions are unavailable to ordinary readers until decrypted. Other assets and subdirectories remain untouched.
+
+Declare optional `resourceCapabilities["privacy.resource"]` on project.types with version 1 and an options object. Omit it to hide the project action. Each version 1 rule chooses either exact names or lowercase extensions. Optional exclude removes names case-insensitively from that rule only. Matching rules add their operations together. Omit an operation to disable it. Only direct files participate. Optional children lists resolved owner:id types allowed to contribute their own rules one level down, without inheritance. Each list accepts up to 64 entries. Use an empty rules array only with children.
+
+The provider resolves active declarations again before preview and confirmation. It retains control of file checks, eligible text formats, review, vault sessions, revisions and writes. No plugin callback receives plaintext or keys. This describes project actions only. Opening a file independently still uses the ordinary file commands. A declaration grants no access and does not replace access controls.
+
+```json
+{
+  "slot": "project.types",
+  "id": "book",
+  "match": {
+    "dir": true,
+    "extensions": [
+      ".book"
+    ]
+  },
+  "resourceCapabilities": {
+    "privacy.resource": {
+      "version": 1,
+      "options": {
+        "rules": [
+          {
+            "names": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact"
+            ]
+          },
+          {
+            "extensions": [
+              ".md",
+              ".mdx"
+            ],
+            "exclude": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact",
+              "encrypt",
+              "decrypt"
+            ]
+          }
+        ],
+        "children": [
+          "multilingual:mx"
+        ]
+      }
+    }
+  }
+}
+```

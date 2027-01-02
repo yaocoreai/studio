@@ -16,7 +16,7 @@ func stop(_ reason: String) -> Never {
 if CommandLine.arguments.count == 4 && CommandLine.arguments[2] == "open" {
   let document = URL(fileURLWithPath:CommandLine.arguments[3])
   let config = NSWorkspace.OpenConfiguration()
-  config.activates = false
+  config.activates = true
   config.addsToRecentItems = false
   config.promptsUserIfNeeded = false
   config.createsNewApplicationInstance = true

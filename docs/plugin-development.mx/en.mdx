@@ -1,0 +1,445 @@
+# Studio plugin development handbook
+
+[Architecture and entry points](../architecture.mx/en.md)
+
+Run `studio extension list --sources --json` to find existing project plugins before creating one. The commands `studio extension create inspector`, `studio extension dev inspector` and `studio extension deploy inspector` default to the project. Use `--global` for personal plugins or `--standalone` with create and dev for independent packages. Edit the generated skill/SKILL.md. Review source and dependencies before installing them in the returned source directory. Share source and the package lock with teammates. Use `npm ci` in a reviewed checkout. Preview or deploy with `--dry-run` first. Interactive approval trusts the build. Automation requires explicit `--yes` after review. The open folder picks up deployed changes. Check `studio extension info inspector --local --json` and `studio extension skill inspector`.
+
+[Simplified Chinese](zh-CN.mdx) · [User guide](../guide.mx/en.mdx) · [Runtime contracts](../runtime.mx/en.mdx) · [Studio](../../README.md)
+
+Build a local `hello-card` plugin. Open a folder named `Demo.hello-card`, edit its `index.md`, and see a live character count. Saving checks the file revision. The example uses public interfaces throughout.
+
+[Create a project](#create-a-project) · [Add a character count](#add-a-character-count) · [Preview and deploy](#preview-and-deploy) · [Test and troubleshoot](#test-and-troubleshoot)
+
+
+Repeat `studio .` or `npm run dev` to reuse a compatible folder service. The second command prints its URL and exits. Development and regular launches stay separate. Use `studio status --all --json` to list instances and `-p PORT` to select one. Use `-w DIR` to choose the workspace. Read-only mode, explicit environments and port choices constrain reuse. A single-file launch stays independent.
+
+For Codex, run `studio open "docs/report.md" --no-open --json`. Open `resources[0].url` in the built-in browser and check the rendered document. The top-level `url` points to the workspace. This starts a missing service without launching the system browser or changing existing tabs. A ready link confirms path validation only. Links are local to the running instance, expire on restart or eviction and recheck access when visited. Request a fresh link if necessary. Omit `--no-open` to open or focus a tab in the existing workbench.
+
+For a project plugin, review the dry run and run `studio extension deploy ID --yes --json`. For preview only, use `studio extension dev ID --yes --json`. Use the plugin ID from the same installation as the open writable folder. Trusted ordinary local builds run automatically. Only request review if the workbench prompts. Wait for the command to finish. Never request passwords or codes in chat. A Mac app window works without a terminal. One preview lasts until replacement, deployment of that ID or shutdown. Open its URL and select its port with `-p PORT`. Use `studio open PATH --verify --json` for one resource at a time. Compare verification.viewer with `studio extension resolve PATH --json`. Test interactions separately.
+
+The workbench also handles single-package `studio extension install PACKAGE --local --yes`. Check the target scope before approving. A signed product uses its own trust boundary. Custom environments, collections, recovery and offline CLI operations retain terminal verification. Only a distribution view with the exclusive `install.approve` grant, the `installReview` service and management permission can claim a request. The workbench accepts one request at a time for up to two minutes. Cancellation, a changed source, a disconnected caller, an expired request or a replaced reviewer prevents approval. The verifier checks the approved package and configured factors separately from any unlocked workbench session.
+
+## Create a project
+
+Use Node.js 24 or newer and the installed Studio CLI. Run these commands in a macOS or Linux shell with fictional files. Stay in the new `card-lab` folder until the packaging step.
+
+```sh
+studio --version
+mkdir card-lab
+cd card-lab
+SOURCE=$(studio extension create hello-card --local --json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).source")
+printf '%s\n' "$SOURCE"
+(cd "$SOURCE" && npm install)
+mkdir Demo.hello-card
+printf '# Demo\n' > Demo.hello-card/index.md
+```
+
+Edit the source in `$SOURCE`, inside the user environment for this project. Run preview and deployment commands from `card-lab`.
+
+- **package.json** defines the package name, version, dependencies and scripts. Its `studio` object contains the plugin ID (`studio.id` is `hello-card`), entry points, permissions, services and contributions.
+- **index.tsx** contains the `Project` view and the `Editor` component. Edit this source. The build generates `view.js`.
+- **types/** contains public declarations. Follow a symbol to its definition to inspect arguments and return values.
+
+### What happens when a folder opens
+
+The default plugins are `layout`, `dashboard`, `explorer`, `authorization`, `privacy-contract`, `resource-contract`, `privacy`, `files`, `web-contract`, `service-contract`, `proxy`, `web-preview`, `canvas`, `multilingual`, `mdx`, `git`, `sitenera`, `local-fs`, `language-de`, `language-en`, `language-ja`, `language-ko`, `language-zh-cn`, `theme-zinc`. Core exposes one root slot, `shell.root`. The layout mounts the workbench. The CLI and background services remain available without a layout.
+
+For approved uploads, declare `privacy.prepare-transfer`, `privacy.request-transfer` and `privacy.approve-grant` with write, `privacy.authorize.run` and `privacy.bearer.run`. Request a separate grant for each HTTPS base. Never forward bearer headers to signed URLs.
+
+Explorer supplies project and resource slots. Trace the generated `contributes.slots` array to see how recognition, creation and rendering work independently.
+
+1. `project.types` uses `match.dir` and `match.extensions` to recognize directories ending in `.hello-card`. An ordinary directory remains browsable without a matching plugin.
+2. `project.templates` contributes a creation option. Existing folders do not acquire template files automatically, so the example creates `index.md` explicitly.
+3. `resource.views` registers the viewer. The entry uses `definePlugin` to map contributions in manifest order, attaching components to renderable rows. The host checks identity, activation, services and permissions. The file service enforces filters and revisions.
+
+For a welcome card, inspect `dashboard.widgets`. For a settings page, inspect `settings.content`. A single-file viewer can contribute to `resource.views` with `match.dir` set to `false`. All three can use the existing layout.
+
+## Add a character count
+
+Find `Editor` in the generated `index.tsx`. Insert this JSX immediately after the closing `Textarea` tag, before the error message.
+
+```tsx
+<small>
+  {'Characters'}
+  {' · '}
+  {Array.from(text).length}
+</small>
+```
+
+The count uses the current draft and requires no additional file read or permission. It counts Unicode code points including line breaks. Combined emoji can count as several code points. Replace the contents with `ABC` without a newline. The count should immediately read 3 and remain 3 after saving and reopening.
+
+### Protect concurrent edits
+
+The `Project` component calls `projectFiles(studio, item.path).read(entry, signal)`. Keep the returned text, editability and revision inside the view. These lines illustrate the generated save routine. Keep its error handling and busy state.
+
+```tsx
+const result = await projectFiles(studio, item.path).save(entry, text, saved.revision)
+const filtered = result.text ?? text
+commit({ ...saved, text: filtered, revision: result.revision })
+edit(current => current === text ? filtered : current)
+```
+
+The last line preserves edits made while the save was pending. On conflict, retain the draft and let the user inspect the newer file. Stop on read-only, protected or denied writes. Never drop the revision to force a retry. Keep decrypted content, keys and credentials out of caches and logs.
+
+### Request only the capabilities you use
+
+- Listing needs the `read` permission and `list` service. Reading text needs the `read` service. Saving needs the `write` permission and `save` service.
+- Declare `watch` to subscribe to changes. Read again under current permissions. In effect cleanup, unsubscribe, abort requests, clear timers and revoke object URLs.
+- `pluginStorage` offers private `config`, `cache` and `data` areas. Declare the service to read and write your own records. Optional caches can use memory when private storage is unavailable during preview.
+- Service providers declare `provides` and their input and output contracts. Callers declare `consumes`. Disable dependent actions when a provider is inactive. Never import another plugin's internal source or inspect its DOM.
+
+### Interaction and guides
+
+Import `Button`, `IconButton`, `SelectField`, `DialogForm` and `InlineMessage` from `@studio/ui`. Declare shortcuts in `contributes.keybindings`, qualify commands with the plugin ID and bind them with `useKeybinding` in the mounted view. Group settings with `PreferenceGroup` and `PreferenceRow`.
+
+Set `tone` on `InlineMessage` or `Alert` for shared icons and theme colors. Use `info`, `pending`, `success`, `warning`, `error`, `cancelled` or `paused`. Include descriptive text and choose the `InlineMessage` kind by announcement urgency.
+
+Use `watchDirectoryChanges(paths, invalidate)` for direct changes in up to 16 authorized directories, including project metadata outside the index. Declare the watch service and read permission. Notifications omit child names and contents. Invalid and denied paths cannot subscribe. Call the returned cleanup function on hide or unmount.
+
+In extension settings, look for Developer interfaces followed by AI guide. The latter requires an enabled extension with a guide. Declare the entry in `skill` and translations or subguides in `resources`. Let the user choose what to include in project instructions.
+
+```sh
+studio docs interfaces explorer --json
+studio docs sdk projectFiles --json
+studio docs ui Button --json
+studio docs keybindings --json
+studio extension skill studio/development.md
+studio extension skill studio/skill.md
+```
+
+
+Call `projectFiles(studio, item.path).list('', signal, { metadata: true })` for optional regular file fields `size` (bytes), `modified` and `created` (Unix milliseconds) in one listing. This requires the `read` permission and `list` service without exposing the workbench root. The default listing omits these fields, as do directories, protected entries and links. Creation time may be unavailable. Use file revisions for writes.
+
+## Overlays across views
+
+A replacement layout mounts one `OverlayHost`, its `PromptHost`, the notification host and the declared overlay slot. In the default layout, declare `layout.open-settings` to open preferences. Pass `{fileRule: 'hiddenFiles'}` to focus a file rule. Unknown fields are rejected. The action does not change settings.
+
+All callers of `GlobalPrompt`, including bundled plugins, declare the provider action in `studio.consumes` (default `layout.show-prompt`). The host supplies the caller identity. Command grants cannot replace this declaration. Only the provider opens an external HTTP(S) link after confirmation.
+
+The framework connects registered views. Use local `Modal`, `Sheet`, `ConfirmDialog` and menus for interactions within a view. Use `GlobalPrompt` for workbench decisions. Pair `useOverlayLauncher` with `useOverlayForm` in a same-plugin `layout.overlay` view for complex forms. Give nested forms separate actions. Each form accepts one request at a time and rejects overlap with `VIEW_BUSY`. Closing a child preserves the parent draft.
+
+Place the trigger and panel in separate views of the same plugin. Declare the panel in `layout.overlay` with `surface: "overlay"` and `render: true`. Pair them by a plugin-qualified name. No command grants are required. The framework maps coordinates across frames including scrolling, borders and positive axis-aligned scaling. Removing the anchor or moving it outside the viewport closes the panel.
+
+```tsx
+import { useWorkbenchPopover } from '@studio/sdk/react'
+import { Button, WorkbenchPopover } from '@studio/ui'
+
+function Trigger() {
+  const open = useWorkbenchPopover('example.details')
+  return <Button onClick={e => open(e.currentTarget)}>Details</Button>
+}
+
+function Panel() {
+  return <WorkbenchPopover command="example.details" label="Details">
+    {close => <Button onClick={close}>Close</Button>}
+  </WorkbenchPopover>
+}
+```
+
+Independent applications opt in. Import `StudioEmbed` from `@studio/sdk/react` with an exact HTTP(S) origin and minimal capabilities. DOM hosts call `bindStudioEmbed(frame, origin, capabilities)` and invoke its disposer on unmount. Each independent boundary must opt in. Only capabilities allowed at every hop pass through. Do not enable this for arbitrary websites, opaque sandboxes or verification screens.
+
+```tsx
+<StudioEmbed title="Palette" src="https://app.example/palette"
+  origin="https://app.example" capabilities={['notice', 'choose']} />
+```
+
+### Automatic embed runtime
+
+Web Preview loads the public runtime before the compiled entry. For another application you control, serve the JavaScript returned by `embedRuntimeScript()` from `@studio/sdk/server` under your existing script policy, before application code. A browser bundle can instead call `installEmbedRuntime()` from `@studio/sdk/dom` once. Do not rewrite user files, inject into unrelated sites or weaken CSP. `StudioEmbed` negotiates with participating pages by default. Set `runtime="off"` for passive content.
+
+A nested document can delegate to a particular child without writing message listeners.
+
+```html
+<iframe src="https://picker.example/app" data-studio-origin="https://picker.example"
+  data-studio-capabilities="choose notice" data-studio-environment></iframe>
+```
+
+Load the runtime in each participating document. Inspect `window.studioEmbed?.state`, subscribe with `useEmbedRuntime()` in React or read `getEmbedRuntime()?.state` in DOM code. Wait for `available` before using `window.studioEmbed.ui`. The capability list is the intersection across boundaries. Set `environment` on the host and opt in at each hop to expose theme and locale as hints. The application chooses how to apply them.
+
+For standalone React apps mount one `OverlayHost` for local structured requests. `useNotice`, `ActionTooltip`, flat enabled `MoreMenu` choices and simple non-destructive text `ConfirmDialog` with the standard Confirm action support delegation. Rich forms, custom actions and nested menus stay local. Use a declared view for a separate full application surface. Never use these presentation results for trusted authorization. For an explicit connection the following lower-level API remains available.
+
+```ts
+import { connectStudio } from '@studio/sdk/dom'
+const ui = connectStudio()
+const index = await ui.choose(trigger, 'Color', ['Blue', 'Green'])
+if (index !== null) await ui.notice('Selected')
+```
+
+Pass an exact parent origin to `connectStudio` if automatic detection is unavailable. Choices resolve to a zero-based index or `null` on cancellation. `confirm(text, signal?)` returns a boolean. Abort the signal to close `hint(element, text, signal)`. Send display-safe text only. Handle `PERMISSION_DENIED`, `VIEW_UNAVAILABLE`, `INVALID_INPUT` and `VIEW_BUSY`. Keep local interactions available outside Studio. Never treat refusal or timeout as consent. The interface transfers no files, commands, grants, HTML or scripts.
+
+For two-way communication with your own preview document use `usePreviewChannel` from `@studio/sdk/react`. Call `open(event.currentTarget)` on iframe load and use `send` for application data. DOM hosts use `openPreviewChannel` from `@studio/sdk/dom` and call `close()` on disposal. Preview scripts use `connectPreview`. Specify the exact HTTP(S) origin. Only isolated data HTML or sandboxed srcdoc may omit it. Remount when replacing opaque content. Channels grant no workbench authority. Validate application messages and permissions in the plugin.
+
+## Transient notifications
+
+Send brief action results to the active layout through the public React SDK. A copy operation can call `studio.notice(t('Copied'), 'success')` after it succeeds, where `studio` is returned by `useStudio()` and `t` by `useTranslation()`. Use `info`, `success`, `warning` or `error`. For automatic saves use `useSaveNotice()` from `@studio/ui` and call `saved(message, true)` after the write completes.
+
+Keep input errors beside their fields, retry actions beside failed content, and progress, conflicts and access warnings visible until resolved. Use `InlineMessage` or `Alert` for these cases. Never put credentials, protected content or raw service replies in a notification.
+
+Only the layout mounts `NoticeHost` from `@studio/ui`. Pass the current value returned by `useNotice()`. Its optional `position` accepts `top-center` (default), `top-right` or `bottom-right`. In Components, search for `NoticeHost` to try the four tones.
+
+## UI design patterns
+
+Enable **Settings → Appearance → Show components**. In **Components → Design patterns**, open a card title for a live preview, its source and the public APIs it uses. Search for the example names below. They are local React examples, not exports of `@studio/ui`. Reset a card to restore its sample data.
+
+### SettingsExample
+
+For a `settings.content` view, place related controls in one `PreferenceGroup`. Describe scope in the group `description`. It moves below the heading when space is tight. Reserve `footer` for a footnote. Put a field's explanation in `PreferenceRow.description` and its control on the right. Match `htmlFor` to the input ID. Use `PreferenceSwitch` for a boolean, `compact` for dense rows and `Disclosure` for optional details.
+
+```tsx
+import { useState } from 'react'
+import { Button, Disclosure, PreferenceGroup, PreferenceRow, PreferenceSwitch, useLabels } from '@studio/ui'
+
+export default function SettingsExample() {
+  const t = useLabels()
+  const [wrap, setWrap] = useState(true)
+  return (
+    <div className="w-full min-w-0">
+      <PreferenceGroup title={t('Editor')} description={t('Changes affect only this preview.')}>
+        <PreferenceSwitch label={t('Wrap lines')} value={wrap} onChange={setWrap} />
+        <PreferenceRow label={t('Preview')} description={t('Restore the default line wrapping.')}>
+          <Button variant="outline" disabled={wrap} onClick={() => setWrap(true)}>
+            {t('Reset')}
+          </Button>
+        </PreferenceRow>
+        <Disclosure title={t('Sample')} defaultOpen>
+          <div className={wrap ? 'wrap-anywhere' : 'overflow-x-auto whitespace-nowrap'}>
+            {t('Open a file or project to see it here.')} — Atlas / Birch / Cedar / Delta / Echo / Fern
+          </div>
+        </Disclosure>
+      </PreferenceGroup>
+    </div>
+  )
+}
+```
+
+Toggle wrapping, narrow the preview and reset the setting. The example stores state in memory. In a real plugin, wire the control to declared settings, honor write permissions and show a failed save beside the field. Translate visible labels through language resources.
+
+### ResultsExample
+
+Search for Z, clear the query, then simulate a failure and retry. Keep the query during recovery. Show `LoadingState` while waiting, `ErrorState` with a recovery action on failure and `EmptyState` only after a successful empty result. Cancel timers, requests and subscriptions on unmount. A missing optional provider can use an explanation with a disabled action.
+
+Use `ViewState` for a whole region. Choose `empty`, `info`, `loading`, `success`, `warning` or `error`. Set `title`, `description`, `icon` and `action` as needed. The default layout stacks content. `size="compact"` pairs text and an icon in a small panel. `size="inline"` fits a row. Keep field feedback near its control with `InlineMessage` and choose `status` for routine updates or `alert` for urgent errors. Include text even when color indicates status.
+
+Use `TagInput` for comma-separated names. Bind `value` and `onChange` to a string draft, including unfinished input. Enter, commas and multiline paste create tags. Validate the whole draft before saving.
+
+### ActionsExample
+
+For local dropdowns, `MoreMenu` accepts `side` and `align`. In a short settings frame, use `side="left" align="start"` on a right-aligned trigger so the menu can use the frame height.
+
+Edit the sample name, save, then cancel deletion. Use `Button` with `primary` for the main action, `outline` for independent actions such as Test or Reset, and `ghost` for grouped toolbar actions. The default is `ghost`, so choose the variant explicitly for standalone actions. Give `IconButton` an accessible label and use `ActionTooltip` for extra context. Use `danger` for deletion and `ConfirmDialog` with `destructive` to explain the consequence before committing it. Use `MoreMenu` for contextual commands. Keep dialogs and notifications in the shared UI. Use `<Button variant="outline" wrap>` for long translated labels in narrow rows.
+
+### Layout review
+
+Use the kit's Zinc theme and native semantics for media and drawings. Let controls supply their own borders, focus rings and spacing. For custom compositions, start with 4 px between label and description, 8 px between related elements, 12–16 px inside containers and 24 px between groups. Avoid stacking padding around compact states.
+
+Check both themes, long translations and a 390 px viewport. Tab through the controls, activate with the keyboard, dismiss dialogs with Escape and check focus returns. Verify the actions are recognizable without hovering. Exercise empty, busy, failed, read-only and missing-provider cases. Inspect the installed signatures with `studio docs ui PreferenceGroup --json` and `studio docs ui ViewState --json`.
+
+## Preview and deploy
+
+Review the manifest, dependencies and target paths. A dry run does not build code. Use `--yes` only after reviewing the source. Preview has real access to the practice folder.
+
+```sh
+studio extension dev hello-card --local --dry-run
+studio extension dev hello-card --local --yes
+```
+
+Open `Demo.hello-card` in the preview. Test the counter and save, then press `Ctrl+C` to stop. You can stop here if you only need a preview.
+
+```sh
+studio extension deploy hello-card --local --dry-run
+studio extension deploy hello-card --local --yes
+studio extension info hello-card --local
+studio .
+```
+
+Review the installation source, permissions, digest and environment. Authenticate with the selected system or custom method. The `--yes` flag cannot substitute for authentication. Commands print readable English by default. Use `--json` for structured stdout.
+
+`npm run dev` prints the local URL without opening a browser. Press Ctrl+C to stop the server. Closing a browser tab leaves the terminal session running. If npm exits unexpectedly, the launcher stops its build and server children. Source changes use filesystem notifications with a 30-second reconciliation scan. When notifications are unavailable the launcher falls back to polling.
+
+Run `studio extension store list` to see package sizes in bytes, installation and rollback references, and reclaimable space. Preview with `studio extension store prune --dry-run`, then run `studio extension store prune` to remove unused packages. All three commands support `--json`. Cleanup is manual. Disabled installations and available rollback snapshots retain packages, including after uninstall.
+
+Studio registers environments in `~/.studio/store-index.json` before publishing packages. Prune rechecks the global environment, registered lock files and rollback snapshots under a shared writer lock. It skips untracked packages and stops on invalid indexes, unverifiable volumes or damaged packages. Open moved or copied projects in writable mode before pruning. Studio cannot discover copies it has never opened.
+
+### Package for another user
+
+Package from the source directory. Check the archive for credentials, test files and unnecessary assets.
+
+Use an interactive local terminal for installation. `--yes` confirms the plan. When authorization is required, authenticate through the selected verifier.
+
+```sh
+cd "$SOURCE"
+npm run typecheck
+studio extension build .
+studio extension verify .
+studio extension pack .
+```
+
+Copy the archive into another temporary project and run `studio extension install ./hello-card-1.0.0.tgz --local` there. Use the actual filename printed by the CLI. Confirm the installed plugin opens a sample without access to the development source.
+
+## Test and troubleshoot
+
+- **The project appears as an ordinary folder.** Run `studio extension list --local` from the practice root. Check activation, the suffix, `project.types` and the launch directory.
+- **The project has an icon but no editor.** Check the `resource.views` match, export order, file type mappings and the presence of `index.md`.
+- **Saving fails.** Change the practice file in another editor and try saving a stale draft. Expect a conflict with the draft intact. Launch with `studio . --readonly` and check that the file remains unchanged.
+- **The old view persists.** Check the development source, deploy again and inspect `studio extension info hello-card --local --json`. Before rolling back, inspect available versions with `studio extension rollback hello-card --local --dry-run`.
+- **An action still fires after disabling the plugin.** Review subscription and shortcut cleanup. After reactivation, each action should fire once. Check toolbars, scrolling and error messages in a narrow window.
+
+Continue with the [feature guide](../features.mx/en.mdx) and [runtime contracts](../runtime.mx/en.mdx).
+
+
+Choose D at the first interactive folder prompt, or enable Trust local plugin builds in the workbench guide preview. Y enables the guide alone. Workbench settings support parent directory grants for local plugin builds. Local builds run with your OS privileges. Trust only reviewed locations. A folder decision overrides inherited trust. Workers, global packages and third-party packages still need review. Trust does not unlock private data.
+
+A distribution server may expose a project service to CLI and MCP with a required relative project field and read or write effect. The host verifies active ownership, project paths, schemas and read-only mode. An untrusted folder cannot use these services. Resource views may set `data-studio-check` to pending, ready or failed after loading their own data. A visible view alone does not verify behavior. A read-only `verify-resource` service can add diagnostics on explicit verification.
+
+Use `useViewLifecycle()` to suspend view work while hidden. `useQuery({ key, query, files, invalidateOn })` shares concurrent reads and reuses results in the same isolated view. Include all input parameters in the key and pass the supplied AbortSignal to the read. Cache only non-sensitive results. Use `useQueryClient().invalidate(prefix)` for manual refresh and `diagnostics()` for aggregate counters.
+
+Use `createResourceId()` from `@studio/sdk` in views or `@studio/sdk/server` in trusted services. It generates UUIDs for persisted resources without runs of seven decimal digits to reduce false phone matches. Template UUIDs use the same rule. Existing IDs and user input are unchanged. Public service writes requiring exact text fail with `PROTECTED_RESOURCE` if filtering would alter the content.
+
+Use `watchFiles(onChange, { paths: [file], subtrees: [project] })` for exact files or a directory and its descendants. Matching either scope is sufficient. Resets always pass. Hidden views coalesce matching events until visible. Dispose on unmount. Filtering does not grant read or watch access. Any child using `useViewRetention(false)` prevents retention until all opt-outs clear.
+
+Declare an event in `provides` with `kind: "event"`, `runtime: "view"`, a command name, an object input schema and string output. The command is a declaration and needs no executable host. The owning view can call `useExtensionEvents().emit('demo.changed', { project })` after a successful write or `invalidateContext(id)` for a declared context. Declare the qualified ID in the consumer's `consumes` and request its permissions. The host checks both installations and the input, then sends an opaque change marker only to matching subscribers. Multiple changes can coalesce. Read the initial value separately with `useExtensionEvent`, or use `invalidateOn: [{ id: 'demo.changed', input: { project } }]` with a query. The event stream does not start a native host.
+
+## Plugin contracts
+
+Settings groups plugins that declare only `contracts` under Plugin contracts. Appearance → Appearance extensions groups packs that contribute to just one slot (`ui.languages`, `ui.themes`, `ui.icons`, `ui.fonts`). Multiple entries in one slot count as one pack. Keep settings, executable code and other capabilities in the manifest when needed. Mixed plugins and plugins with settings stay in the sidebar. Skill guides and resource files may accompany a pack. No naming convention or visibility flag is required. Search and `layout.open-settings` with `pluginId` open installed packs even when disabled.
+
+Every plugin in the default preset must set `studio.description` in `package.json`. Third-party plugins may omit it. Write one short English sentence about what users can do. Use that exact sentence as the message key in every bundled language, including English. Settings uses the translation for tooltips, search and plugin details. Keep setup instructions in the guide and maintain the AI skill summary separately.
+
+Declare versioned contracts under `studio.contracts` in package.json. IDs use the plugin ID as the default namespace. A contract package can declare `studio.contractNamespace` explicitly. The publisher may be a data-only plugin. Run `studio docs contracts --json` to discover schemas. A provider adds a public provides entry with implements, matching version, kind, effect, permissions, input and output. A consumer declares the contract object in consumes and requests the required permissions separately. Use a string only to target a specific service.
+
+```json
+{
+  "contracts": [{
+    "id": "wordkit.clean", "version": 1, "selection": "single",
+    "kind": "service", "effect": "pure", "permissions": [],
+    "input": {"type":"string"}, "output": {"type":"string"}
+  }]
+}
+```
+
+```json
+{
+  "provides": [{
+    "id": "clean", "command": "clean", "implements": "wordkit.clean", "version": 1,
+    "kind": "service", "effect": "pure", "permissions": [],
+    "input": {"type":"string"}, "output": {"type":"string"}
+  }]
+}
+```
+
+Declare `"consumes":[{"contract":"wordkit.clean","version":1}]`. In a view call `useExtensionServices().callContract("wordkit.clean", 1, text)`. In a host call `ctx.services.call({contract:"wordkit.clean",version:1}, text)`. For a mounted action use `useExtensionActions().run({contract:"privacy.open-redaction",version:1}, {path})` with read and privacy.dialogs.run.
+
+Use `{"contract":"web.transform","version":1,"optional":true}` in `studio.consumes` when the plugin works without that provider. With no provider or explicit binding, Settings shows Optional if every active consumer declares the fallback. Web Preview and MDX retain built-in formats. Calls still require a matching provider and the original permissions. Pass only the contract and version as the call ID.
+
+- single requires one matching provider or a binding. In Settings → Plugin contracts choose a provider or reset to Default. Distribution defaults.contracts maps an ID or group to a provider. A publisher can set defaultProvider to its own ID. A missing selected provider stops the call.
+- multiple returns an array of records containing provider and value in ascending provider ID order. pipeline passes each result to the next provider in that order and requires identical input and output schemas. Both modes accept only pure services without requested permissions. Errors stop execution.
+- group binds all member operations together for the same version. A provider must implement every member. Actions require single. A project contract uses kind resource and an object schema. A project.types contribution supplies resourceCapabilities keyed by contract ID, with version and options. Only validated options appear in item.resourceCapabilities.
+- Privacy publishes privacy.resource and a linked privacy.encryption group. Changing a binding does not transfer existing keys or grants. Restore the original provider to read its SDK records. Protected filters and private endpoints require a trusted build or an approved host provider.
+
+Run `node packages/cli/index.mjs distribution verify examples/contracts/distribution.json --json` in the Studio repository to verify the independent example.
+
+## Native client plugins
+
+Install at user scope with `stu link -g ./my-client`. Use this package.json declaration
+
+```json
+{"name":"my-client","version":"1.0.0","studio":{"id":"my-client","type":"plugin","apiVersion":1,"client":{"entry":"index.mjs","commands":["start"]}}}
+```
+
+Select with `stu client use my-client`, run `stu client start` or `stu my-client start`. Review native code before granting user-level execution. Changes require fresh approval. `stu client revoke my-client` invalidates future launches. Disable with `stu client disable my-client`. Project packages cannot register native clients.
+
+```js
+const sdk = await import(process.env.STUDIO_CLIENT_SDK)
+const session = await sdk.startSession({ id: process.env.STUDIO_CLIENT_ID }, { root: process.cwd() })
+console.log(session.url)
+process.once('SIGTERM', () => session.close())
+```
+
+Use clientView(directory) for a compiled view package. Pass view and request(context, message) in the first argument. Declare manage permission and clientRequest service. Only the owning view may invoke `studio.api('clientRequest', {action, navigate:true})`. Set navigate for transitions. Return `{destination, ticket}` for a target port and one-use session grant. Never persist tickets. Use layout.client, layout.overlay and settings.content for UI. Keep preferences under a per-client user data directory. The signed distribution selects its bundled integration at build time.
+
+### Client lifecycle and distribution
+
+Use `await sdk.launchUrl(session, 'browser')` once per authenticated tab. Pass `'window'` for WebKit. The plain session.url has no client controls. List running sessions with `await sdk.clientSessions(id)`. Check root, access mode, product and environment before reuse. The client chooses its profile string when calling startSession. Close owned sessions on exit.
+
+The view calls `studio.api('clientRequest', {action:'next', navigate:true})`. In request(context, message), validate the action and return `sdk.navigateTo(targetSession, context)`. Keep unsaved changes in place. Only the client's compiled view can call this service. For a subscription use `studio.api('clientRequest', {watch:true, version})` and implement `watch(version, response)`. Release listeners when the response closes. The client owns all action names. See tests/e2e/client-sdk.test.mjs for a standalone implementation.
+
+The macOS shortcut installed by the npm Launcher calls `stu client start`. Handle --browser, --window, -w PATH and confirmed studio:// targets. Open external URIs with the SDK resource option in global read-only mode. Use `stu launcher install` again to regenerate an existing shortcut. A disabled default requires explicit selection.
+
+Signed builds use presets/desktop.json and a trusted clients/ID package. Set clients and defaultClient. The optional studio.client.integration module provides createClient(product), optional lastFolder(), productLauncher(stage, product, prepare, icon), inspectInstallation() and writeLauncher(stage, mode, cliDirectory). The installation object names platform, bundle inside Applications and output suffix. The publisher selects these hooks. User-installed plugins run in a separate process and cannot modify signed releases or update targets.
+
+### Signed native windows
+
+Run `npm run test:mac:orbit` on macOS with Xcode tools after building Studio. The independent Swift/AppKit example in tests/macos/orbit uses WKWebView, a dedicated package, a compiled client view and a private pipe. It installs into a temporary Applications directory, starts through the CLI, then starts directly after removing the build kit. The test uses ephemeral Ed25519 release keys and ad hoc macOS signing. It does not issue a Developer ID signature or notarize the app.
+
+Select the same defaultClient in the packaging kit and signed runtime. The packaging hook must call prepare(resources) within the staging directory before signing. Start the embedded runtime with `distribution run RELEASE --desktop --public-key KEY`. IPC alone does not select a client. The trusted integration receives `createClient(product, sdk)` and may return an asynchronous `openSession(session)` method. Pass `await sdk.launchUrl(session, 'window')` privately to the native window. Never log tickets. Without this method Studio opens the browser. Keep WebKit network exceptions scoped to localhost and its subdomains for isolated views. Set the Swift deployment target explicitly.
+
+## Interface translation coverage
+
+Use stable English keys in `useTranslation()` from `@studio/sdk/react`. Translate plugin titles, descriptions, contributions, accessibility labels and complete messages. Preserve placeholders such as `{count}` and substitute values after translation. Keep identifiers and user data unchanged. Bundled plugins must update `languages/<locale>/package.json` for en, zh-CN, de, ja and ko. Third-party `ui.languages` contributions may be partial.
+
+`node --test tests/integration/language.test.mjs tests/integration/translation-coverage.test.mjs`
+
+## SDK entry points and npm server workers
+
+Import file APIs, request, call, subscribe and whileVisible from `@studio/sdk` or `@studio/sdk/core`. For a framework-independent view use `studio.adapter` set to `dom`, declare renderable `contributes.slots` and export a default array of entries with slot, id and mount(element, context). The context includes props, state, sdk and an AbortSignal. Return optional update(props, state), suspend(), resume() and dispose() methods. See `@studio/sdk/dom` for types. React hooks and components use `@studio/sdk/react`. The shell can use React independently of the project.
+
+Install a reviewed package with `stu install PACKAGE`, or run `npm install -D --ignore-scripts PACKAGE` and list its package name in package.json under studio.plugins. Use a unique plugin ID and a package name resolved in node_modules. Declare studio.runtime as server, include system.native.run in permissions and add read for file access. Set server.entry to a top-level .mjs file. Declare server.exports, optional server.namespace and server.cli, and an optional private server.endpoint matching /ID. Declare slots directly. Use `ActivateWorker` from `@studio/sdk/server` for the named activate export. Return host for routes and management, invoke for public services and handle for the private endpoint. Await service results across process boundaries.
+
+Launch `stu .` in a local terminal. Review folder trust and each server build before choosing persistent approval, one session or cancel. Approval is scoped to the project, package, version, compiled content, permissions and installation scope. Unapproved packages stay inactive. Workers run with the user's OS privileges in separate processes. This provides lifecycle isolation, not a security sandbox. Run `stu trust revoke .` and restart to withdraw grants. Use stu host for user-approved in-process providers.
+
+In a disposable profile disable proxy and web-preview with `stu extension disable proxy` and `stu extension disable web-preview`. The source examples in examples/npm/harbor and examples/npm/lantern implement the same CLI namespaces with distinct IDs. Configure studio.config.harbor.routes and studio.config.lantern.service. Run `node --test tests/e2e/npm-servers.test.mjs` after building to test both npm archives in a temporary project.
+
+Create a DOM plugin with `stu extension create sample --dom`. The generated TypeScript project includes only the neutral SDK and server declarations. Run `stu extension build sample` with no React installation. Choose `--ui` for the React starter. Inspect module names with `stu docs sdk mountView --json`.
+
+A worker can declare server.requestLimit in bytes and the pair server.uploadHeader and server.uploadLimit for its private endpoint. The handle(files, body, upload, call) callback can call services on behalf of the authenticated view only during that request. The host supplies caller metadata to invoke and sends active IDs and generations to reconcile. Use a reviewed host provider for synchronous filters, primary storage or identity verification. Workers use read-only file helpers, explicit contracts and routed services. OS permissions still apply.
+
+## User-selected host providers
+
+Use an ordinary npm package with `studio.runtime` set to `host`, permissions `system.native.run` and `system.host.run`, and a top-level ESM file in `studio.server.entry`. Review all dependencies first. Host code runs with the user's full process privileges across projects. Folder trust cannot enable it. Keep ordinary workers on `runtime: server`.
+
+The repository examples are for a disposable account. Pack examples/npm/grove, veil and keygate with npm pack. Install the three tarballs together using `npm install --prefix "$HOME/.studio" --ignore-scripts` followed by their paths. Run `node "$HOME/.studio/node_modules/studio-demo-keygate/enroll.mjs"` from a local terminal to enroll a separate test passphrase. Never use production notes with the sample filter. It only masks sample fields and rejects protected writes. No keys, mappings or vault data are migrated.
+
+```text
+stu host use studio-demo-grove studio-demo-veil studio-demo-keygate
+stu host list
+stu host remove grove veil keygate
+```
+
+The previous verifier approves the whole change. Optional prepareHost() runs after approval and before the profile is committed. Restart sessions after changes. A compiled snapshot remains selected across npm updates and removal. Repeat use for updates or remove by plugin ID before uninstalling. Back up ~/.studio-trust securely. Restore a damaged approved snapshot from a trusted backup, never disable checks to recover access.
+
+- Set server.replaces to the displaced ID. server.after lists required IDs. server.needs lists contract and integer version pairs requiring one provider. Cycles, missing dependencies and conflicts stop activation.
+- For server.filesystem set to file, return storage(context) from activate. Start with context.local(driver) for a Node-compatible driver. Keep all port methods when decorating it, including ranges, previews, revisions, search and streaming. An optional filesystem(port) adapts the six public operations. Async middleware runs before in ascending order and after in reverse. It covers the service API. Internal calls use the storage port directly.
+- With server.filters enabled, supply synchronous file.guard, file.afterRead, file.beforeWrite, file.beforeImport and file.beforeExport filters. Use file.reference for reference formats. Throw to stop an operation. A custom storage implementation must enforce the filters itself.
+- With server.verifier enabled, export capabilities and verify. Authenticate the user before returning the received challenge and digest. Never store plaintext or accept a candidate as its own approver.
+
+## Authentication providers
+
+Studio requests authentication for sensitive operations. Opening a regular folder does not initialize credentials. In Settings → Workbench → Authorization, select a method or reconfigure the current password. This applies across projects. Changing the method verifies the current one first. Switching back also verifies the operating system. Studio never asks for an OS password in a web form or terminal prompt.
+
+- macOS uses LocalAuthentication. The system chooses Touch ID, Apple Watch or the account password.
+- Windows 11 uses Windows Hello through the desktop window API. Windows PowerShell and a configured Hello method are required. A device PIN is supported where configured.
+- On Linux, an administrator can review and install the supplied dist/providers/authorization/ai.yaocore.studio.policy under /usr/share/polkit-1/actions/. Use an active session with a Polkit agent and pkaction and pkcheck. The policy uses auth_self without a cached grant. It does not grant root access. No policy is installed automatically.
+
+When no system method is available at initial setup, enter and confirm a separate Studio password of at least 12 characters locally. A salted scrypt verifier is stored under ~/.studio/authorization. Once selected, an unavailable method, cancellation or an invalid answer stops the request. Restore access to the selected provider before retrying. Do not send credentials to an agent. Vault access, encryption keys and recovery codes remain separate. Revoking trust and changing authentication are separate actions.
+
+### Verifier contract
+
+Select one reviewer using server.verifier on an approved host package or the verifier field of a trusted distribution. The previous verifier approves provider changes. Export both functions from the server entry.
+
+- capabilities(options) returns method, available, interaction and methods. Each method provides id, title and available. Use an empty array for providers without configurable methods. Only public metadata reaches the settings UI. An optional revision binds verification to the selected state.
+- verify(request) receives action, scope, root, permissions, details, capability, challenge, digest, prompt, signal and valid. A method is included for a settings change. Recheck the current method before saving, call valid immediately before committing, respect cancellation and throw on failure. A successful response must echo exactly the supplied challenge and digest after authenticating the user.
+- For interaction prompt use the hidden prompt callback. Pass a repeat label when enrolling a new password. For system or external the workbench first confirms the reviewed plan and the provider then performs its own identity check without a password field. CLI, launcher and browser approvals use the same verifier. Keep credentials outside project manifests, logs, receipts and command arguments.
+
+## ResourceView · CX / MX
+
+A CX folder needs only index.json. Use File nodes for optional content. MX selects a readable language file and delegates it to the active viewer. The language selector shares the file toolbar. Switching back to automatic selection clears the local override. Relative links and writes use the actual Markdown or MDX path. Neither plugin requires the other.
+
+For an independent folder viewer, register project.types and resource.views. Declare viewerCapabilities.embed only for safe embedding. Pass the real listed child and the parent Item to ResourceView as item and container. Pass presentation with resource, title, instanceId, mode and selector (label, value, options) plus onSelectOption. A viewer declaring inlineToolbar displays the selector and calls returnViewResult after resolving any unsaved changes. Otherwise provide a local selector. Never bypass read-only, guarded or blocked flags. See tests/fixtures/variant-view.
+
+Set `search.projects` to true to include direct child projects with their own declarative search rules. Plain folders remain outside this delegation. For one-level privacy delegation, the parent declares `includeOptedInChildren` and the child declares `allowInParent` under `privacy.resource` options. Both flags must be true for this route. The child's rules alone govern its files.
+
+A custom preview slot can pass `forwardResourceLinks` and the actual child `item` within a ResourceLink provider. The child calls `useResourceLink()` from a user gesture. The host derives the source path from its own item, checks frame origin and access, and rejects blocked, guarded or filtered sources. Resource views forward links automatically. Declare `viewerCapabilities.embed` as false to require a separate view for a file or folder. To replace Markdown rendering alone, contribute to `file.preview` with a matching file extension.
+
+For source editing, register a resource viewer with role `editor` and `viewerCapabilities.edit`. An eligible preferred editor takes priority. Use `returnViewResult('return-to-preview')` after saving to exit the embedded editor. Set `viewerCapabilities.text` for text comparison through filtered reads. This flag grants no file access.
+
+[Design](../philosophy.mx/en.mdx) · [Runtime](../runtime.mx/en.mdx) · [Security](../security.mx/en.mdx) · [Commands](../cli.mx/en.mdx) · [Distribution](../distribution.mx/en.mdx) · [Testing](../testing.mx/en.md)

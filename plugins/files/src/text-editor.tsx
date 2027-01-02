@@ -1,10 +1,12 @@
+import { returnViewResult } from '@studio/sdk/react'
+import { Modal } from '@studio/ui'
 import { useReview, useReadingPosition } from './reading'
 import { prettyJSON } from './text-tools'
-import { aiInstructions, fileSelection, resourceAddress, copyText } from '@studio/sdk'
-import { Braces, Link2, Sparkles } from 'lucide-react'
-import { useKeybinding } from '@studio/sdk'
+import { aiInstructions, fileSelection, resourceAddress, copyText } from '@studio/sdk/react'
+import { GlyphBraces as Braces, GlyphLink2 as Link2, GlyphSparkles as Sparkles } from '@studio/ui'
+import { useKeybinding } from '@studio/sdk/react'
 import { preparePatch } from './patch'
-import { usePublicAction } from '@studio/sdk'
+import { usePublicAction } from '@studio/sdk/react'
 import { FileSummary } from './file-summary'
 import {
   Button,
@@ -21,11 +23,11 @@ import {
 import { TextPreview } from './text-preview'
 import { FileFrame, usePreviewAction, useTextStats, useReadStart, useFileRetention } from './file-frame'
 import { codeLanguage } from './code'
-import { Slot, readTextPreview, type Change } from '@studio/sdk'
+import { Slot, readTextPreview, type Change } from '@studio/sdk/react'
 import { useEffect, useEffectEvent, useState, useRef, useMemo } from 'react'
-import { useStudio, definePlugin, useData, useViewLifecycle, type Item } from '@studio/sdk'
-import { Eye, Pencil, RefreshCw } from 'lucide-react'
-function Editor({ item, previewSession }: { item: Item; previewSession?: string }) {
+import { useStudio, definePlugin, useData, useViewLifecycle, type Item } from '@studio/sdk/react'
+import { GlyphEye as Eye, GlyphPencil as Pencil, GlyphRefreshCw as RefreshCw } from '@studio/ui'
+function Editor({ item }: { item: Item }) {
   const s = useStudio(),
     [rev, refresh] = useState(0),
     [draft, type] = useState<{
@@ -82,12 +84,7 @@ function Editor({ item, previewSession }: { item: Item; previewSession?: string 
           : draft === null && occupied
             ? 'Read-only · Another window has unsaved changes'
             : undefined
-  const parentPreview = usePreviewAction()
-  // Embedded viewers can resume their own preview after the normal dirty/save checks.
-  const back = parentPreview ?? (s.commandBridge && typeof previewSession === 'string' &&
-    /^[a-f0-9-]{36}$/.test(previewSession)
-    ? () => s.run('files.preview.return.' + previewSession)
-    : undefined)
+  const back = usePreviewAction()
   const [preview, setPreview] = useState(false)
   const locked = !!readOnlyReason || preview
   const feedback = useSaveNotice()
@@ -96,6 +93,7 @@ function Editor({ item, previewSession }: { item: Item; previewSession?: string 
   const writing = useRef(false)
   const [saving, setSaving] = useState(false)
   const [discard, confirm] = useState(false)
+  const [pendingOption, choose] = useState<string>()
   const base = useRef<string | null>(null)
   const [written, remember] = useState<{
     text: string
@@ -150,10 +148,10 @@ function Editor({ item, previewSession }: { item: Item; previewSession?: string 
     s.set(dirty, false)
   }
   useEffect(() => {
-    if (draft === null || locked || saving || discard || failed.current === changes.current) return
+    if (draft === null || locked || saving || discard || pendingOption !== undefined || failed.current === changes.current) return
     const timer = setTimeout(() => void save(true), light ? 1500 : 900)
     return () => clearTimeout(timer)
-  }, [draft, locked, saving, discard, light])
+  }, [draft, locked, saving, discard, pendingOption, light])
   useKeybinding('files.save', () => save())
   async function save(automatic = false) {
     if (!data || draft === null || writing.current || locked || discard) return
@@ -182,6 +180,7 @@ function Editor({ item, previewSession }: { item: Item; previewSession?: string 
       type(null)
       s.set(dirty, false)
       feedback.saved('File saved', automatic)
+      return true
     } catch (e: any) {
       failed.current = generation
       feedback.failed('Autosave failed. Your draft was kept.' + e.message)
@@ -250,6 +249,7 @@ function Editor({ item, previewSession }: { item: Item; previewSession?: string 
   return (
     <FileFrame
       item={item}
+      chooseOption={value=>draft===null ? returnViewResult(value) : choose(value)}
       kind="text"
       readOnlyReason={readOnlyReason}
       busy={draft !== null}
@@ -344,6 +344,18 @@ function Editor({ item, previewSession }: { item: Item; previewSession?: string 
       }
     >
       {review.panel(draft?.snapshot)}
+      {pendingOption !== undefined && (
+        <Modal open title={t('Unsaved')} onOpenChange={open=>{if(!open)choose(undefined)}}>
+          <p>{t('Unsaved changes will be lost.')}</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button variant="outline" wrap onClick={()=>choose(undefined)}>Cancel</Button>
+            <Button variant="danger" wrap disabled={saving} onClick={()=>{reload(); returnViewResult(pendingOption);choose(undefined)}}>Discard changes</Button>
+            <Button variant="primary" wrap disabled={saving} onClick={async()=>{
+              if (draft===null || await save()) {returnViewResult(pendingOption);choose(undefined)}
+            }}>Save and switch</Button>
+          </div>
+        </Modal>
+      )}
       {discard && (
         <GlobalPrompt
           destructive
@@ -443,7 +455,7 @@ export default definePlugin([
   {
     slot: 'resource.views',
     role: 'editor',
-    viewerCapabilities: { preview: true, edit: true },
+    viewerCapabilities: { preview: true, edit: true, text: true },
     inlineToolbar: true,
     id: 'text-editor',
     title: 'Text editor',

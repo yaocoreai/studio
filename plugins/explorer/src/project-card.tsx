@@ -1,5 +1,5 @@
-import { useQuery, useStudio, useTranslation, type Item } from '@studio/sdk'
-import { Badge, ProjectCover } from '@studio/ui'
+import { useQuery, useStudio, type Item } from '@studio/sdk/react'
+import { ProjectCover } from '@studio/ui'
 
 export async function projectInfo(s: ReturnType<typeof useStudio>, item: Item) {
   const { cardFile: file, cardSection } = s.registry.get('project.types', { item })[0] ?? {}
@@ -13,13 +13,8 @@ export async function projectInfo(s: ReturnType<typeof useStudio>, item: Item) {
   if (!cardSection) return data
   return data && Object.hasOwn(data, cardSection) ? data[cardSection] : null
 }
-export function projectStatus(type: any, value: unknown) {
-  const status = typeof value === 'string' ? value : undefined
-  return type?.statuses?.includes(status) ? status : type?.statuses?.[0]
-}
 export function ProjectCard({ item, compact = false }: { item: Item; compact?: boolean }) {
   const s = useStudio()
-  const t = useTranslation()
   const type = s.registry.get('project.types', { item })[0]
   const file = type?.cardFile
   const path = item.path + '/' + file
@@ -31,7 +26,6 @@ export function ProjectCard({ item, compact = false }: { item: Item; compact?: b
   })
   const title = (typeof data?.title === 'string' && data.title.trim()) || item.name
   const description = typeof data?.description === 'string' ? data.description : ''
-  const status = projectStatus(type, data?.status)
   return (
     <span
       className={
@@ -57,11 +51,6 @@ export function ProjectCard({ item, compact = false }: { item: Item; compact?: b
             <span className="truncate text-xs font-normal text-[var(--muted)]">{description}</span>
           )}
         </span>
-        {status && (
-          <span className="flex h-8 shrink-0 items-center">
-            <Badge>{t(status)}</Badge>
-          </span>
-        )}
       </span>
     </span>
   )

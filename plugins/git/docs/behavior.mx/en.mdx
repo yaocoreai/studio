@@ -1,0 +1,54 @@
+# Bundled Git extension
+
+Opening a repository uses the verified bundled worker without a first-use prompt. The bundled Git worker matches an extensionless directory named `.git` containing HEAD, refs and objects. Its private services query local Git and update the index and HEAD. Polling ends on view disposal. The file service gates current text previews and staging. History includes filtered commit messages and author names, parent links and ref labels. Diff views compare filtered snapshots.
+
+Server workers with the `resource` service and `read` permission may call `ctx.resources.previewText(path, text)` for in-memory revisions such as archive entries and historical blobs. It checks the path and snapshot guard, then runs ordered after-read filters with host-set `snapshotPreview`. It returns preview text only. Protected paths, binary input and rejected filters fail closed. For working files, ctx.resources.previewFile(path) checks normal read eligibility and applies the same snapshot filters, returning text and revision. Both methods support full text beyond the editor preview size. Page filtered results before returning them to a view.
+
+Server workers with the resource service and read and write permissions can preflight native batch operations via `ctx.resources.checkWrites(paths)`. Each of at most 20,000 entries specifies a path and a boolean remove flag. The file service rejects the batch on read-only, path, guard or deletion policy failures. The check changes no files and grants no additional access.
+
+Worker write operations with resource access and read/write permissions can call `ctx.resources.savedBytes(paths)` for up to 128 paths. Small files are returned as base64 with up to 8 MiB of raw data inline per call. Files over 4 MiB return only a streamed flag, stamp, full content revision and executable flag. Native tools process the checked path directly and revalidate revisions and stamps via `ctx.resources.verifySaved(entries)`. Text readers must supply independent synchronous `createSavedGuard(path)` or `createRangeGuard(path)` validators for every chunk and the final flush. Export filters must be chunk-safe and preserve bytes. Rejection terminates the result with null. A native view calling its own private host read or write service can pass `{timeout:0, signal}` as the third argument to control its lifetime without a deadline. Disconnecting aborts `ctx.signal`. Both file operations accept `{signal, onProgress}` as their second argument and report a zero-based index, bytes and size. Read-only sessions cannot call these operations.
+
+Pull only fast-forwards the current branch. Push sends committed history for that branch only. Without an upstream, Publish to prefers origin or the sole remote and sets tracking. Fetch updates remote branches without changing working files. If history diverges, merge the remote branch from Branches & tags. Configure the remote and noninteractive credentials in Git first. HTTPS, SSH and local repositories are supported.
+
+Pull, Fetch, Push and Publish have no Studio deadline. Cancel during transfer. Progress shows the phase, object counts, data transferred and speed when Git reports them. Once Pull starts updating the working tree, wait for completion. Cancellation cannot undo remote updates or changes to tracking refs. Fetch and check before retrying an interrupted push.
+
+Commit, Switch, Merge and branch or tag management also have no fixed deadline. Progress shows the current phase and file counts when available. Cancel during checks or preparation to keep the commit message or dialog input for retry. Once Git starts updating the index, references or working tree, wait for completion.
+
+Automatic refresh, history, commit details, diffs, branches, tags and stashes have no fixed deadline. Slow queries show the current phase and completed steps. Cancel to keep the last loaded results and pause automatic refresh. Select Refresh or switch views to resume.
+
+Scroll to load more changes, commits, branches and tags, stashes, long messages, commit files and diff lines. Lists and diffs render nearby rows and retain loaded data for scrolling back. History and ref searches include unloaded results. Group checkboxes select loaded files and selections persist while scrolling. Without a selection, Stage all and Unstage all cover the entire group. Diffs filter full snapshots before paging by row count and text length. Very long lines span segments. Large comparisons still require local memory for the snapshots.
+
+The workbench briefly reports successful or cancelled Git operations. Progress, paused refreshes, conflicts and errors stay in the Git view with the relevant controls. History arrows identify outgoing and incoming commits relative to the current branch’s upstream.
+
+Opening `.git` loads the repository. On macOS and Windows, retained local views use native directory notifications to invalidate cached pages. Hidden views run no Git queries. Returning reuses unchanged list pages unless notifications were unavailable, interrupted or the view was evicted. Visible views refresh after changes and Git operations. Manual refresh remains available. Explorer shows no change markers.
+
+Run `studio extension store list` to see package sizes in bytes, installation and rollback references, and reclaimable space. Preview with `studio extension store prune --dry-run`, then run `studio extension store prune` to remove unused packages. All three commands support `--json`. Cleanup is manual. Disabled installations and available rollback snapshots retain packages, including after uninstall.
+
+Studio registers environments in `~/.studio/store-index.json` before publishing packages. Prune rechecks the global environment, registered lock files and rollback snapshots under a shared writer lock. It skips untracked packages and stops on invalid indexes, unverifiable volumes or damaged packages. Open moved or copied projects in writable mode before pruning. Studio cannot discover copies it has never opened.
+
+
+Choose D at the first interactive folder prompt, or enable Trust local plugin builds in the workbench guide preview. Y enables the guide alone. Workbench settings support parent directory grants for local plugin builds. Local builds run with your OS privileges. Trust only reviewed locations. A folder decision overrides inherited trust. Workers, global packages and third-party packages still need review. Trust does not unlock private data.
+
+A distribution server may expose a project service to CLI and MCP with a required relative project field and read or write effect. The host verifies active ownership, project paths, schemas and read-only mode. Resource views may set `data-studio-check` to pending, ready or failed after loading their own data. A visible view alone does not verify behavior. A read-only `verify-resource` service can add diagnostics on explicit verification.
+
+Call exposed project services directly in the open folder. Read-only mode, revisions and privacy filters still apply. Plugin installation requires separate approval.
+
+Portable formats may declare `metadata.section` to locate the entry and import ID in a nested object. Project types can select the same object with `cardSection` for Explorer cards. Required version fields stay at the root. Missing or invalid sections fail identification. Both use existing filtered file permissions.
+
+Verify staging and unstaging all 360 changes, checkbox selection and Shift ranges. Include binary files, deletions, literal paths, protection and stale versions. Stage text and binary files over 4 MiB individually and in batches. Verify Git object IDs, stale revisions and protected markers spanning chunks. Check branch and tag creation from history, rename and guarded deletion.
+
+Staging and unstaging have no fixed deadline. Progress shows the current phase, file counts and bytes checked for large files. Cancel before the index write to preserve the previous staging area. Once the write starts, wait for it to finish.
+
+Explorer loads tabs on demand and retains ordinary views and their caches until closed, without idle or tab-count eviction. Changes and permission updates invalidate affected data. Protected content is excluded.
+
+Use a disposable bare remote to verify publishing, fetching, pushing, fast-forward pulls, switching and merging. Check that divergence, conflicts, protected paths and uncommitted work are preserved.
+
+Leave Explorer idle and verify there are no worker permission queries or privacy count scans. Hide a subscribed view, change data and verify it catches up on return.
+
+Open a disposable repository’s `.git` directory. Check the right tab, stage and unstage a saved text file, commit it, then inspect its history. Edit externally and verify the diff refreshes. Check author and subject search, both merge edges, first-parent statistics, inline and side-by-side views, and masking on both sides. Check narrow windows, denied files and stale index rejection.
+
+Start `npm run dev` with a Chinese UI. Check English build logs and no Git prompt. Open `.git` directly and verify the Chinese title. Check that no grant is written. Revoke and restore access in Settings. Reject a worker that differs from the build catalog. Read-only sessions cannot authorize or run workers.
+
+Install the same plugin in two disposable projects and check for one shared digest. Disable, upgrade, roll back and uninstall in one project. Verify the other project and source stay intact. Tampering with shared files must block activation in both projects.
+
+[Architecture](../../../../docs/architecture.mx/en.md)

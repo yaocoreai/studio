@@ -1,0 +1,31 @@
+{
+  "name": "@yaocoreai/studio-plugin-authorization",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "studio": {
+    "id": "authorization",
+    "description": "Verify your identity before approving sensitive operations.",
+    "title": "Authorization",
+    "apiVersion": 1,
+    "type": "plugin",
+    "permissions": [],
+    "serverEntry": "server.mjs",
+    "serverFiles": [
+      "ai.yaocore.studio.policy"
+    ],
+    "server": {
+      "verifier": true
+    },
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md"
+    ]
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}

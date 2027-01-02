@@ -14,7 +14,7 @@ import {
   Toolbar,
   useLabels,
 } from '@studio/ui'
-import { Bold, Code, Italic, Link, List, Maximize2, Undo } from 'lucide-react'
+import { GlyphBold as Bold, GlyphCode as Code, GlyphItalic as Italic, GlyphLink as Link, GlyphList as List, GlyphMaximize2 as Maximize2, GlyphUndo as Undo } from '@studio/ui'
 
 export function CodeDemo() {
   const [value, set] = useState("const studio = {\n  name: 'Design',\n  version: 1\n}")

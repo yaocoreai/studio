@@ -1,3 +1,5 @@
+import {layerRef} from '../ui/layers'
+import {relayOverlay} from '../sdk/overlay'
 import {granted} from '../contracts/view-grants.mjs'
 import {isProtectedSlot} from '../contracts/slot-policy.mjs'
 import React, { useEffect, useRef, useState } from 'react'
@@ -10,7 +12,7 @@ import {
   useStudio,
   type Contribution,
   type Snapshot,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { Registry, protectedOwner } from '../core'
 import {
   BookOpen,
@@ -67,7 +69,7 @@ function Frame({
   const navigate = useRef<React.ContextType<typeof ResourceLink>>(null)
   navigate.current = React.useContext(ResourceLink)
   const linkSource = s.resourceLinks && granted(plugin,'resource.links') &&
-    (row.slot === 'resource.views' || row.slot === 'file.preview') &&
+    (row.slot === 'resource.views' || props.forwardResourceLinks === true) &&
     !props.item?.guarded && !props.item?.blocked && !props.item?.sourceBlob
     ? props.item?.path : undefined
   const report = React.useContext(ViewRetention)
@@ -81,27 +83,38 @@ function Frame({
   const overlay = row.surface === 'overlay'
   const entry = row.surface === 'button'
   const ready = useRef(false)
+  const resultHandler = useRef(props.onViewResult)
+  resultHandler.current = props.onViewResult
   const sendProps = () => {
+    const {onViewResult, forwardResourceLinks, ...data} = props
     if (props.item?.sourceBlob && !granted(plugin, 'protection.viewer')) return
-    if (ready.current) ref.current?.contentWindow?.postMessage({ type: 'props', props }, origin)
+    if (ready.current) ref.current?.contentWindow?.postMessage({ type: 'props', props: data }, origin)
   }
   // Only a trusted resource host may supply the path. Never accept clipboard data from a child.
   const copyPath =
     row.slot === 'resource.views' &&
     plugin.active &&
     plugin.viewBundle &&
-    !granted(plugin,'clipboard.write') && s.resourceLinks &&
+    s.resourceLinks &&
     !props.item?.sourceBlob &&
     !props.item?.guarded &&
     !props.item?.blocked
       ? props.item?.path
       : undefined
+  useEffect(() => {
+    if (plugin.active && ref.current)
+      return relayOverlay(ref.current,origin,['notice','confirm','choose','hint','anchor'],owner)
+  }, [origin,owner,plugin.active])
   useEffect(sendProps, [JSON.stringify(props)])
   // Rebinding clipboard or navigation handlers must not release a live veto.
   useEffect(() => () => retention?.(true), [owner, plugin.origin, retention])
   useEffect(() => {
     const receive = (e: MessageEvent) => {
       if (e.origin !== plugin.origin || e.source !== ref.current?.contentWindow) return
+      if (e.data?.type === 'studio-view-result' && plugin.active && document.activeElement === ref.current) {
+        resultHandler.current?.(e.data.value)
+        return
+      }
       if (
         e.data?.type === 'choose-viewer' &&
         row.slot === 'resource.views' &&
@@ -150,22 +163,10 @@ function Frame({
   }, [owner, plugin.origin, settings, retention, copyPath, linkSource])
   useEffect(() => {
     if (!overlay || !open || !ref.current) return
-    const siblings = [
-      ...ref.current.parentElement!.children,
-      ...document.querySelectorAll('body > [role="dialog"]'),
-    ].filter((n): n is HTMLElement => n instanceof HTMLElement && n !== ref.current && !n.inert)
-    for (const el of siblings) el.inert = true
-    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    ref.current.focus()
-    return () => {
-      for (const el of siblings) el.inert = false
-      if (
-        trigger?.isConnected &&
-        !document.querySelector('iframe[data-surface="overlay"]:not([aria-hidden="true"])')
-      )
-        trigger.focus()
-    }
-  }, [open, overlay])
+    const release=layerRef(ref.current)
+    ref.current.contentWindow?.postMessage({type:'overlay-active'},origin)
+    return release
+  }, [open, overlay,origin])
   return (
     <iframe
       ref={ref}
@@ -186,7 +187,7 @@ function Frame({
               inset: 0,
               width: '100%',
               height: '100%',
-              zIndex: 1000,
+              zIndex: 41,
               pointerEvents: open ? 'auto' : 'none',
               visibility: open ? 'visible' : 'hidden',
             }
@@ -248,45 +249,26 @@ export function useOverlay(active: boolean) {
   useEffect(() => {
     if (!active) return
     let last = false
-    let timer: number | undefined
     const origin = new URL(document.referrer).origin
     const sync = () => {
-      const dialog = document.querySelector<HTMLElement>(
-        ':is([role=dialog],[role=alertdialog]):not([data-state=closed])',
-      )
-      if (!!dialog === last) return
-      last = !!dialog
-      window.clearTimeout(timer)
-      parent.postMessage({ type: 'overlay', open: last }, origin)
-      if (dialog)
-        timer = window.setTimeout(() => {
-          if (!dialog.isConnected || dialog.dataset.state === 'closed') return
-          window.focus()
-          // A header close button may have a tooltip that consumes the first Escape.
-          const field = dialog.querySelector<HTMLElement>(
-            'input:not([type=hidden]):enabled,textarea:enabled,[role=combobox]:enabled',
-          )
-          const active = document.activeElement
-          if (active && dialog.contains(active) && !active.closest('header') && active !== dialog)
-            return
-          const target =
-            field ??
-            dialog.querySelector<HTMLElement>('[data-dialog-actions] button:enabled') ??
-            dialog
-          target.focus()
-        }, 60)
+      const open = !!document.querySelector('[data-studio-layer]')
+      if (open === last) return
+      last = open
+      parent.postMessage({ type: 'overlay', open }, origin)
     }
-    const observer = new MutationObserver(sync)
-    observer.observe(document.body, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['data-state', 'role'],
-    })
+    const focus = (event:MessageEvent) => {
+      if (event.origin!==origin || event.source!==parent || event.data?.type!=='overlay-active') return
+      const top=document.querySelector<HTMLElement>('[data-studio-layer]:not([inert])')
+      if(!top||top.contains(document.activeElement))return
+      const field=top.querySelector<HTMLElement>('[data-autofocus]:enabled,input:not([type=hidden]):enabled,textarea:enabled,[data-dialog-actions] button:enabled')
+      ;(field??top).focus({preventScroll:true})
+    }
+    window.addEventListener('studio-layers',sync)
+    window.addEventListener('message',focus)
     sync()
     return () => {
-      observer.disconnect()
-      window.clearTimeout(timer)
+      window.removeEventListener('studio-layers',sync)
+      window.removeEventListener('message',focus)
       if (last) parent.postMessage({ type: 'overlay', open: false }, origin)
     }
   }, [active])

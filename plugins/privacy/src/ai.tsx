@@ -1,8 +1,8 @@
-import { currentText } from '@studio/sdk'
+import { currentText } from '@studio/sdk/react'
 import { useSaveFeedback } from './save-feedback'
 import { InlineMessage, Disclosure, PreferenceSwitch, SelectField, Shadcn as UiKit } from '@studio/ui'
 import { useEffect, useRef, useState } from 'react'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import { Button, Input, LoadingState } from '@studio/ui'
 import { useAccess } from './access'
 import { request } from './request'
@@ -160,12 +160,13 @@ export function AiReview({
         </Disclosure>
       )}
       {!scanned && (
-        <Button disabled={busy || !source.trim() || size > 512000} onClick={() => detect(true)}>
+        <Button variant="outline" disabled={busy || !source.trim() || size > 512000} onClick={() => detect(true)}>
           Detect locally
         </Button>
       )}
       {options?.aiEnabled && (
         <Button
+          variant="outline"
           disabled={!model || busy || !source.trim() || size > 24000}
           onClick={() => detect()}
         >
@@ -272,9 +273,9 @@ export function AiSettings() {
     }
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <Button disabled={!token || busy || !model || !endpoint} onClick={test}>Test connection</Button>
+        <Button variant="outline" disabled={!token || busy || !model || !endpoint} onClick={test}>Test connection</Button>
         {status.scope === scope && (busy && !status.message
-          ? <LoadingState compact>Working…</LoadingState>
+          ? <LoadingState size="inline">Working…</LoadingState>
           : <InlineMessage as="small" kind={status.failed ? 'alert' : 'status'}>{status.message}</InlineMessage>)}
       </div>
     )

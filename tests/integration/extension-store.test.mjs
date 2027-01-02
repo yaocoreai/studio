@@ -35,7 +35,7 @@ function fixture(t) {
     )
   function install(version) {
     const src = join(root, 'source', version)
-    atomic(join(src, 'plugin.json'), { id: 'demo', version })
+    atomic(join(src, 'package.json'), { studio:{id:'demo',type:'plugin'}, version })
     const hash = digest(src)
     const row = { type: 'plugin', source: 'npm', id: 'demo', version, hash, enabled: false }
     const state = { format: 1, entries: { 'plugin:demo': row } }
@@ -90,7 +90,7 @@ test('Store checks disabled, copied, and rollback owners, then prunes only verif
   const before = fs.readFileSync(index)
   const plan = cli('prune', '--dry-run')
   assert.equal(plan.entries.length, 1)
-  assert.equal(plan.reclaimableBytes, fs.statSync(join(first.path, 'plugin.json')).size)
+  assert.equal(plan.reclaimableBytes, fs.statSync(join(first.path, 'package.json')).size)
   assert.deepEqual(fs.readFileSync(index), before)
   assert(fs.existsSync(first.path))
   assert.equal(cli('prune').removedBytes, plan.reclaimableBytes)

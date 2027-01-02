@@ -1,0 +1,19 @@
+{
+  "name": "orbit-view",
+  "version": "1.0.0",
+  "studio": {
+    "type": "plugin",
+    "id": "orbit-view",
+    "apiVersion": 1,
+    "registration": true,
+    "title": "Orbit",
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "permissions": [
+      "manage"
+    ],
+    "services": [
+      "clientRequest"
+    ]
+  }
+}

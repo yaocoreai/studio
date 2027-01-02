@@ -1,12 +1,15 @@
+import { layerRef, deferDialogEscape, dialogEscape } from './layers'
+export { OverlayHost } from './overlay-host'
+export { TagInput } from './tag-input'
 import { statusIcons, type StatusTone } from './status'
 export type { StatusTone } from './status'
 import { useTreeSelection } from './tree-selection'
 export { useTreeSelection }
 import { WindowedItems, focusTreeTarget, windowThreshold } from './windowed-items'
 export { WindowedItems } from './windowed-items'
-import { Copy, Sparkles } from 'lucide-react'
+import { GlyphCopy as Copy, GlyphSparkles as Sparkles } from './glyphs'
 import { StatusBar } from './workbench'
-import { useResources, toFileUri, resourceAddress, aiInstructions, copyText } from '@studio/sdk'
+import { useResources, toFileUri, resourceAddress, aiInstructions, copyText } from '@studio/sdk/react'
 export { ResourceLinks } from './resource-links'
 export { SchemaForm } from './schema-form'
 export { MermaidDiagram, useDiagrams } from './diagrams'
@@ -14,8 +17,8 @@ export { documentStyles } from './document-styles'
 import { useLabels } from './workbench'
 import { DialogPending } from './dialog-actions'
 export * from './workbench'
-export { EmptyState, EmptyState as Empty, ErrorState, LoadingState } from './empty-state'
-export { NoticeHost, useNotice, useSaveNotice } from './notice'
+export { ViewState, EmptyState, EmptyState as Empty, ErrorState, LoadingState } from './empty-state'
+export { NoticeHost, useNotice, useSaveNotice, type NoticePosition } from './notice'
 export { Toast } from 'radix-ui'
 export { Menu as DropdownMenu, FileTree as Tree }
 import React, { useState, useRef } from 'react'
@@ -30,30 +33,12 @@ import {
   ContextMenu,
   Accordion,
 } from 'radix-ui'
-import {
-  GripVertical,
-  Maximize2,
-  Minimize2,
-  Ellipsis,
-  X,
-  Check,
-  ChevronRight,
-  ChevronDown,
-  Folder,
-  FolderOpen,
-  File,
-  FileText,
-  FileCode2,
-  FileImage,
-  Braces,
-  Boxes,
-  FileType2,
-} from 'lucide-react'
+import { GlyphGripVertical as GripVertical, GlyphMaximize2 as Maximize2, GlyphMinimize2 as Minimize2, GlyphEllipsis as Ellipsis, GlyphX as X, GlyphCheck as Check, GlyphChevronRight as ChevronRight, GlyphChevronDown as ChevronDown, GlyphFolder as Folder, GlyphFolderOpen as FolderOpen, GlyphFile as File, GlyphFileText as FileText, GlyphFileCode2 as FileCode2, GlyphFileImage as FileImage, GlyphBraces as Braces, GlyphBoxes as Boxes, GlyphFileType2 as FileType2 } from './glyphs'
 import * as UI from './shadcn'
 export { UI as Shadcn }
 
 import { clsx } from 'clsx'
-import { useStudio, useTranslation, type Item } from '@studio/sdk'
+import { getEmbedRuntime, useEmbedRuntime, useStudio, useTranslation, type Item } from '@studio/sdk/react'
 export const Tabs = {
   ...PrimitiveTabs,
   Trigger: UI.TabsTrigger,
@@ -61,6 +46,28 @@ export const Tabs = {
   Content: UI.TabsContent,
 }
 export { Tooltip, Select, Popover, ContextMenu, Accordion, Dialog, Menu }
+function EmbeddedHint({ text, children }: { text: string; children: React.ReactElement }) {
+  const active = useRef<AbortController | null>(null)
+  function close() {
+    active.current?.abort()
+    active.current = null
+  }
+  React.useEffect(() => close, [text])
+  function show(event: React.SyntheticEvent<HTMLElement>) {
+    const anchor = event.currentTarget
+    close()
+    const controller = active.current = new AbortController()
+    const timer = window.setTimeout(() => {
+      void getEmbedRuntime()?.ui.hint(anchor, text, controller.signal).catch(() => { if (active.current === controller) close() })
+    }, 350)
+    controller.signal.addEventListener('abort', () => clearTimeout(timer), { once: true })
+  }
+  return <PrimitiveSlot.Root onPointerEnter={show} onPointerLeave={close} onFocus={show}
+    onBlur={close} onPointerDown={close} onKeyDown={event => { if (event.key === 'Escape') close() }}>
+    {children}
+  </PrimitiveSlot.Root>
+}
+
 export function ActionTooltip({
   label,
   dense = false,
@@ -71,6 +78,9 @@ export function ActionTooltip({
   children: React.ReactElement
 }) {
   const t = useTranslation()
+  const state = useEmbedRuntime()
+  if (state?.capabilities.includes('hint') && t(label).length <= 500)
+    return <EmbeddedHint text={t(label)}>{children}</EmbeddedHint>
   // Avoid a portal per grid cell, or a clipped tooltip in a 38px button frame.
   if (dense || (typeof document !== 'undefined' && document.documentElement.dataset.surface === 'button'))
     return <PrimitiveSlot.Root title={t(label)}>{children}</PrimitiveSlot.Root>
@@ -138,8 +148,10 @@ export function downloadFile(data: Blob | string, name: string) {
   }
 }
 
+/** Use outline for standalone actions. Enable wrap for long labels in narrow containers. */
 export function Button({
   tooltip,
+  wrap = false,
   variant = 'ghost',
   size,
   className,
@@ -147,6 +159,7 @@ export function Button({
   ...p
 }: Omit<React.ComponentProps<typeof UI.Button>, 'variant'> & {
   tooltip?: string | false
+  wrap?: boolean
   variant?:
     React.ComponentProps<typeof UI.Button>['variant'] | 'primary' | 'danger' | 'icon' | 'unstyled'
 }) {
@@ -179,6 +192,7 @@ export function Button({
         'btn',
         variant === 'outline' ? 'outline-btn' : variant,
         hint && 'disabled:pointer-events-auto',
+        wrap && 'h-auto min-h-(--studio-control-height) max-w-full whitespace-normal wrap-anywhere',
         className,
       )}
     >
@@ -194,6 +208,12 @@ export function IconButton({
   ...props
 }: React.ComponentProps<typeof Button> & { label: string }) {
   return <Button variant="icon" aria-label={label} tooltip={title || label} {...props} />
+}
+export function ToolbarAction({badge,children,...props}:React.ComponentProps<typeof IconButton>&{badge?:number}){
+ return <IconButton {...props} style={{position:'relative',...props.style}}>
+  {children}
+  {!!badge&&badge>0&&<span style={{position:'absolute',right:0,top:0,minWidth:14,lineHeight:'14px',borderRadius:8,fontSize:10,color:'var(--primary-foreground)',background:'var(--primary)'}}>{badge>99?'99+':badge}</span>}
+ </IconButton>
 }
 export { useCanvasZoom } from './canvas-zoom'
 
@@ -373,15 +393,33 @@ export function MoreMenu({
   trigger,
   context = false,
   align = 'end',
+  side = 'bottom',
 }: {
   items: Action[] | (() => Action[])
   label?: string
   trigger?: React.ReactNode
   context?: boolean
   align?: 'start' | 'end'
+  side?: 'top' | 'right' | 'bottom' | 'left'
 }) {
   const t = useLabels()
+  const state = useEmbedRuntime()
+  const pending = useRef<AbortController | null>(null)
+  React.useEffect(() => () => pending.current?.abort(), [])
   if (Array.isArray(items) && !items.length) return context ? <>{trigger}</> : null
+  if (!context && state?.capabilities.includes('choose') && Array.isArray(items) &&
+      items.length <= 40 && items.every(a => !a.disabled && !a.separator && !a.children && !a.submenu &&
+        a.checked === undefined && t(a.title).trim() && t(a.title).length <= 100)) {
+    const title = label || t('More actions')
+    return <PrimitiveSlot.Root aria-haspopup="dialog" onClick={async event => {
+      if (event.defaultPrevented) return
+      pending.current?.abort()
+      const controller = pending.current = new AbortController()
+      const index = await getEmbedRuntime()?.ui.choose(event.currentTarget, title,
+        items.map(a => t(a.title)), controller.signal).catch(() => null)
+      if (!controller.signal.aborted && index != null) items[index]?.run()
+    }}>{trigger || <IconButton label={title}><Ellipsis /></IconButton>}</PrimitiveSlot.Root>
+  }
   const entries = <MenuEntries items={items} context={context} />
   if (context)
     return (
@@ -404,6 +442,7 @@ export function MoreMenu({
 
       <UI.DropdownMenuContent
         align={align}
+        side={side}
         sideOffset={5}
         collisionPadding={10}
         className="min-w-40 z-[80]"
@@ -460,6 +499,8 @@ function DialogSurface({
       <Dialog.Portal>
         <Dialog.Overlay className="veil" />
         <Dialog.Content
+          ref={layerRef}
+          onEscapeKeyDown={deferDialogEscape}
           onOpenAutoFocus={(event) => {
             before.current = document.activeElement as HTMLElement
             const dialog = event.target as HTMLElement
@@ -483,7 +524,7 @@ function DialogSurface({
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Escape' && !e.defaultPrevented) {
+            if (dialogEscape(e)) {
               e.preventDefault()
               changeOpen(false)
             }
@@ -525,6 +566,8 @@ export function PopoverPanel({ open, onOpenChange, trigger, label, children }: R
       </Popover.Portal>
       <Popover.Portal>
         <Popover.Content
+          ref={layerRef}
+          onEscapeKeyDown={deferDialogEscape}
           align="start"
           sideOffset={10}
           collisionPadding={8}
@@ -552,11 +595,8 @@ export function StatusOverlay({ children }: React.PropsWithChildren) {
   )
 }
 function useIcons() {
-  const { registry, config } = useStudio()
-  return React.useMemo(() => ({
-    registry,
-    paths: registry.get('ui.icons').find(row => row.owner + ':' + row.id === config.iconId)?.paths,
-  }), [registry, config.iconId])
+  const { registry, iconPaths } = useStudio()
+  return { registry, paths: iconPaths }
 }
 type Icons = ReturnType<typeof useIcons>
 type IconProps = { name: string; size?: number; label?: string; children?: React.ReactNode }
@@ -975,18 +1015,26 @@ export function PreferenceGroup({
   title,
   children,
   card = true,
-}: React.PropsWithChildren<{ title: string; card?: boolean }>) {
+  description,
+  footer,
+}: React.PropsWithChildren<{ title?: string; card?: boolean; description?: string; footer?: string }>) {
   const t = useTranslation()
   return (
     <div className="preference-group min-w-0">
-      <h4 className="text-sm font-semibold">{t(title)}</h4>
+      {(title || description) && (
+        <div className="preference-heading">
+          {title && <h4 className="text-sm font-semibold">{t(title)}</h4>}
+          {description && <div className="preference-note">{t(description)}</div>}
+        </div>
+      )}
       <div
         className={
-          card ? 'preference-card rounded-md border border-border bg-background px-3' : 'space-y-3'
+          card ? 'preference-card rounded-lg border border-border bg-background px-4' : 'space-y-3'
         }
       >
         {children}
       </div>
+      {footer && <div className="preference-note mt-2 px-4">{t(footer)}</div>}
     </div>
   )
 }
@@ -996,14 +1044,20 @@ export function PreferenceRow({
   label,
   description,
   htmlFor,
+  compact = false,
   children,
-}: React.PropsWithChildren<{ label: string; description?: string; htmlFor?: string }>) {
+}: React.PropsWithChildren<{
+  label: string
+  description?: string | React.ReactElement
+  htmlFor?: string
+  compact?: boolean
+}>) {
   const t = useTranslation()
   return (
-    <div className="setting preference-row">
+    <div className="setting preference-row" data-compact={compact || undefined}>
       <div className="preference-label">
         {htmlFor ? <label htmlFor={htmlFor}>{t(label)}</label> : <span>{t(label)}</span>}
-        {description && <small>{t(description)}</small>}
+        {description && <small>{typeof description === 'string' ? t(description) : description}</small>}
       </div>
       <div className="preference-control">{children}</div>
     </div>
@@ -1074,17 +1128,17 @@ export function OrderSettings({
             <span className="whitespace-normal wrap-anywhere">{t(row.title || row.id)}</span>
           </label>
           <div className="preference-control">
-            <Button disabled={!i} onClick={() => move(i, -1)}>
+            <Button variant="outline" disabled={!i} onClick={() => move(i, -1)}>
               Move up
             </Button>
-            <Button disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
+            <Button variant="outline" disabled={i === rows.length - 1} onClick={() => move(i, 1)}>
               Move down
             </Button>
           </div>
         </div>
       ))}
       {showReset && (
-        <Button className="mt-2" onClick={() => configure(configKey, {})}>
+        <Button variant="outline" className="mt-2" onClick={() => configure(configKey, {})}>
           Reset layout
         </Button>
       )}
@@ -1274,3 +1328,8 @@ export { readDataFilterSearch, writeDataFilterSearch } from './data/data-filter-
 export { defineAppForm, defineAppFormRegistration } from './form/registry'
 export { lazyFormControl } from './form/lazy-control'
 export { validateDataFilterValues } from './data/data-filter-validation'
+
+export * from './glyphs'
+export { AppearanceSettings } from './appearance-settings'
+export { SettingsPanel, SettingControl } from './settings-panel'
+export {WorkbenchPopover} from './workbench-popover'

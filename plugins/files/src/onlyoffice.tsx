@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { requestProvider, useAuthorization, useStudio, type Item } from '@studio/sdk'
+import { requestProvider, useAuthorization, useStudio, type Item } from '@studio/sdk/react'
 import { Spinner, InlineMessage, Button, DialogForm, Input, PreferenceGroup, Switch, useLabels } from '@studio/ui'
 import { PreviewControls } from './preview-slots'
 import { PDF } from './pdf'
@@ -221,7 +221,7 @@ function SettingsForm({ config }: { config: Config }) {
         >
           {t('Save')}
         </Button>
-        <Button disabled={disabled || !draft.trim()} onClick={() => run(true)}>
+        <Button variant="outline" disabled={disabled || !draft.trim()} onClick={() => run(true)}>
           {t('Test connection')}
         </Button>
       </div>

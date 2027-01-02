@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { InlineMessage, useLabels, Button, Modal, DialogActions } from '@studio/ui'
-import { usePublicAction, useData, useStudio, parent, type Item } from '@studio/sdk'
+import { usePublicAction, useData, useStudio, parent, type Item } from '@studio/sdk/react'
 
 type Choice = { folder: boolean; caller: string; finish: (path?: string) => void }
 export function Picker() {

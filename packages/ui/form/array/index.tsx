@@ -14,7 +14,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { useRef, useState } from 'react'
 import type { FieldValues } from 'react-hook-form'
 import { useFormContext } from 'react-hook-form'
-import { GripVertical } from 'lucide-react'
+import { GlyphGripVertical as GripVertical } from '../../glyphs'
 
 import { useCompositeAgentControl } from '../composite-agent'
 import { useOptionalCompositeHost } from '../composite-host-context'

@@ -1,4 +1,4 @@
-import { RotateCcw, Search } from 'lucide-react'
+import { GlyphRotateCcw as RotateCcw, GlyphSearch as Search } from '../glyphs'
 import { useLayoutEffect, type RefObject } from 'react'
 import type { DefaultValues, FieldValues, UseFormReturn } from 'react-hook-form'
 

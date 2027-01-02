@@ -7,7 +7,7 @@ import {
   fileSystem,
   writeStream,
   type Item,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { useLabels, GlobalPrompt, IconButton } from '@studio/ui'
 import { encode, formats, type Format } from './formats'
 import { suffix as projectSuffix } from './shared'

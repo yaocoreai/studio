@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
-import { Slot, useData, useStudio, watchFiles, type Item } from '@studio/sdk'
+import { Slot, useData, useStudio, watchFiles, type Item } from '@studio/sdk/react'
 import { InlineMessage, Disclosure, Button, Input, EmptyState, LoadingState, ErrorState } from '@studio/ui'
-import { LockKeyhole } from 'lucide-react'
+import { GlyphLockKeyhole as LockKeyhole } from '@studio/ui'
 import { request } from './request'
 import { deadline, useAccess, lockAccess } from './access'
 import { Vault } from './vault'
@@ -33,6 +33,7 @@ export function Publish({
         </small>
         <Input value={path} aria-label={"Protected file path"} onChange={(e) => change(e.target.value)} />
         <Button
+          variant="outline"
           disabled={busy || !path.endsWith('.studio-ref') || (text !== undefined && !text.trim())}
           onClick={async () => {
             wait(true)
@@ -112,7 +113,7 @@ function Gate({
   }, [item.path, token])
   if (error)
     return (
-      <ErrorState action={token && <Button onClick={() => lockAccess(token)}>Lock</Button>}>
+      <ErrorState action={token && <Button variant="outline" onClick={() => lockAccess(token)}>Lock</Button>}>
         {error}
       </ErrorState>
     )
@@ -122,7 +123,7 @@ function Gate({
       <div className="column">
         <div className="bar">
           <small>Read-only original · {deadline(expiresAt)}</small>
-          <Button onClick={() => lockAccess(token)}>Lock now</Button>
+          <Button variant="outline" onClick={() => lockAccess(token)}>Lock now</Button>
         </div>
         <Slot name="resource.views" first item={data.original} select={viewer}>
           <EmptyState>No file viewer available for this format</EmptyState>
@@ -141,7 +142,7 @@ function Gate({
           </Button>
         )}
       </div>
-      <p className="py-2 text-sm">Verify the master password and key to unlock this explorer.</p>
+      <p className="py-2 text-sm">Verify the master password and key to unlock this folder.</p>
       {prompt && (
         <div className="max-w-lg">
           <Vault unlockOnly />

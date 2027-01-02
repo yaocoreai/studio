@@ -1,0 +1,41 @@
+{
+  "modules": {
+    "page": {
+      "kind": "page",
+      "name": "Pages",
+      "template": "page.default",
+      "entryProperties": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "text",
+          "locale": true,
+          "required": true
+        },
+        {
+          "key": "description",
+          "label": "Description",
+          "type": "textarea",
+          "locale": true
+        },
+        {
+          "key": "hero",
+          "label": "Cover illustration",
+          "type": "image"
+        },
+        {
+          "key": "caption",
+          "label": "Caption",
+          "type": "text",
+          "locale": true
+        },
+        {
+          "key": "story",
+          "label": "Field notes",
+          "type": "textarea",
+          "locale": true
+        }
+      ]
+    }
+  }
+}

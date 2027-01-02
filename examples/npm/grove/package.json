@@ -1,0 +1,23 @@
+{
+  "name": "studio-demo-grove",
+  "version": "1.0.0",
+  "type": "module",
+  "studio": {
+    "type": "plugin",
+    "id": "grove",
+    "title": "grove",
+    "apiVersion": 1,
+    "runtime": "host",
+    "permissions": [
+      "system.native.run",
+      "system.host.run",
+      "read",
+      "write"
+    ],
+    "server": {
+      "entry": "server.mjs",
+      "filesystem": "file",
+      "replaces": "local-fs"
+    }
+  }
+}

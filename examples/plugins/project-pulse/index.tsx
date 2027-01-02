@@ -6,9 +6,9 @@ import {
   useExtensionContext,
   useExtensionActions,
   useData,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { Button } from '@studio/ui'
-import manifest from './plugin.json'
+import {studio as manifest} from './package.json'
 
 function Project({ project }: { project: string }) {
   const api = useExtensionServices()
@@ -16,10 +16,10 @@ function Project({ project }: { project: string }) {
   const [notice, setNotice] = useState('')
   const { data, error } = useQuery({
     key: ['tasks', project],
-    invalidateOn: [{ id: 'document.board-changed', input: { project } }],
+    invalidateOn: [{ id: 'canvas.board-changed', input: { project } }],
     query: async signal => {
       const summary = await api.call(
-        'document.get-board-summary',
+        'canvas.get-board-summary',
         { project },
         { signal, version: 1 },
       )
@@ -58,7 +58,7 @@ function Pulse() {
     const widgets = await api.call('dashboard.list-widgets', {}, { signal })
     if (!widgets.some((w) => w.owner === manifest.id)) return []
     const result = await api.call('explorer.list-projects', {}, { signal })
-    return result.projects.filter((p) => p.projectType === 'document:ai').slice(0, 5)
+    return result.projects.filter((p) => p.projectType === 'canvas:canvas').slice(0, 5)
   }, [])
   return (
     <section data-theme={theme}>

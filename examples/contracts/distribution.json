@@ -1,0 +1,13 @@
+{
+  "extensions": [
+    "wordkit",
+    "trimtext",
+    "foldtext",
+    "wordclient"
+  ],
+  "defaults": {
+    "contracts": {
+      "wordkit.clean": "trimtext"
+    }
+  }
+}

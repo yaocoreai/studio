@@ -1,7 +1,7 @@
-import { currentText } from '@studio/sdk'
-import { ScanText, LockKeyhole, LockKeyholeOpen, Trash2 } from 'lucide-react'
+import { currentText } from '@studio/sdk/react'
+import { GlyphScanText as ScanText, GlyphLockKeyhole as LockKeyhole, GlyphLockKeyholeOpen as LockKeyholeOpen, GlyphTrash2 as Trash2 } from '@studio/ui'
 import { useEffect, useState } from 'react'
-import { useCommand, useData, useStudio, type Item } from '@studio/sdk'
+import { useCommand, useData, useStudio, type Item } from '@studio/sdk/react'
 import {
   InlineMessage,
   DialogActions,
@@ -18,8 +18,9 @@ import { request } from './request'
 import { EncryptSelection } from './encrypt-selection'
 import { Vault } from './vault'
 
+export type ProjectContext = { path: string; type: string; owner: string }
 type Range = { start: number; end: number }
-type Target = { path: string; revision?: string; selection?: Range; reveal: boolean; manual?: boolean }
+type Target = { project?: ProjectContext; path: string; revision?: string; selection?: Range; reveal: boolean; manual?: boolean }
 export function SelectionTool({
   item,
   editor,
@@ -124,7 +125,7 @@ export function Review({
         </pre>
         <small>Temporary view only. The saved file and AI input stay redacted.</small>
         <div className="flex justify-end">
-          <Button onClick={close}>Done</Button>
+          <Button variant="primary" onClick={close}>Done</Button>
         </div>
       </>
     )
@@ -187,7 +188,7 @@ export function Review({
               <div className="flex items-center justify-between text-sm">
                 <strong>Text to redact ({count}）</strong>
                 {!!excluded.length && (
-                  <Button disabled={busy} onClick={() => omit([])}>
+                  <Button variant="outline" disabled={busy} onClick={() => omit([])}>
                     Restore all
                   </Button>
                 )}

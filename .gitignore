@@ -1,9 +1,39 @@
+# Dependencies and build outputs
 node_modules/
 dist/
+*.tsbuildinfo
+/plugins/*/build/
+/studio-core/
+/desktop-build/
+/*.tgz
+
+# Local Studio state and temporary distribution builds
 .studio/
+.studio-distributions/
+.studio-plugin-storage/
+.studio-trust/
+.studio-build-*/
+
+# Local configuration and private keys
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.studio-key
+
+# Test output and diagnostics
 .test-output/
+/studio-debug/
+/coverage/
+/playwright-report/
+/test-results/
 *.log
 !examples/format-preview/08-text-and-data/observation-station.log
-.DS_Store
 
-/studio-core/
+# Local tooling and OS metadata
+__pycache__/
+*.pyc
+.DS_Store
+._*
+Thumbs.db

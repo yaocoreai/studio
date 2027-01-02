@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
+import { GlyphCheckIcon as CheckIcon, GlyphChevronDownIcon as ChevronDownIcon, GlyphChevronUpIcon as ChevronUpIcon } from '../glyphs'
 import { Select as SelectPrimitive } from 'radix-ui'
 
 import { cn } from './cn'

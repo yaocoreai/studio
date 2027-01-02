@@ -6,6 +6,13 @@ import { build } from 'esbuild'
 test('Advanced controls and their prop declarations are available to extension authors', () => {
   const { ui } = JSON.parse(readFileSync('dist/reference.json', 'utf8'))
   const names = new Set(ui.map((entry) => entry.name))
+  const button = ui.find((entry) => entry.name === 'Button')
+  assert(button.fields.some((field) => field.startsWith('wrap?: boolean')))
+  const editor = ui.find((entry) => entry.name === 'CodeEditor')
+  assert(
+    editor.fields.some((field) => field.startsWith('reveal?') && field.includes('offset: number')),
+  )
+  assert(editor.fields.some((field) => field.startsWith('onRange?')))
   for (const name of [
     'AppTable',
     'AppForm',
@@ -54,8 +61,7 @@ test('Filter serialization excludes local fields and tolerates invalid query dat
     writeDataFilterSearch: write,
     mergeFormObjectDraftChanges: merge,
   } = await import(
-    'data:text/javascript;base64,' +
-      Buffer.from(outputFiles[0].contents).toString('base64')
+    'data:text/javascript;base64,' + Buffer.from(outputFiles[0].contents).toString('base64')
   )
   const fields = [
     { name: 'name', type: 'input' },
@@ -63,24 +69,16 @@ test('Filter serialization excludes local fields and tolerates invalid query dat
     { name: 'code', type: 'password' },
   ]
   const defaults = { name: '', private: '', code: '' }
-  const search = write(
-    { name: 'Atlas', private: 'local', code: 'fictional' },
-    defaults,
-    fields,
-  )
+  const search = write({ name: 'Atlas', private: 'local', code: 'fictional' }, defaults, fields)
   assert.deepEqual(JSON.parse(search), { name: 'Atlas' })
   assert.equal(write(defaults, defaults, fields), undefined)
   assert.deepEqual(read('{', defaults, fields), defaults)
+  assert.deepEqual(read('{"name":"Atlas","private":"other","code":"other"}', defaults, fields), {
+    ...defaults,
+    name: 'Atlas',
+  })
   assert.deepEqual(
-    read('{"name":"Atlas","private":"other","code":"other"}', defaults, fields),
-    { ...defaults, name: 'Atlas' },
-  )
-  assert.deepEqual(
-    merge(
-      { name: 'A', count: 4 },
-      { name: 'A', count: 1 },
-      { name: 'B', count: 1 },
-    ),
+    merge({ name: 'A', count: 4 }, { name: 'A', count: 1 }, { name: 'B', count: 1 }),
     { name: 'B', count: 4 },
   )
 })

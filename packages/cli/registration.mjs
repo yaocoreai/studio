@@ -8,7 +8,7 @@ import { capabilities } from './capabilities.mjs'
 // Run only on developer-selected build inputs, never during verification or activation.
 export async function registration(dir, meta) {
   const entry = sourceFile(dir, meta.entry)
-  const { build } = createRequire(join(dir, 'package.json'))('esbuild')
+  const { build } = meta.adapter==='dom'?await import('esbuild'):createRequire(join(dir, 'package.json'))('esbuild')
   if (fs.existsSync(join(dir, 'capabilities.mjs')))
     capabilities(meta, (await import(sourceFile(dir, 'capabilities.mjs'))).default)
   const opts = { target: 'es2022', format: 'cjs', minify: true, jsx: 'automatic' }
@@ -30,7 +30,7 @@ export async function registration(dir, meta) {
  const module={exports:{}}
  const require=()=>({jsx:()=>null,jsxs:()=>null,lazy:()=>null,createContext:()=>null,definePlugin:rows=>rows})
  ${code}
- return module.exports.default.map(({icon,view,when,...row})=>({...row,render:!!view}))
+ return module.exports.default.map(({icon,view,mount,when,...row})=>({...row,render:!!(view||mount)}))
  }
  const rows=register()
  const command=(()=>{${host}

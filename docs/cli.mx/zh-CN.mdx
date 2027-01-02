@@ -1,0 +1,39 @@
+# Studio 命令行
+
+[架构](../architecture.mx/zh-CN.md)
+
+## 命令入口
+
+```text
+studio host list | use | remove
+studio client list | use | start | enable | disable | revoke
+studio trust list | revoke
+studio open
+studio status
+studio doctor
+studio update
+studio extension store | list | info | skill | resolve | call | run | install | update | enable | disable | uninstall | rollback | create | dev | build | verify | pack | deploy
+studio file stat | list | read | write
+studio docs sdk | ui | interfaces | contracts | slots | services | actions | events | contexts | commands | keybindings | settings | service | action | event | context | types
+studio install
+studio i
+studio rm
+studio plugin search
+studio uninstall
+studio link
+studio list
+studio info
+studio search
+studio enable
+studio disable
+studio run
+studio resolve
+studio contract list | info | providers | bind
+studio distribution dev | build | verify | run | install | rollback | app | command
+studio mcp
+studio launcher start | install | uninstall | status | list | add | remove | open | rename | move | startup | settings
+studio proxy add | list | remove | resolve | open
+studio preview open | list | resolve
+```
+
+用 `studio --help` 查看入口，按需执行 `studio extension --help`、`studio docs --help` 或 `studio distribution --help`。通过 `studio extension install collection.json` 安装扩展集合，其他操作按集合 ID 自动识别。单个扩展、集合和发行版分别保留各自的回退记录。用 `studio extension run ID COMMAND` 执行发行方绑定的离线命令，用 `studio extension call ID SERVICE` 请求在线服务。指南注入只在界面预览确认后开启。

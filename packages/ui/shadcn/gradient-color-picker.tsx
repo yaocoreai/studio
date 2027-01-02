@@ -1,6 +1,6 @@
 import { useLabels } from '../workbench'
 import * as React from 'react'
-import { Paintbrush, Plus, Trash2 } from 'lucide-react'
+import { GlyphPaintbrush as Paintbrush, GlyphPlus as Plus, GlyphTrash2 as Trash2 } from '../glyphs'
 
 import {
   DEFAULT_SOLID_PRESETS,

@@ -1,0 +1,193 @@
+{
+  "name": "studio-demo-harbor",
+  "version": "1.0.0",
+  "type": "module",
+  "studio": {
+    "id": "harbor",
+    "type": "plugin",
+    "title": "Harbor",
+    "apiVersion": 1,
+    "runtime": "server",
+    "permissions": [
+      "read",
+      "system.native.run"
+    ],
+    "provides": [
+      {
+        "id": "list",
+        "command": "list",
+        "kind": "service",
+        "version": 1,
+        "runtime": "server",
+        "effect": "read",
+        "implements": "service.list",
+        "input": {
+          "type": "object"
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "ids"
+          ]
+        },
+        "permissions": [
+          "read"
+        ]
+      },
+      {
+        "id": "resolve",
+        "command": "resolve",
+        "kind": "service",
+        "version": 1,
+        "runtime": "server",
+        "effect": "read",
+        "implements": "service.resolve",
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "url"
+          ]
+        },
+        "permissions": [
+          "read"
+        ]
+      },
+      {
+        "id": "lease",
+        "command": "lease",
+        "runtime": "server",
+        "implements": "service.lease",
+        "kind": "service",
+        "version": 1,
+        "effect": "write",
+        "permissions": [
+          "read",
+          "write",
+          "system.native.run"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "string"
+            },
+            "active": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "release": {
+              "type": "boolean"
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "publicHost": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "path",
+                  "port",
+                  "publicHost"
+                ]
+              }
+            }
+          },
+          "required": [
+            "session",
+            "active"
+          ]
+        },
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "url"
+            ]
+          }
+        }
+      }
+    ],
+    "server": {
+      "namespace": "proxy",
+      "cli": [
+        {
+          "usage": "status"
+        },
+        {
+          "usage": "add ID URL"
+        },
+        {
+          "usage": "list"
+        },
+        {
+          "usage": "remove ID"
+        },
+        {
+          "usage": "resolve ID"
+        },
+        {
+          "usage": "open ID",
+          "navigate": true
+        }
+      ],
+      "entry": "server.mjs",
+      "exports": [
+        "service.resolve",
+        "service.forward"
+      ]
+    }
+  }
+}

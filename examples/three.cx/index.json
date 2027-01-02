@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "project": {
+    "id": "6a9ca346-9641-4493-8ed9-f55b346ea4da",
+    "title": "Three",
+    "description": "MDX scene",
+    "type": "canvas",
+    "status": "todo",
+    "cover": "",
+    "views": [
+      "canvas",
+      "board"
+    ]
+  },
+  "canvas": {
+    "nodes": [
+      {
+        "id": "entry",
+        "title": "Three",
+        "component": "File",
+        "props": {
+          "src": "./index.mdx"
+        },
+        "x": 32,
+        "y": 32,
+        "width": 774.8952170977659,
+        "height": 751.8641254079164
+      }
+    ],
+    "lines": []
+  },
+  "board": {
+    "columns": [
+      {
+        "id": "todo",
+        "name": "todo",
+        "color": "#717f96",
+        "done": false
+      },
+      {
+        "id": "in-progress",
+        "name": "in-progress",
+        "color": "#315dda",
+        "done": false
+      },
+      {
+        "id": "done",
+        "name": "done",
+        "color": "#278059",
+        "done": true
+      }
+    ],
+    "cards": []
+  }
+}

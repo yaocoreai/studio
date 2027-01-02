@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { FieldErrors, FieldValues } from 'react-hook-form'
 import { useFormContext, useFormState } from 'react-hook-form'
-import { MoreHorizontal, Plus } from 'lucide-react'
+import { GlyphMoreHorizontal as MoreHorizontal, GlyphPlus as Plus } from '../../glyphs'
 import { useCompositeAgentControl } from '../composite-agent'
 
 import { useOptionalCompositeHost } from '../composite-host-context'

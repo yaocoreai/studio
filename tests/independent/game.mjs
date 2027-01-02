@@ -23,6 +23,8 @@ const d = fs.realpathSync(tmpdir()),
 for (const p of [game, other, join(root, 'home'), join(root, 'bin'), join(root, 'tmp')])
   fs.mkdirSync(p)
 fs.writeFileSync(join(root, 'bin/open'), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+import {seed} from '../fixtures/authorization.mjs'
+seed(join(root,'home'),'Fictional Quest 2026!')
 const env = {
   npm_config_registry: process.env.npm_config_registry,
   npm_config_audit: 'false',
@@ -102,15 +104,21 @@ process.on('SIGTERM',()=>clearInterval(timer))
   let base = await url(server)
   assert.match(server.log, /\[y\/N\]/)
   assert.match(agents(), /studio\/development.md/)
-  assert(!agents().includes('skill document'))
+  assert(!agents().includes('skill canvas'))
   assert(!fs.existsSync(join(game, '.studio')))
   console.log('first launch', base)
   assert.match(cli('extension', 'skill', 'studio/development.md'), /list --sources/)
   assert.deepEqual(ext('list', '--sources'), [])
-  let { source } = ext('create', 'inspector')
-  assert.equal(source, join(game, '.studio/plugins/inspector'))
-  assert.equal(ext('list', '--sources')[0].id, 'inspector')
-  const file = '.studio/plugins/inspector/'
+  const { source } = ext('create', 'inspector', '--local')
+  const [createdSource] = ext('list', '--sources')
+  assert.equal(createdSource.id, 'inspector')
+  assert.equal(createdSource.source, source)
+  assert(source.startsWith(join(env.HOME, '.studio/projects') + '/'))
+  assert(!fs.existsSync(join(game, '.studio')))
+  const writeSource = (name, text) => fs.writeFileSync(join(source, name), text)
+  const pkg = JSON.parse(fs.readFileSync(join(source, 'package.json')))
+  pkg.studio.proactiveSkill = true
+  writeSource('package.json', JSON.stringify(pkg))
   const path = 'hero.inspector'
   fs.mkdirSync(join(game, path))
   write(path + '/index.md', 'Knight HP 1200')
@@ -118,8 +126,8 @@ process.on('SIGTERM',()=>clearInterval(timer))
   let events = ''
   simulation.stdout.on('data', (b) => (events += b))
   const update = (v) =>
-    write(
-      file + 'index.tsx',
+    writeSource(
+      'index.tsx',
       fs
         .readFileSync(join(source, 'index.tsx'), 'utf8')
         .replace('item.name', '"Character ' + v + '"')
@@ -129,8 +137,8 @@ process.on('SIGTERM',()=>clearInterval(timer))
         ),
     )
   update('One')
-  write(
-    file + 'skill/SKILL.md',
+  writeSource(
+    'skill/SKILL.md',
     '---\nname: inspector\ndescription: Inspect hero attributes.\n---\nRead the hero project.',
   )
   execFileSync('npm', ['install', '--ignore-scripts'], { ...opts, cwd: source })
@@ -180,8 +188,7 @@ process.on('SIGTERM',()=>clearInterval(timer))
     if (action === 'deploy') {
       const install = layout.getByRole('dialog').filter({ hasText: 'Install plugin' })
       await install.getByText(/Hash: [a-f0-9]{64}/).waitFor()
-      await install.getByLabel('New master password', { exact: true }).fill('Fictional Quest 2026!')
-      await install.getByLabel('Repeat new master password').fill('Fictional Quest 2026!')
+      await install.getByLabel('Authorization password',{exact:true}).fill('Fictional Quest 2026!')
       await install.getByRole('button', { name: 'Install and authorize' }).click()
     }
     const answer = await result
@@ -198,8 +205,8 @@ process.on('SIGTERM',()=>clearInterval(timer))
   await inspector.getByText('Character One').waitFor()
   const input = inspector.getByRole('textbox', { name: 'index.md' })
   assert.equal(await input.inputValue(), 'Knight HP 1200')
-  write(
-    file + 'index.tsx',
+  writeSource(
+    'index.tsx',
     fs.readFileSync(join(source, 'index.tsx'), 'utf8').replace('Character One', 'Character Two'),
   )
   await inspector.getByText('Character Two').waitFor()
@@ -239,13 +246,13 @@ process.on('SIGTERM',()=>clearInterval(timer))
     )
   const dialog = layout.getByRole('dialog').filter({ hasText: 'Install plugin' })
   const deniedPackage = installPackage()
-  await dialog.getByLabel('Current master password').fill('Incorrect fictional value')
+  await dialog.getByLabel('Authorization password').fill('Incorrect fictional value')
   await dialog.getByRole('button', { name: 'Install and authorize' }).click()
   assert((await deniedPackage).error)
   await dialog.waitFor({ state: 'hidden' })
   assert(!ext('list', '--local').some((row) => row.id === 'sample'))
   const acceptedPackage = installPackage()
-  await dialog.getByLabel('Current master password').fill('Fictional Quest 2026!')
+  await dialog.getByLabel('Authorization password').fill('Fictional Quest 2026!')
   await dialog.getByRole('button', { name: 'Install and authorize' }).click()
   assert.equal((await acceptedPackage).id, 'sample')
   console.log('package approval, password refusal and retry passed')
@@ -269,24 +276,25 @@ process.on('SIGTERM',()=>clearInterval(timer))
   await until(() => events.includes('HP 900'), 'game process received edit')
   assert.equal(await inspector.getByRole('meter').evaluate((node) => node.value), 900)
   console.log('deployed and updated running game')
-  assert.match(cli('extension', 'skill', 'document'), /\.ax/)
-  const guide = cli('extension', 'skill', 'document/references/views.md')
+  assert.match(cli('extension', 'skill', 'canvas'), /\.cx/)
+  const guide = cli('extension', 'skill', 'canvas/references/views.md')
   const [canvas, board] = Array.from(guide.matchAll(/```json\n(.+)\n/g), (m) => JSON.parse(m[1]))
-  const doc = 'battle.ax'
+  const doc = 'battle.cx'
   fs.mkdirSync(join(game, doc))
   write(doc + '/index.json', { version:1, canvas, board, project:{
     id: 'combat',
     title: 'Combat',
-    type: 'document',
-    entry: './index.mdx',
+    type: 'canvas',
+
     views: ['canvas', 'board'],
-    status: 'todo',
   }})
+  fs.mkdirSync(join(game,doc,'Proposal.mx'))
+  write(doc + '/Proposal.mx/en.md','# Proposal')
   write(doc + '/index.mdx', '# Battle notes\n\nDefense 4\n')
   const uri = 'studio://file' + game + '/' + doc + '/index.mdx#L3'
-  assert.equal(ext('resolve', doc).skill, 'document')
+  assert.equal(ext('resolve', doc).skill, 'canvas')
   assert.equal(ext('resolve', uri).uri, uri)
-  assert.equal(ext('resolve', uri).skill, 'document')
+  assert.equal(ext('resolve', uri).skill, 'canvas')
   const read = JSON.parse(cli('file', 'read', uri, '--json'))
   execFileSync('studio', ['file', 'write', uri, '--revision', read.revision], {
     ...opts,
@@ -313,8 +321,8 @@ process.on('SIGTERM',()=>clearInterval(timer))
           .catch(() => 0)
       )
         return true
-  }, 'AX content')
-  console.log('AX selection, conflict and rendering passed')
+  }, 'CX content')
+  console.log('CX selection, conflict and rendering passed')
   await layout.getByRole('button', { name: 'Settings', exact: true }).click()
   await layout.getByRole('button', { name: 'Workbench', exact: true }).click()
   const toggle = async (name) => {
@@ -326,10 +334,10 @@ process.on('SIGTERM',()=>clearInterval(timer))
     await dialog.waitFor({ state: 'hidden' })
     await until(async () => (await control.isChecked()) !== previous, 'Guide state did not refresh')
   }
-  await toggle('Documents')
-  assert.match(agents(), /skill document/)
-  await toggle('Documents')
-  assert(!agents().includes('skill document'))
+  await toggle('Infinite canvas')
+  assert.match(agents(), /skill canvas/)
+  await toggle('Infinite canvas')
+  assert(!agents().includes('skill canvas'))
   await toggle('inspector')
   assert.match(agents(), /skill inspector/)
   console.log('skill toggles passed')
@@ -356,30 +364,26 @@ process.on('SIGTERM',()=>clearInterval(timer))
   assert(!again.log.includes('[y/N]'))
   const invoke = (args, cwd, input) =>
     execFileSync('studio', args, { ...opts, cwd, input, stdio: 'pipe' })
-  const request = ['extension', 'call', 'document', 'create-project', '--stdin', '--json']
-  const project = 'Trial.ax'
-  const body = JSON.stringify({project,body:'# Trial'})
-  assert.throws(() => invoke(request, other, body), /PROJECT_CONFIRMATION_REQUIRED/)
-  assert(!fs.existsSync(join(other, project)))
-  assert(JSON.parse(invoke([...request, '--yes'], other, body)).revision)
-  assert.throws(() => invoke([...request, '--yes'], other, body), /CONFIRMATION_EXPIRED/)
-  const verify = (confirmed) => ({
+  const request = ['extension', 'call', 'canvas', 'create-project', '--stdin', '--json']
+  const project = 'Trial.cx'
+  const body = JSON.stringify({project})
+  assert(JSON.parse(invoke(request, other, body)).revision)
+  const verify = {
     method:'tools/call',
-    params:{name:'studio.call',arguments:{id:'document.verify-resource', payload:{project},confirmed}},
-  })
-  const batch = [{method:'initialize',params:{}},verify(false),verify(true),verify(true)]
+    params:{name:'studio.call',arguments:{id:'canvas.verify-resource', payload:{project}}},
+  }
+  const batch = [{method:'initialize',params:{}},verify,verify]
   const answers = invoke(['mcp'], other, batch.map((msg,id) =>
     JSON.stringify({...msg,id,jsonrpc:'2.0'})).join('\n')+'\n').trim().split('\n')
     .map(line => JSON.parse(line).result?.content?.[0].text)
-  assert.equal(answers[1],'PROJECT_CONFIRMATION_REQUIRED')
+  assert(JSON.parse(answers[1]).valid)
   assert(JSON.parse(answers[2]).valid)
-  assert.equal(answers[3],'CONFIRMATION_EXPIRED')
   await stop(again)
   const terminal = join(root,'terminal')
   fs.mkdirSync(terminal)
   const consoleOnly = tty(['.'],terminal,'D')
   await url(consoleOnly)
-  assert(consoleOnly.log.includes('Trust local development'))
+  assert(consoleOnly.log.includes('Trust local plugin builds'))
   assert.equal(JSON.parse(invoke(['status','--json'],terminal)).clients,0)
   const created = JSON.parse(invoke(['extension','create','console-kit','--json'],terminal))
   execFileSync('npm',['install','--ignore-scripts'],{...opts,cwd:created.source})

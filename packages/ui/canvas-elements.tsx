@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
-import { ArrowLeft, ArrowRight, ArrowLeftRight, CirclePlus, Minus, StickyNote } from 'lucide-react'
-import { canvasPoint, type Bounds, type Point, type Viewport } from '@studio/sdk'
+import { GlyphArrowLeft as ArrowLeft, GlyphArrowRight as ArrowRight, GlyphArrowLeftRight as ArrowLeftRight, GlyphCirclePlus as CirclePlus, GlyphMinus as Minus, GlyphStickyNote as StickyNote } from './glyphs'
+import { canvasPoint, type Bounds, type Point, type Viewport } from '@studio/sdk/react'
 import { IconButton, Shadcn as UI, useLabels } from './index'
 import {
   routeLines,

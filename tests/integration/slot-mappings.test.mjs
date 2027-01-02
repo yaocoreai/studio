@@ -147,26 +147,38 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
     if (!response.ok) throw Error(result.error)
     return result.value
   }
-  fs.mkdirSync(join(root, 'empty.ax'))
-  fs.mkdirSync(join(root, 'valid.AX'))
-  fs.writeFileSync(join(root, 'valid.AX', 'index.mdx'), '# Demo')
-  fs.writeFileSync(join(root, 'file.ax'), 'vector')
+  fs.mkdirSync(join(root, 'empty.cx'))
+  fs.mkdirSync(join(root, 'valid.CX'))
+  fs.writeFileSync(join(root, 'valid.CX','index.json'),JSON.stringify({version:1,project:{id:'demo',title:'Demo'},canvas:{nodes:[]},board:{cards:[]}}))
+  fs.writeFileSync(join(root, 'valid.CX', 'index.mdx'), '# Demo')
+  fs.writeFileSync(join(root, 'file.cx'), 'vector')
   const projects = async () =>
-    (await api('search', { query: '.ax', kind: 'project' })).map((i) => i.path)
+    (await api('search', { query: '.cx', kind: 'project' })).map((i) => i.path)
   const entries = await api('list')
-  assert.equal(entries.find((i) => i.name === 'empty.ax').projectState, 'directory')
-  assert.equal(entries.find((i) => i.name === 'file.ax').projectType, undefined)
-  assert.equal(entries.find((i) => i.name === 'valid.AX').projectType, 'document:ai')
-  assert.deepEqual(await projects(), ['valid.AX'])
+  assert.equal(entries.find((i) => i.name === 'empty.cx').projectState, 'directory')
+  assert.equal(entries.find((i) => i.name === 'file.cx').projectType, undefined)
+  assert.equal(entries.find((i) => i.name === 'valid.CX').projectType, 'canvas:canvas')
+  assert.deepEqual(await projects(), ['valid.CX'])
   const paths = async (query, options = {}) =>
     (await api('search', { query, ...options })).map((r) => r.path).sort()
-  assert.equal(entries.find((i) => i.name === 'valid.AX').presentation, 'package')
-  assert.deepEqual(await paths('valid'), ['valid.AX'])
-  assert.deepEqual(await paths('.ax', { kind: 'openable' }), ['file.ax', 'valid.AX'])
-  assert.deepEqual(await paths('.ax', { kind: 'directory' }), ['empty.ax'])
-  assert.deepEqual(await paths('index.mdx'), [])
-  assert.deepEqual(await paths('index.mdx', { mode: 'filesystem' }), ['valid.AX/index.mdx'])
-  assert.deepEqual(await paths('index.mdx', { scope: 'valid.AX' }), ['valid.AX/index.mdx'])
+  assert.equal(entries.find((i) => i.name === 'valid.CX').presentation, 'package')
+  // CX delegates Markdown children, while assets and unlisted directories stay private to the project.
+  fs.writeFileSync(join(root, 'valid.CX', 'internal.txt'), 'internal')
+  fs.mkdirSync(join(root, 'valid.CX', 'assets'))
+  fs.writeFileSync(join(root, 'valid.CX', 'assets', 'hidden.md'), 'hidden')
+  assert.deepEqual(await paths('valid'), ['valid.CX', 'valid.CX/index.mdx'])
+  assert.deepEqual(await paths('internal.txt'), [])
+  assert.deepEqual(await paths('hidden.md'), [])
+  assert.deepEqual(await paths('.cx', { kind: 'openable' }), ['file.cx', 'valid.CX', 'valid.CX/index.mdx'])
+  assert.deepEqual(await paths('.cx', { kind: 'directory' }), ['empty.cx'])
+  assert.deepEqual(await paths('index.mdx'), ['valid.CX/index.mdx'])
+  assert.deepEqual(await paths('index.mdx', { mode: 'filesystem' }), ['valid.CX/index.mdx'])
+  assert.deepEqual(await paths('index.mdx', { scope: 'valid.CX' }), ['valid.CX/index.mdx'])
+  fs.mkdirSync(join(root, 'valid.CX', 'Manual.mx'))
+  fs.writeFileSync(join(root, 'valid.CX', 'Manual.mx', 'de.md'), '# Handbuch')
+  fs.writeFileSync(join(root, 'valid.CX', 'Manual.mx', 'private.txt'), 'private')
+  assert.deepEqual(await paths('de.md'), ['valid.CX/Manual.mx/de.md'])
+  assert.deepEqual(await paths('private.txt'), [])
   await assert.rejects(paths('valid', { mode: 'invalid' }))
   for (const [dir, id] of [[true, 'folder-browser'], [false, 'basic-file']]) {
     const mappings = await change('*', id, dir, 'explorer')
@@ -178,22 +190,25 @@ test('Updating a mapping preserves other types and rejects mismatched viewers', 
   const { folders } = await api('overview', { foldersOnly: true })
   assert.deepEqual(
     folders.filter((i) => i.project).map((i) => i.path),
-    ['valid.AX'],
+    ['valid.CX'],
   )
   await assert.rejects(
-    api('chooseProject', { path: 'file.ax', projectType: 'document:ai' }),
+    api('chooseProject', { path: 'file.cx', projectType: 'canvas:canvas' }),
   )
   await assert.rejects(
-    api('chooseProject', { path: 'empty.ax', projectType: 'document:ai' }),
+    api('chooseProject', { path: 'empty.cx', projectType: 'canvas:canvas' }),
   )
-  fs.renameSync(join(root, 'valid.AX', 'index.mdx'), join(root, 'valid.AX', 'notes.txt'))
-  assert.deepEqual(await projects(), [])
-  await assert.rejects(change('.ax', 'ai', false, 'document'))
-  await assert.rejects(change('.ax', 'ai', 'true', 'document'))
+  fs.renameSync(join(root, 'valid.CX', 'index.mdx'), join(root, 'valid.CX', 'notes.txt'))
+  // The project query matches the full path, including a separately recognized child.
+  assert.deepEqual((await projects()).sort(), ['valid.CX', 'valid.CX/Manual.mx'])
+  fs.renameSync(join(root, 'valid.CX','index.json'),join(root,'valid.CX','other.json'))
+  assert.deepEqual(await projects(), ['valid.CX/Manual.mx'])
+  await assert.rejects(change('.cx', 'canvas', false, 'canvas'))
+  await assert.rejects(change('.cx', 'canvas', 'true', 'canvas'))
   await assert.rejects(change('.md', 'markdown', true))
-  const project = await change('.ax', 'ai', true, 'document')
-  assert.equal(project[key('.ax', true)].id, 'ai')
-  await change('.ax', null, true)
+  const project = await change('.cx', 'canvas', true, 'canvas')
+  assert.equal(project[key('.cx', true)].id, 'canvas')
+  await change('.cx', null, true)
   await change('.md', 'markdown')
   const both = await change('.svg', 'text-editor')
   assert.equal(both[key('.md')].id, 'markdown')
@@ -211,7 +226,7 @@ test('Viewer examples in all plugin development skills and runtime guides use va
   const guides = ['', '.zh', '.ja', '.ko', '.de'].map(
     (lang) => 'packages/cli/guides/development' + lang + '.md',
   )
-  for (const file of [...guides, 'docs/runtime.ax/index.mdx', 'docs/runtime.ax/index-zh.mdx']) {
+  for (const file of [...guides, 'docs/runtime.mx/en.mdx', 'docs/runtime.mx/zh-CN.mdx']) {
     const text = readFileSync(file, 'utf8')
     for (const symbol of [
       'registry.resolve',
@@ -248,12 +263,12 @@ test('File and project extensions occupy separate choices even when IDs and suff
         owner,
         id,
         role: id === 'main' ? 'primary' : 'alternative',
-        match: { dir, extensions: ['.ax'] },
+        match: { dir, extensions: ['.cx'] },
         view: () => null,
       })
-    saved[JSON.stringify([slot, dir, '.ax'])] = { owner, id: 'optional' }
+    saved[JSON.stringify([slot, dir, '.cx'])] = { owner, id: 'optional' }
   }
-  const resolve = (dir) => reg.resolve(slot, { item: { dir, ext: '.ax' } }, saved)
+  const resolve = (dir) => reg.resolve(slot, { item: { dir, ext: '.cx' } }, saved)
   for (const dir of [true, false]) {
     const result = resolve(dir)
     assert.equal(result.current.id, 'optional')
@@ -296,7 +311,7 @@ test('Concrete project viewers follow the resolved owner, including removal and 
   const reg = new Registry(),
     slot = 'resource.views'
   reg.define({ ...policy, id: slot, mapping: { keys: ['item.dir', 'item.ext'] } })
-  const match = { dir: true, extensions: ['.ax'] }
+  const match = { dir: true, extensions: ['.cx'] }
   const type = (owner) => reg.add({ slot: 'project.types', id: 'project', owner, match })
   const off = type('one')
   type('two')
@@ -320,8 +335,8 @@ test('Concrete project viewers follow the resolved owner, including removal and 
   })
   const item = {
     dir: true,
-    ext: '.ax',
-    path: 'Sketch.ax',
+    ext: '.cx',
+    path: 'Sketch.cx',
     projectState: 'resolved',
     projectType: 'one:project',
   }
@@ -336,7 +351,7 @@ test('Concrete project viewers follow the resolved owner, including removal and 
       slot,
       { item: { ...item, ...overrides } },
       {
-        '["resource.views",true,".ax"]': { owner: 'two', id: 'viewer' },
+        '["resource.views",true,".cx"]': { owner: 'two', id: 'viewer' },
       },
     )
   assert.deepEqual(

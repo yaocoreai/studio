@@ -1,3 +1,4 @@
+import {productClient,installation} from './client-catalog.mjs'
 import fs from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -35,8 +36,8 @@ export async function updateProgram(env, flags, dry) {
         },
       )
     }
-    const app = process.platform === 'darwin' ? (await import('./mac-app.mjs')).appCommand : null
-    const mode = app && (await app('inspect'))
+    const app = installation?.platform===process.platform ? (await productClient())?.inspectInstallation : null
+    const mode = app && (await app())
     let summary
     const resolveLatest = () => {
       const latest = JSON.parse(npm('view', name + '@latest', 'version', '--json'))

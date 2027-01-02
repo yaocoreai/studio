@@ -1,3 +1,4 @@
+import { layerRef, deferDialogEscape } from '../layers'
 import * as React from 'react'
 import { Popover as PopoverPrimitive } from 'radix-ui'
 
@@ -26,6 +27,8 @@ function PopoverContent({
   return (
     <PopoverPrimitive.Portal container={container}>
       <PopoverPrimitive.Content
+        ref={layerRef}
+        onEscapeKeyDown={deferDialogEscape}
         data-slot="popover-content"
         align={align}
         sideOffset={sideOffset}

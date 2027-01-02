@@ -1,4 +1,4 @@
-import { currentText } from '@studio/sdk'
+import { currentText } from '@studio/sdk/react'
 import { type ComponentProps, type ReactNode, type KeyboardEventHandler } from 'react'
 import { Sheet, Modal } from './index'
 export function t(text: string, values?: Record<string, unknown>) {

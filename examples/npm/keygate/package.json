@@ -1,0 +1,21 @@
+{
+  "name": "studio-demo-keygate",
+  "version": "1.0.0",
+  "type": "module",
+  "studio": {
+    "type": "plugin",
+    "id": "keygate",
+    "title": "keygate",
+    "apiVersion": 1,
+    "runtime": "host",
+    "permissions": [
+      "system.native.run",
+      "system.host.run"
+    ],
+    "server": {
+      "entry": "server.mjs",
+      "verifier": true,
+      "replaces": "authorization"
+    }
+  }
+}

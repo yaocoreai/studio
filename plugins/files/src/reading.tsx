@@ -1,6 +1,6 @@
 import { eligible, permitted } from './comparison'
 import { useEffect, useRef, useState } from 'react'
-import { readTextPreview, useStudio, useData, type Item, type TextPreviewResult } from '@studio/sdk'
+import { readTextPreview, useStudio, useData, type Item, type TextPreviewResult } from '@studio/sdk/react'
 import { ActionTooltip, CodeEditor, Button, MoreMenu, LoadingState, ErrorState, useLabels } from '@studio/ui'
 import { useReadStart } from './file-frame'
 

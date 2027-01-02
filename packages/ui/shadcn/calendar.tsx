@@ -1,9 +1,9 @@
 import * as React from 'react'
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react'
+import { GlyphChevronDownIcon as ChevronDownIcon, GlyphChevronLeftIcon as ChevronLeftIcon, GlyphChevronRightIcon as ChevronRightIcon } from '../glyphs'
 import { DayPicker, getDefaultClassNames, type DayButton } from 'react-day-picker'
 import { format } from 'date-fns'
 import { enUS, zhCN, ja, ko, de } from 'date-fns/locale'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import { cn } from './cn'
 import { Button, buttonVariants } from './button'
 

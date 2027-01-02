@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import { useStudio, useData } from '@studio/sdk'
-import { LoadingState, useLabels } from '@studio/ui'
+import { useStudio, useData } from '@studio/sdk/react'
+import { ErrorState, LoadingState, useLabels } from '@studio/ui'
 import Table from './table-example'
 import Form from './form-example'
 import Data from './data-example'
@@ -13,6 +13,9 @@ import FormDoc from './form.mdx'
 import FormZh from './form-zh.mdx'
 import DataDoc from './data.mdx'
 import DataZh from './data-zh.mdx'
+import settingsSource from './settings-example' with { type: 'text' }
+import resultsSource from './results-example' with { type: 'text' }
+import actionsSource from './actions-example' with { type: 'text' }
 import Generic from './component.mdx'
 
 const PreviewContext = createContext<ReactNode>(null)
@@ -20,6 +23,21 @@ function Preview() {
   return <>{useContext(PreviewContext)}</>
 }
 const guides = {
+  SettingsExample: {
+    code: settingsSource,
+    hint: 'Toggle line wrapping and narrow the preview. Keep the description with its setting.',
+    types: ['PreferenceGroup', 'PreferenceRow', 'PreferenceSwitch', 'Disclosure', 'Button'],
+  },
+  ResultsExample: {
+    code: resultsSource,
+    hint: 'Search for Z, clear the search, then simulate an error and retry. The timer runs locally.',
+    types: ['Input', 'Disclosure', 'LoadingState', 'ErrorState', 'EmptyState', 'ViewState'],
+  },
+  ActionsExample: {
+    code: actionsSource,
+    hint: 'Rename the sample, save it, then try cancelling deletion. Only this example changes.',
+    types: ['Button', 'Input', 'InlineMessage', 'ConfirmDialog'],
+  },
   AppTable: {
     docs: [TableDoc, TableZh],
     code: tableSource,
@@ -74,7 +92,7 @@ export default function Detail({ api, children }: { api: string; children: React
     t = useLabels()
   const { data, error } = useData<{ ui: Entry[] }>((signal) => s.api('reference', {}, signal), [s.build])
   const guide = Object.hasOwn(guides, api) ? guides[api as keyof typeof guides] : undefined
-  const Doc = guide?.docs[s.config.language === 'zh-CN' ? 1 : 0] ?? Generic
+  const Doc = guide && 'docs' in guide ? guide.docs[s.config.language === 'zh-CN' ? 1 : 0] : Generic
   const entries = [api, ...(guide?.types ?? [])].flatMap(
     (name) => data?.ui.filter((entry) => entry.name === name) ?? [],
   )
@@ -82,8 +100,10 @@ export default function Detail({ api, children }: { api: string; children: React
   const code = guide ? String(guide.code) : primary?.example
   const blocks = {
     Preview,
-    Introduction: () => (primary?.description ? <p>{t(primary.description)}</p> : null),
-    Additional: () => <div className="gallery-card rounded-xl border p-4">{guide?.extra}</div>,
+    Introduction: () => guide && 'hint' in guide
+      ? <p>{t(guide.hint)}</p>
+      : primary?.description ? <p>{t(primary.description)}</p> : null,
+    Additional: () => <div className="gallery-card rounded-xl border p-4">{guide && 'extra' in guide && guide.extra}</div>,
     Source: () =>
       code ? (
         <>
@@ -96,7 +116,7 @@ export default function Detail({ api, children }: { api: string; children: React
     Api: () => (
       <>
         {error ? (
-          <p>{String(error)}</p>
+          <ErrorState compact>{String(error)}</ErrorState>
         ) : !data ? (
           <LoadingState compact>{t('Loading')}</LoadingState>
         ) : entries.length ? (

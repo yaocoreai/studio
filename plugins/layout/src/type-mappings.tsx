@@ -1,16 +1,17 @@
-import { viewerSummary } from '@studio/sdk'
+import { SettingsPageHeader } from './settings-header'
+import { viewerSummary } from '@studio/sdk/react'
 import { useState } from 'react'
-import { FileText, Folder, FolderKanban } from 'lucide-react'
+import { GlyphFileText as FileText, GlyphFolder as Folder, GlyphFolderKanban as FolderKanban } from '@studio/ui'
 import {
   resourceKind,
   useStudio,
   useTranslation,
   useSlotMappings,
   type SlotChoice,
-} from '@studio/sdk'
-import { ActionTooltip, Input, SelectField, useLabels, Button } from '@studio/ui'
+} from '@studio/sdk/react'
+import { EmptyState, ActionTooltip, Input, SelectField, useLabels, Button } from '@studio/ui'
 const value = (r: Partial<SlotChoice>) => JSON.stringify([r.owner, r.id])
-export function TypeMappings({ initial, initialKind }: { initial: string; initialKind: string }) {
+export function TypeMappings({ initial, initialKind, description }: { initial: string; initialKind: string; description: string }) {
   const { rows, set } = useSlotMappings(),
     t = useLabels()
   const [search, query] = useState(initial),
@@ -78,9 +79,7 @@ export function TypeMappings({ initial, initialKind }: { initial: string; initia
     })
   return (
     <div role="region" aria-label={title} className="w-full min-w-0 space-y-2">
-      <h3>
-        {title} <span className="text-sm font-normal text-muted-foreground">· {visible.length}</span>
-      </h3>
+      <SettingsPageHeader title={title} count={visible.length} description={description} />
       <div className="flex flex-wrap gap-2">
         <Input
           className="min-w-32 flex-1"
@@ -114,7 +113,7 @@ export function TypeMappings({ initial, initialKind }: { initial: string; initia
         />
       </div>
       <div className="divide-y rounded-md border">
-        {!visible.length && <p className="p-3">{t('No matching settings')}</p>}
+        {!visible.length && <EmptyState compact>{t('No matching settings')}</EmptyState>}
         {visible.map((r) => {
           const Icon =
             r.kind === 'project' ? FolderKanban : r.kind === 'directory' ? Folder : FileText
@@ -189,7 +188,7 @@ export function TypeMappings({ initial, initialKind }: { initial: string; initia
                   ]}
                 />
               </div>
-              {r.saved && <Button onClick={() => set(r.token)}>{t('Reset')}</Button>}
+              {r.saved && <Button variant="outline" onClick={() => set(r.token)}>{t('Reset')}</Button>}
             </div>
           )
         })}

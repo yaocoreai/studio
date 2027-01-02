@@ -1,14 +1,14 @@
-import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from 'lucide-react'
+import { GlyphCircleAlert as CircleAlert, GlyphCircleCheck as CircleCheck, GlyphInfo as Info, GlyphTriangleAlert as TriangleAlert, GlyphX as X } from './glyphs'
 import { Toast } from 'radix-ui'
 import { useCallback, useRef, useState } from 'react'
-import type { NoticeTone } from '@studio/sdk'
-import { useStudio, useTranslation } from '@studio/sdk'
+import type { NoticeTone } from '@studio/sdk/react'
+import { getEmbedRuntime, useStudio, useTranslation } from '@studio/sdk/react'
 
 const tones = {
-  info: [Info, 'text-muted-foreground'],
-  success: [CircleCheck, 'text-foreground'],
-  warning: [TriangleAlert, 'text-foreground'],
-  error: [CircleAlert, 'text-destructive'],
+  info: Info,
+  success: CircleCheck,
+  warning: TriangleAlert,
+  error: CircleAlert,
 } as const
 
 export function useSaveNotice() {
@@ -41,6 +41,11 @@ export function useNotice() {
     const now = performance.now()
     if (automatic && now < foregroundUntil.current) return
     if (!automatic) foregroundUntil.current = now + (tone === 'error' ? 3500 : 1500)
+    const runtime = getEmbedRuntime()
+    if (runtime?.state.capabilities.includes('notice')) {
+      void runtime.ui.notice(message).catch(() => {})
+      return
+    }
     set((prev) => ({
       id: prev.id + 1,
       message,
@@ -50,22 +55,40 @@ export function useNotice() {
   return { current, notice }
 }
 
-export function NoticeHost({ current }: Pick<ReturnType<typeof useNotice>, 'current'>) {
+const placements = {
+  'top-center': 'top-4 left-1/2 -translate-x-1/2',
+  'top-right': 'top-4 right-4',
+  'bottom-right': 'bottom-4 right-4',
+} as const
+
+export type NoticePosition = keyof typeof placements
+
+/** Mount once in the layout. Repeated visible messages keep their timer and focus. */
+export function NoticeHost({
+  current,
+  position = 'top-center',
+}: Pick<ReturnType<typeof useNotice>, 'current'> & { position?: NoticePosition }) {
+  const [dismissed, dismiss] = useState<number>()
+  const placement = Object.hasOwn(placements, position) ? position : 'top-center'
   const t = useTranslation()
-  const [Icon, color] = tones[current.tone]
+  const message = t(current.message)
+  const Icon = tones[current.tone]
+  // After manual dismissal the focused viewport can keep Radix's pause flag set.
+  // Start a fresh timer context for the next message, never for a visible duplicate.
   return (
-    <Toast.Provider duration={3500} label={t("Notification")}>
-      {current.message && (
+    <Toast.Provider key={dismissed} duration={3500} label={t("Notification")}>
+      {message && current.id !== dismissed && (
         <Toast.Root
-          key={current.id}
+          key={JSON.stringify([current.tone, message])}
+          onOpenChange={(open) => { if (!open) dismiss(current.id) }}
           data-tone={current.tone}
           duration={current.tone === 'error' ? 6500 : 3500}
           type={current.tone === 'error' ? 'foreground' : 'background'}
-          className="toast pointer-events-auto flex items-center gap-2 text-sm"
+          className="toast ui-status pointer-events-auto flex items-center gap-2 text-sm"
         >
-          <Icon className={'size-4 shrink-0 ' + color} aria-hidden="true" />
+          <Icon className="size-4 shrink-0" aria-hidden="true" />
           <Toast.Description className="min-w-0 max-h-[35dvh] overflow-auto wrap-anywhere">
-            {t(current.message)}
+            {message}
           </Toast.Description>
           <Toast.Close
             aria-label={t("Dismiss notification")}
@@ -75,7 +98,11 @@ export function NoticeHost({ current }: Pick<ReturnType<typeof useNotice>, 'curr
           </Toast.Close>
         </Toast.Root>
       )}
-      <Toast.Viewport className="pointer-events-none fixed top-4 left-1/2 z-[2000] w-max max-w-[90vw] -translate-x-1/2" />
+      <Toast.Viewport
+        data-toast-viewport=""
+        data-position={placement}
+        className={'pointer-events-none fixed z-[2000] w-max max-w-[90vw] ' + placements[placement]}
+      />
     </Toast.Provider>
   )
 }

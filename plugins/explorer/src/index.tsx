@@ -1,16 +1,16 @@
 import {ResourceProperties, menuGroups, resourceCopyActions} from "@studio/ui"
+import { compareEntries, directoryGroups, entryType as type } from './directory-order'
 import { HostedTree } from './hosted-tree'
-import { FolderMenu } from './folder-menu'
 import { BasicFile } from './basic-file'
 import { TabStage, eligible as eligibleFile } from './tab-stage'
 import { InlineMessage, ResourceLinks, SidebarBackdrop, pickFiles, downloadFile } from '@studio/ui'
 import { QuickOpen } from './quick-open'
-import { useKeybinding } from '@studio/sdk'
+import { useKeybinding } from '@studio/sdk/react'
 import { CreateResource, creatorKey } from './create'
 import { Picker, Browser } from './picker'
-import { usePublicAction } from '@studio/sdk'
-import { ProjectCard, projectInfo, projectStatus } from './project-card'
-import { Recent, Favorites, Projects } from './widgets'
+import { usePublicAction, useExtensionActions } from '@studio/sdk/react'
+import { ProjectCard, projectInfo } from './project-card'
+import { Recent, Favorites } from './widgets'
 import Preferences from './preferences'
 import {
   ViewRetention,
@@ -19,8 +19,8 @@ import {
   copyText, resourceAddress,
   readStream,
   writeStream,
-} from '@studio/sdk'
-import { currentText, watchFiles } from '@studio/sdk'
+} from '@studio/sdk/react'
+import { currentText, watchFiles } from '@studio/sdk/react'
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react'
 import {
   definePlugin,
@@ -35,8 +35,9 @@ import {
   pathJoin,
   resourceKind,
   type Item as ResourceItem,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import {
+  ActionTooltip,
   Button,
   IconButton,
   MoreMenu,
@@ -54,28 +55,7 @@ import {
   useLabels,
   type Action,
 } from '@studio/ui'
-import {
-  ChevronLeft,
-  FolderOpen,
-  Plus,
-  PanelLeftClose,
-  PanelLeftOpen,
-  ChevronRight,
-  LayoutGrid,
-  Rows3,
-  ArrowUpRight,
-  ArrowUp,
-  FileText,
-  X,
-  Check,
-  HardDrive,
-  PanelTop,
-  Shapes,
-  FileBox,
-  Box,
-  Files,
-  ArrowDownAZ,
-} from 'lucide-react'
+import { GlyphChevronLeft as ChevronLeft, GlyphFolderOpen as FolderOpen, GlyphPlus as Plus, GlyphPanelLeftClose as PanelLeftClose, GlyphPanelLeftOpen as PanelLeftOpen, GlyphChevronRight as ChevronRight, GlyphLayoutGrid as LayoutGrid, GlyphRows3 as Rows3, GlyphArrowUpRight as ArrowUpRight, GlyphArrowUp as ArrowUp, GlyphFileText as FileText, GlyphX as X, GlyphCheck as Check, GlyphHardDrive as HardDrive, GlyphPanelTop as PanelTop, GlyphShapes as Shapes, GlyphFileBox as FileBox, GlyphBox as Box, GlyphFiles as Files, GlyphArrowDownAZ as ArrowDownAZ } from '@studio/ui'
 type Item = ResourceItem & { browseFolder?: boolean }
 const root: Item = { name: "Explorer", dir: true, path: '', ext: '' }
 type Prompt = {
@@ -112,9 +92,7 @@ type Desk = {
 }
 const ExplorerContext = createContext<Desk>(null!)
 const useDesk = () => useContext(ExplorerContext)
-const type = (i: Item) => (i.project ? 'project' : i.dir ? 'folder' : 'file')
 const directory = (i: Item) => i.dir && (!i.project || i.browseFolder === true)
-const folderViewer = { viewerOwner: 'explorer', viewer: 'folder-browser' }
 function Pane({
   item,
   active,
@@ -171,21 +149,23 @@ function ResourceGuide({item}:{item:Item}) {
   </>
 }
 
+import { useTrustedText } from '@studio/sdk/react'
+function useWorkbenchSettings() {
+  const actions = useExtensionActions()
+  const { notice } = useStudio()
+  if (!actions.list().some(row => row.active && row.id === 'layout.open-settings')) return undefined
+  return async (fileRule?: string) => {
+    try {
+      if (await actions.run('layout.open-settings', fileRule ? { fileRule } : {})) return
+    } catch {}
+    notice('Unavailable', 'error')
+  }
+}
 function Explorer() {
-  const [desktop, setDesktop] = useState(false)
+  const openSettings = useWorkbenchSettings()
+  const trusted = useTrustedText()
   const [properties, inspect] = useState<Item>()
   const s = useStudio()
-  useEffect(() => {
-    let active = true
-    s.api('manageFolders',{action:'list'}).then(menu=>{if (active) setDesktop(!!menu.version)}).catch(()=>{})
-    return ()=>{active=false}
-  },[])
-  async function switchChild(id:string) {
-    try {
-      const {version} = await s.api('manageFolders',{action:'list'})
-      await s.api('manageFolders',{action:'child',id,version})
-    } catch(e) { s.notice((e as Error).message,'error') }
-  }
   const [tree, load] = useState<Desk['tree']>(() => new Map()),
     [epoch, refreshNow] = useState(0)
   const [side, show] = useState(() => innerWidth > 720 && s.state.sidebar !== false)
@@ -337,7 +317,7 @@ function Explorer() {
     if (!item.dir) return false
     if (directory(item)) return true
     const viewer = resolveViewer(s, item).current
-    return viewer?.owner === folderViewer.viewerOwner && viewer.id === folderViewer.viewer
+    return viewer?.intents?.includes('browse') === true
   }
   const folder = browsingFolder(active) ? active.path : parent(active.path)
   const opened: string[] = s.state.expanded || []
@@ -438,8 +418,10 @@ function Explorer() {
   useEffect(() => {
     updateTree.current(JSON.parse(branches), folder)
   }, [branches, folder, epoch, detect, ruleKey, s.revision])
-  const [destination, navigate] = useState<{ path: string; fragment: string; navigationId: string }>()
-  function focus({ fragment, navigationId, toolbarInsets, ...i }: Item, source?: 'tab') {
+  const [destination, navigate] = useState<{ path: string; fragment?: string; navigationId: string; linkedFile?: Item }>()
+  const linkSequence = useRef(0)
+  function focus({ fragment, navigationId, linkedFile, toolbarInsets, ...i }: Item, source?: 'tab') {
+    linkSequence.current++
     // Activating an existing tab does not request a change of viewer.
     const changeViewer = source !== 'tab' && ('viewer' in i || 'view' in i)
     if (i.blocked) {
@@ -453,7 +435,9 @@ function Explorer() {
     if (mode === 'canvas' && i.path === active.path) locate(v => v + 1)
     if (i.dir || i.guarded || i.sourceBlob || fragment || (mode !== 'canvas' && changeViewer))
       switchMode('tabs')
-    navigate(typeof fragment === 'string' && fragment.length <= 512 ? { path: i.path, fragment, navigationId: crypto.randomUUID() } : undefined)
+    navigate(linkedFile || (typeof fragment === 'string' && fragment.length <= 512)
+      ? { path: i.path, fragment, linkedFile, navigationId: crypto.randomUUID() }
+      : undefined)
     if (!tabs.some((t) => t.path === i.path)) s.set('tabs', [...tabs, i])
     else if (changeViewer)
       s.set(
@@ -466,7 +450,7 @@ function Explorer() {
       const { viewer, viewerOwner, browseFolder, ...resource } = i
       s.set('recent', [resource, ...recent.filter((r) => r.path !== i.path)].slice(0, 12))
     }
-    if (i.path) {
+    if (i.path && !i.path.startsWith('studio://')) {
       const expanded = new Set(opened)
       const parts = i.path.split('/')
       const count = i.dir && !i.project ? parts.length : parts.length - 1
@@ -477,7 +461,8 @@ function Explorer() {
   }
   useEffect(() => {
     if (s.state.openRequest) {
-      focus(restore(s.state.openRequest))
+      const request = s.state.openRequest
+      focus({ ...restore(request), fragment: request.fragment })
       s.set('openRequest', null)
     }
   }, [s.state.openRequest])
@@ -782,8 +767,6 @@ function Explorer() {
       i.project
         ? async (field) => {
             const data = await projectInfo(s, i)
-            if (field === 'status')
-              return projectStatus(s.registry.get('project.types', { item: i })[0], data?.status)
             return data?.[field]
           }
         : undefined,
@@ -795,8 +778,6 @@ function Explorer() {
         list.push({ title: "Paste here", run: () => paste(i.path) })
     }
     const opening: Action[] = [{ title: "Open", run: () => focus(i), disabled: i.blocked }]
-    if (desktop && !s.readonly && directory(i) && i.path && !i.readOnly && !managed && !i.blocked && !i.path.startsWith('/'))
-      opening.push({title:'Set as current folder',run:()=>switchChild(i.path)})
     if (!i.blocked && !i.guarded && !i.sourceBlob && !directory(i)) {
       const {choices,label} = resolveViewer(s,i)
       if (choices.length > 1) opening.push({title:'Open with',run(){},children:choices.map(row=>({
@@ -916,13 +897,13 @@ function Explorer() {
     if (!item || isDirty(item.path)) return false
     const i = detect(item)
     if (!resolveViewer(s, i).choices.some((r) => r.owner === owner && r.id === id)) return false
-    focus({ ...i, viewer: id, viewerOwner: owner, browseFolder: false })
+    focus({ ...i, viewer: id, viewerOwner: owner, intent:undefined, browseFolder: false })
   })
   usePublicAction('explorer.reveal-resource', ({ item }) => {
     if (!item) return false
     const dirs = new Set<string>(opened)
     let path = parent(item.path)
-    while (path) {
+    while (path && path !== parent(path) && !path.startsWith('studio://')) {
       dirs.add(path)
       path = parent(path)
     }
@@ -930,7 +911,12 @@ function Explorer() {
     focus(detect(item))
     show(true)
   })
-  usePublicAction('explorer.open-resources', ({ items }) => {
+  usePublicAction('explorer.open-resources', ({ items,intent }) => {
+    if(intent){
+      if(!['open','browse','edit','preview','compare'].includes(intent))return false
+      items=items?.map((i:Item)=>({...i,intent,browseFolder:intent==='browse'}))
+      if(intent!=='open'&&items?.some((i:Item)=>!resolveViewer(s,detect(i)).choices.length))return false
+    }
     if (receipt.current || !items?.length || items.some((i: Item) => isDirty(i.path))) return false
     return s.registry.run('explorer.openBatch', items)
   })
@@ -1028,10 +1014,34 @@ function Explorer() {
   useCommand('explorer.extractFolder', (item: Item) => extract(item, 'extractFolder'))
   useCommand('explorer.paste', () => paste(folder))
   useCommand('explorer.refresh', () => refreshFolder(folder))
-  function openTab(file: Item) {
+  useEffect(() => () => { linkSequence.current++ }, [])
+  async function openTab(file: Item) {
+    const current = ++linkSequence.current
+    if (file.navigationId && !file.dir && !file.path.startsWith('/')) {
+      try {
+        for (let path = parent(file.path); path && path !== parent(path); path = parent(path)) {
+          const name = path.split('/').at(-1)!
+          const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : ''
+          const item = { path, name, ext, dir: true }
+          if (!s.registry.get('project.types', { item }).some(row => row.linkFiles)) continue
+          const siblings: Item[] = await s.api('list', { path: parent(path) })
+          if (current !== linkSequence.current) return
+          const project = siblings.find(entry => entry.path === path && entry.dir)
+          if (!project || project.guarded || project.blocked) throw Error()
+          if (s.registry.get('project.types', { item: project }).some(row =>
+            row.linkFiles && row.owner + ':' + row.id === project.projectType)) {
+            file = { ...detect(project), linkedFile: file }
+            break
+          }
+        }
+      } catch {
+        if (current === linkSequence.current) s.notice('Cannot open project file', 'warning')
+        return
+      }
+    }
     setPeek(undefined)
     switchMode('tabs')
-    focus(file)
+    focus(file.dir ? detect(file) : file)
   }
   useCommand('explorer.open', openTab)
   // Confirm only after the host has returned the merged tab state to this view.
@@ -1056,13 +1066,14 @@ function Explorer() {
       if (isDirty(i.path)) return 'conflict'
       targets.push(i)
       paths.push(i.path)
-      const parts = i.path.split('/')
+      const parts = i.path.startsWith('studio://') ? [] : i.path.split('/')
       if (!directory(i)) parts.pop()
       while (parts.length) {
         expanded.add(parts.join('/'))
         parts.pop()
       }
-      if (next.some((t) => t.path === i.path)) return 'focused'
+      const index=next.findIndex(t=>t.path===i.path)
+      if(index>=0){if(i.intent)next[index]=i;return 'focused'}
       next.push(i)
       return 'opened'
     })
@@ -1223,7 +1234,7 @@ function Explorer() {
           : currentText('To unlock “{path}”, open Settings → General → File rules → {group}, remove “{name}” and save.')
         const values: Record<string, string> = { path, group, name: baseName(path) }
         detail = text.replace(/\{(path|group|name)\}/g, (_, key) => values[key])
-        if (field && s.registry.get('layout.overlay').some(row => row.command === 'settings.open')) {
+        if (field && openSettings) {
           fail({ detail, group, field })
           return
         }
@@ -1425,6 +1436,7 @@ function Explorer() {
                     destination?.path === t.path && destination
                       ? {
                           ...t,
+                          linkedFile: destination.linkedFile,
                           fragment: destination.fragment,
                           navigationId: destination.navigationId,
                         }
@@ -1457,10 +1469,10 @@ function Explorer() {
               }} />
             ) : (
               <GlobalPrompt
-                title={t(batchRequest.mode === 'delete' ? 'Delete permanently?' :
+                title={trusted(batchRequest.mode === 'delete' ? 'Delete permanently?' :
                   batchRequest.mode === 'move' ? 'Move to' : 'Copy to') + ' · ' + batchRequest.items.length}
                 message={batchRequest.mode === 'delete'
-                  ? t('Permanently delete “{path}” and all its contents? This cannot be undone.')
+                  ? trusted('Permanently delete “{path}” and all its contents? This cannot be undone.')
                       .replace('{path}', () => batchRequest.items.map(i => i.path).join(', '))
                   : batchRequest.items.map(i => i.path).join(', ') + ' → ' + (batchRequest.dir || '/')}
                 destructive={batchRequest.mode === 'delete'}
@@ -1484,7 +1496,7 @@ function Explorer() {
               onConfirm={() => {
                 ask(null)
                 fail('')
-                s.run('settings.open', { category: 'file-rules', field: error.field })
+                void openSettings?.(error.field)
               }}
             />
           ) : (
@@ -1578,22 +1590,30 @@ function Create() {
   )
 }
 function Sidebar() {
+  const studio = useStudio()
   const d = useDesk()
   return (
     <>
       <div className="bar">
-        <FolderMenu />
+        <div className="flex h-8 min-w-0 flex-1 items-center">
+          <Slot name="explorer.sidebarTitle" first>
+            <ActionTooltip label={studio.root}>
+              <span className="truncate font-semibold">{studio.name}</span>
+            </ActionTooltip>
+          </Slot>
+        </div>
         <Toolbar>
           <Slot name="explorer.toolbar" />
-          <MoreMenu label={"Folder actions"} items={d.actions(root)} />
           <IconButton label={"Collapse sidebar"} onClick={() => d.show(false)}>
             <PanelLeftClose />
           </IconButton>
         </Toolbar>
       </div>
-      <div className="scroll tree-wrap">
-        <Slot name="explorer.tree" first />
-      </div>
+      <MoreMenu context items={() => d.actions(root)} trigger={
+        <div className="scroll tree-wrap" tabIndex={0}>
+          <Slot name="explorer.tree" first />
+        </div>
+      } />
     </>
   )
 }
@@ -1606,7 +1626,7 @@ function Tree() {
     return (items: Item[]) => {
       const previous = cache.get(items)
       if (previous) return previous
-      const next = items.filter(d.visible)
+      const next = items.filter(d.visible).sort(compareEntries)
       cache.set(items, next)
       return next
     }
@@ -1619,7 +1639,7 @@ function Tree() {
       renderBranch={(item, depth) => (
         <HostedTree
           key={JSON.stringify([item.path, item.projectType, studio.revision, d.epoch])}
-          target={{ project: item.path }}
+          target={item.mountUri ? {uri:item.mountUri} : {project:item.path}}
           projectLeaves={studio.registry.get('project.types', { item }).some(row =>
             row.owner + ':' + row.id === item.projectType && row.treeLeaves === 'project'
           )}
@@ -1824,7 +1844,7 @@ function EmbeddedFolder({ item }: { item: Item }) {
   if (!data) return <LoadingState>Loading…</LoadingState>
   return (
     <div className="scroll">
-      {data.map((entry) => (
+      {data.slice().sort(compareEntries).map((entry) => (
         <Button key={entry.path} className="w-full min-w-0 justify-start" disabled={entry.blocked}
           onClick={() => {
             s.set('openRequest', entry)
@@ -1894,12 +1914,12 @@ function Gallery({ item }: { item: Item }) {
           {!s.readonly &&
             item.projectState === 'conflict' &&
             item.projectCandidates?.map((id) => (
-              <Button key={id} onClick={() => d.chooseProject(item, id)}>
+              <Button variant="outline" wrap key={id} onClick={() => d.chooseProject(item, id)}>
                 {id}
               </Button>
             ))}
           {!s.readonly && item.projectPreference && (
-            <Button onClick={() => d.chooseProject(item, null)}>
+            <Button variant="outline" wrap onClick={() => d.chooseProject(item, null)}>
               {currentText('Reset project type')}
             </Button>
           )}
@@ -1951,7 +1971,7 @@ function Gallery({ item }: { item: Item }) {
           </EmptyState>
         )
       )}
-      {(['folder', 'project', 'file'] as const).map((k) => {
+      {directoryGroups.map((k) => {
         const group = (rows ?? []).filter((i) => type(i) === k)
         if (!group.length) return null
         if (order) group.reverse()
@@ -2008,16 +2028,16 @@ function Gallery({ item }: { item: Item }) {
 }
 function Content({ item }: { item: Item }) {
   const { select } = useDesk()
-  const s = useStudio()
-  const target = item.dir && item.browseFolder ? { ...item, ...folderViewer } : item
+  const openSettings = useWorkbenchSettings()
+  const target = item.dir && item.browseFolder ? { ...item, intent:'browse' as const } : item
   return (
     <ResourceView item={target} onViewerChange={select}>
       {item.dir && !item.blocked && !item.guarded ? <Gallery item={item} /> : <EmptyState
         icon={<FileIcon item={item} size={32} />}
         title={item.name}
         action={
-          s.registry.get('layout.overlay').some((r) => r.command === 'settings.open') && (
-            <Button variant="outline" onClick={() => s.run('settings.open')}>
+          openSettings && (
+            <Button variant="outline" onClick={() => void openSettings()}>
               Manage extensions
             </Button>
           )
@@ -2066,17 +2086,9 @@ export default definePlugin([
     slot: 'dashboard.widgets',
     id: 'favorites',
     title: "Favorites",
-    span: 6,
-    order: 40,
+    span: 12,
+    order: 25,
     view: Favorites,
-  },
-  {
-    slot: 'dashboard.widgets',
-    id: 'projects',
-    title: "Project",
-    span: 6,
-    order: 10,
-    view: Projects,
   },
   {
     slot: 'settings.content',
@@ -2101,7 +2113,8 @@ export default definePlugin([
   { slot: 'explorer.content', id: 'explorer.content', view: Content },
   {
     slot: 'resource.views',
-    id: folderViewer.viewer,
+    id: 'folder-browser',
+    intents:['open','browse','preview','edit'],
     title: 'Folder view',
     condition: { 'item.dir': true },
     role: 'fallback',

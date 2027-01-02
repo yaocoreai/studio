@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import { LoadingState } from './empty-state'
 import { useLabels } from './workbench'
 
@@ -61,6 +61,8 @@ type Props = {
   update: (text: string) => void
   save?: () => void
   selectionActions?: {title:string;run:()=>void}[]
+  /** Move the caret using a zero-based UTF-16 offset with LF line endings. */
+  reveal?: { offset: number }
   onRange?: (start: number, end: number) => void
   demo?: boolean
   original?: string
@@ -72,6 +74,7 @@ export function CodeEditor(props: Props) {
   const { config } = useStudio()
   const t = useLabels()
   const label = t('Code editor')
+  const fallback = useRef<HTMLTextAreaElement>(null)
   const host = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
   latest.current = props
@@ -244,11 +247,33 @@ export function CodeEditor(props: Props) {
     config.fontSize,
     config.compact,
   ])
+  useEffect(() => {
+    const offset = props.reveal?.offset
+    if (offset === undefined || !Number.isSafeInteger(offset) || offset < 0) return
+    const el = fallback.current
+    if (el && offset <= el.value.length) {
+      el.focus()
+      el.setSelectionRange(offset, offset)
+      return
+    }
+    const view = editor.current
+    const buffer = view?.getModel()
+    if (!view || !buffer) return
+    const normalized = buffer.getValue().replace(/\r\n/g, '\n')
+    if (offset > normalized.length) return
+    const position = buffer.getPositionAt(
+      offset + (buffer.getEOL().length - 1) * (normalized.slice(0, offset).split('\n').length - 1),
+    )
+    view.setPosition(position)
+    view.revealPositionInCenter(position)
+    view.focus()
+  }, [api, failed, props.reveal, props.suspended, language, lightweight])
   if (failed && props.original !== undefined)
     return <p role="alert">{t('Loading failed')}</p>
   if (failed)
     return (
       <textarea
+        ref={fallback}
         className="editor"
         aria-label={label}
         readOnly={locked}

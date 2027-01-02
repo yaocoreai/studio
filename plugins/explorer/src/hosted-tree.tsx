@@ -11,7 +11,7 @@ import {
   useStudio,
   type Item,
   type ResourceNode,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import {
   ResourceProperties,
   FileIcon,
@@ -23,9 +23,10 @@ import {
   IconButton,
   Modal,
   LoadingState,
+  ErrorState,
   useLabels,
 } from '@studio/ui'
-import { ChevronRight, Copy, Sparkles } from 'lucide-react'
+import { GlyphChevronRight as ChevronRight, GlyphCopy as Copy, GlyphSparkles as Sparkles } from '@studio/ui'
 
 type Props = {
   target: { project: string } | { uri: string }
@@ -95,7 +96,7 @@ export function HostedTree({ target, depth, select, project, projectLeaves, ance
         select({ ...project, fragment })
         return
       }
-      if (parseStudioUri(item.uri).protocol === 'file') {
+      if (['resource','file'].includes(parseStudioUri(item.uri).protocol)) {
         const local = (await call('stat', item.uri)) as Item
         select(local)
       } else {
@@ -219,13 +220,15 @@ export function HostedTree({ target, depth, select, project, projectLeaves, ance
         )
       })}
       {error ? (
-        <Button tooltip={error} onClick={() => retry((n) => n + 1)}>
-          {t('Retry')}
-        </Button>
+        <ErrorState compact action={
+          <Button variant="outline" onClick={() => retry((n) => n + 1)}>{t('Retry')}</Button>
+        }>
+          {error}
+        </ErrorState>
       ) : busy ? (
         <LoadingState compact>{t('Loading…')}</LoadingState>
       ) : next ? (
-        <Button onClick={() => advance(next)}>{t('Load more')}</Button>
+        <Button variant="outline" onClick={() => advance(next)}>{t('Load more')}</Button>
       ) : null}
     </div>
   )

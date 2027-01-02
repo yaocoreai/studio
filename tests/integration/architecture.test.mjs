@@ -9,29 +9,24 @@ import { projectMatcher } from '../../packages/services/providers.mjs'
 
 const read = (path) => fs.readFileSync(path, 'utf8')
 const ids = JSON.parse(read('presets/default.json'))
-const manifests = ids.map((id) => JSON.parse(read('plugins/' + id + '/plugin.json')))
+const manifests = ids.map((id) => JSON.parse(read((JSON.parse(read('presets/sources.json'))[id] ?? 'plugins/' + id) + '/package.json')).studio)
 
 test('Framework boundaries and public SDK access', () => {
-  assert.deepEqual(ids, [
-    'layout',
-    'dashboard',
-    'explorer',
-    'privacy',
-    'files',
-    'document',
-    'git',
-    'ux',
-  ])
+  assert.equal(new Set(ids).size, ids.length)
+  assert.deepEqual(manifests.map(m => m.id), ids)
   const branch = new RegExp(
     '\\b(?:id|pluginId|owner)\\s*[!=]==?\\s*["\'](' + ids.join('|') + ')["\']',
   )
   assert.match("site.id === 'privacy'", branch)
   for (const dir of ['packages', 'plugins', 'tools']) {
-    for (const name of fs.readdirSync(dir, { recursive: true })) {
-      if (!/\.[cm]?[jt]sx?$/.test(name) || name.includes('node_modules/')) continue
+    for (const name of fs.globSync('**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts}', {
+      cwd: dir, exclude: ['**/node_modules/**', '**/dist/**', '**/build/**'],
+    })) {
       const path = join(dir, name)
       const code = read(path)
       assert.doesNotMatch(code, /(?:from\s*|import\s*\(?|require\s*\()\s*['"][^'"]*archive\//, path)
+      if (dir === 'plugins' && /^[^/]+\/tests\//.test(name)) continue
+      assert.doesNotMatch(code, /(?:from\s*|import\s*\(|require\s*\()\s*['"][^'"]*\/tests\//, path)
       if (dir === 'plugins') {
         assert.doesNotMatch(
           code,
@@ -57,10 +52,10 @@ test('Framework boundaries and public SDK access', () => {
         assert.doesNotMatch(code, branch, path)
         assert.doesNotMatch(
           code,
-          /['"][^'"\n]*plugins\/(?:privacy|document|files|explorer|dashboard|layout|git|ux)\//,
+          /['"][^'"\n]*plugins\/(?:privacy|canvas|multilingual|mdx|files|explorer|dashboard|layout|git|ux|sitenera)\//,
           path,
         )
-        assert.doesNotMatch(code, /\.ext\s*[!=]==?\s*['"]\.ax['"]/, path)
+        assert.doesNotMatch(code, /\.ext\s*[!=]==?\s*['"]\.cx['"]/, path)
       }
     }
   }
@@ -91,7 +86,7 @@ test('Project search and versioned replacement enforce scope', async (t) => {
   const root = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-arch-'))
   t.after(() => fs.rmSync(root, { recursive: true, force: true }))
   const files = filesystem({ root, home: join(root, '.studio') })
-  for (const path of ['Test.ax', 'Test.demo']) files.save({ path, directory: true, text: '' })
+  for (const path of ['Test.cx', 'Test.demo']) files.save({ path, directory: true, text: '' })
   const plugin = {
     active: true,
     contributions: [{ slot: 'project.types', match: { dir: true, extensions: ['.demo'] } }],
@@ -360,13 +355,27 @@ test('Ordered chunk filters reject unsupported operations and length changes', (
 })
 
 test('Documents accept current project structures only', () => {
-  const manifest = manifests.find((m) => m.id === 'document')
+  const manifest = manifests.find((m) => m.id === 'canvas')
   assert(!manifest.host && !manifest.services.includes('execute'))
-  assert(!fs.existsSync('dist/plugins/document/host.js'))
+  assert(!fs.existsSync('dist/plugins/canvas/host.js'))
   for (const file of ['canvas.tsx', 'board.tsx', 'model.ts', 'tasks.tsx']) {
     assert.doesNotMatch(
-      read('plugins/document/src/' + file),
+      read('plugins/canvas/src/' + file),
       /studio-(?:tasks|notes)\.json|\blegacy\b|tasksFile/,
     )
   }
+})
+
+test('Only explicit root contributions select a shell and require elevated build review', async () => {
+  const { valid } = await import('../../packages/contracts/index.mjs')
+  const { ordinaryBuild } = await import('../../packages/services/development-trust.mjs')
+  const meta = { type: 'plugin', id: 'aurora', version: '1.0.0', apiVersion: 1, view: 'shell.html' }
+  assert.throws(() => valid({ ...meta, layout: true }, 'plugin'), /shell.root/)
+  assert.throws(() => valid({ ...meta, manifest: 'obsolete.json' }, 'plugin'), /package.json/)
+  assert.equal(ordinaryBuild(meta), true)
+  const root = { slot: 'shell.root', id: 'workbench', render: true }
+  const provider = valid({ ...meta, contributes: { slots: [root] } }, 'plugin')
+  assert.deepEqual(contributions(provider), [root])
+  assert.equal(ordinaryBuild(provider), false)
+  assert.equal(ordinaryBuild({ id: meta.id, rootView: true }), false)
 })

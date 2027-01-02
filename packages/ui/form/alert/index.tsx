@@ -1,13 +1,4 @@
-import {
-  CheckCircle,
-  CircleAlert,
-  Info,
-  TriangleAlert,
-  Bell,
-  Lightbulb,
-  ShieldAlert,
-  type LucideIcon,
-} from 'lucide-react'
+import { GlyphCheckCircle as CheckCircle, GlyphCircleAlert as CircleAlert, GlyphInfo as Info, GlyphTriangleAlert as TriangleAlert, GlyphBell as Bell, GlyphLightbulb as Lightbulb, GlyphShieldAlert as ShieldAlert, type StudioIcon as LucideIcon } from '../../glyphs'
 import type { FieldValues } from 'react-hook-form'
 
 import { Alert, AlertDescription, AlertTitle } from '../../shadcn/alert'

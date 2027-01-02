@@ -1,0 +1,39 @@
+# Studio CLI
+
+[Architecture](../architecture.mx/en.md)
+
+## Command reference
+
+```text
+studio host list | use | remove
+studio client list | use | start | enable | disable | revoke
+studio trust list | revoke
+studio open
+studio status
+studio doctor
+studio update
+studio extension store | list | info | skill | resolve | call | run | install | update | enable | disable | uninstall | rollback | create | dev | build | verify | pack | deploy
+studio file stat | list | read | write
+studio docs sdk | ui | interfaces | contracts | slots | services | actions | events | contexts | commands | keybindings | settings | service | action | event | context | types
+studio install
+studio i
+studio rm
+studio plugin search
+studio uninstall
+studio link
+studio list
+studio info
+studio search
+studio enable
+studio disable
+studio run
+studio resolve
+studio contract list | info | providers | bind
+studio distribution dev | build | verify | run | install | rollback | app | command
+studio mcp
+studio launcher start | install | uninstall | status | list | add | remove | open | rename | move | startup | settings
+studio proxy add | list | remove | resolve | open
+studio preview open | list | resolve
+```
+
+Use `studio --help` for groups and `studio extension --help`, `studio docs --help` or `studio distribution --help` for details. Install a collection with `studio extension install collection.json`. Other operations recognize its ID. Individual extensions, collections and distributions have separate rollback records. Use `studio extension run ID COMMAND` for publisher-bound offline commands and `studio extension call ID SERVICE` for live services. Enable AI discovery after previewing the change in the UI.

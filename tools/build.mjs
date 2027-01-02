@@ -1,4 +1,5 @@
-import { hash } from '../packages/services/files.mjs'
+import {packageMeta} from '../packages/contracts/package.mjs'
+import { digest } from '../packages/services/extension-store.mjs'
 import { stageProvider } from '../packages/cli/product-build.mjs'
 import { cliText } from '../packages/services/language.mjs'
 import { cached, changes, inputs, plan, remember } from './build-plan.mjs'
@@ -11,8 +12,10 @@ import { descriptor } from '../packages/contracts/descriptors.mjs'
 import { manifest, compileArtifact } from '../packages/cli/artifact.mjs'
 import { valid } from '../packages/contracts/index.mjs'
 const coreOnly = process.argv.includes('--core') || !fs.existsSync('plugins')
+const customUI = process.argv.indexOf('--ui-provider')
+const provider = customUI < 0 ? null : (await import('./ui-provider.mjs')).uiProvider(process.argv[customUI + 1])
 const snapshot = inputs(coreOnly)
-const previous = !coreOnly && process.argv.includes('--incremental') && cached()
+const previous = !provider && !coreOnly && process.argv.includes('--incremental') && cached()
 const changed = previous ? changes(previous.inputs, snapshot) : []
 const graph = previous?.graph || {}
 const work = plan(changed, !previous, graph)
@@ -65,7 +68,7 @@ if (previous && !changed.length) {
             (fs.statSync(file).isDirectory() ||
               name === 'languages' ||
               file.endsWith('.mjs') || file.includes('cli/guides/') ||
-              /cli\/(project-template.txt|Studio.icns|mac-.*.js)$/.test(file)),
+              /cli\/project-template.txt$/.test(file)),
         })
       const { name, version, type, engines, bin, dependencies } = JSON.parse(
         fs.readFileSync('package.json'),
@@ -78,8 +81,8 @@ if (previous && !changed.length) {
             version,
             type,
             engines,
-            bin,
-            dependencies: { tar: dependencies.tar, fflate: dependencies.fflate },
+            bin: Object.fromEntries(Object.entries(bin).filter(([, entry]) => entry === bin.studio)),
+            dependencies,
           },
           null,
           2,
@@ -87,7 +90,7 @@ if (previous && !changed.length) {
       )
     } else {
       publish(output)
-      remember(snapshot, graph)
+      if (!provider) remember(snapshot, graph)
     }
   } finally {
     fs.rmSync(output, { recursive: true, force: true })
@@ -96,18 +99,18 @@ if (previous && !changed.length) {
 async function compileChanges(output) {
   if (work.shared || changed.some((path) => /^packages\/(sdk|ui|core|runtime)\//.test(path))) {
     execFileSync(
-      'node_modules/.bin/tsc',
-      ['-p', 'tools/plugin-types.json', '--outDir', output + '/plugin-types'],
+      process.execPath,
+      ['node_modules/typescript/bin/tsc', '-p', 'tools/plugin-types.json', '--outDir', output + '/plugin-types'],
       { stdio: 'inherit' },
     )
     const { generateDocs } = await import('./generate-docs.mjs')
-    generateDocs(output)
     const packages = JSON.parse(fs.readFileSync('package-lock.json')).packages
     const types = join(output, 'plugin-types')
     fs.mkdirSync(join(types,'contracts'),{recursive:true})
-    for (const file of ['uri.d.mts', 'mappings.d.mts'])
+    for (const file of ['uri.d.mts', 'mappings.d.mts', 'links.d.mts'])
       fs.copyFileSync(join('packages/contracts', file), join(types, 'contracts', file))
     fs.copyFileSync('packages/sdk/server.d.ts', join(types, 'sdk/server.d.ts'))
+    generateDocs(output)
     const deps = new Set([
       'react',
       'react-dom',
@@ -133,13 +136,23 @@ async function compileChanges(output) {
       [...deps].sort().map((name) => [name, packages['node_modules/' + name].version]),
     )
     fs.writeFileSync(join(types, 'dependencies.json'), JSON.stringify(dependencies, null, 2))
+    await build({
+      entryPoints: ['packages/sdk/core.ts','packages/sdk/dom.ts'],
+      outdir: output + '/plugin-sdk', bundle:true, splitting:true, format:'esm', minify:true,target:'es2022'
+    })
+    await build({
+      entryPoints: ['packages/sdk/embed-entry.ts'], outfile: output + '/embed.js',
+      bundle: true, format: 'iife', minify: true, target: 'es2022',
+      supported: { 'inline-script': true },
+    })
     // Ship the browser SDK with one shared React context across all three entry points.
     await build({
       entryPoints: {
         sdk: 'packages/sdk/index.tsx',
-        ui: 'packages/ui/index.tsx',
+        ui: provider ? 'studio:product-ui' : 'packages/ui/index.tsx',
         runtime: 'packages/runtime/index.tsx',
       },
+      plugins: provider ? [provider] : [],
       outdir: output + '/plugin-sdk',
       bundle: true,
       splitting: true,
@@ -171,12 +184,12 @@ async function compileChanges(output) {
   const views = work.shared || work.plugins.size > 0
   for (const id of Object.keys(index)) if (!ids.includes(id)) delete index[id]
   for (const id of ids) {
-    const base = 'plugins/' + id
-    const m = JSON.parse(fs.readFileSync(base + '/plugin.json'))
+    const base = JSON.parse(fs.readFileSync('presets/sources.json', 'utf8'))[id] ?? 'plugins/' + id
+    const m = packageMeta(JSON.parse(fs.readFileSync(base + '/package.json')))
     valid(m, 'plugin')
     if (m.id !== id) throw Error(id)
     if (
-      (m.server ||
+      m.runtime !== 'server' && (m.server ||
         JSON.parse(fs.readFileSync(base + '/package.json')).studio.serverServices ||
         m.provides?.some((s) => s.runtime === 'server')) &&
       (work.full || work.providers.has('*') || work.providers.has(id) || work.plugins.has(id))
@@ -197,15 +210,24 @@ async function compileChanges(output) {
     const sdk = fs.existsSync(join(output, 'plugin-sdk'))
       ? join(output, 'plugin-sdk')
       : 'dist/plugin-sdk'
-    const { meta, metafile } = await compileArtifact(source, target, manifest(source, ids), { sdk })
-    graph[id] = sources(metafile)
-    index[id] = { ...meta, contributions: meta.contributes.slots }
-    if (meta.runtime === 'native')
-      index[id].hostDigest = hash(fs.readFileSync(join(target, meta.host)))
+    const { meta, metafile } = await compileArtifact(source, target, manifest(source, m.runtime === 'server' ? [] : ids), { sdk })
+    graph[id] = metafile ? sources(metafile) : []
+    index[id] = { ...meta, contributions: meta.contributes?.slots ?? [] }
+    if (meta.runtime === 'server')
+      index[id].workerDigest = digest(target)
   }
   if (views) {
     fs.writeFileSync(output + '/catalog.json', JSON.stringify(index))
     if (!coreOnly) {
+      const preset='presets/desktop.json'
+      for(const id of fs.existsSync(preset)?JSON.parse(fs.readFileSync(preset)).clients:[]){
+        const source=join('clients',id,'view')
+        if(!fs.existsSync(source))continue
+        const target=join(output,'clients',id)
+        fs.mkdirSync(target,{recursive:true})
+        const sdk=fs.existsSync(join(output,'plugin-sdk'))?join(output,'plugin-sdk'):'dist/plugin-sdk'
+        await compileArtifact(fs.realpathSync(source),target,manifest(fs.realpathSync(source),ids),{sdk})
+      }
       const verifier = ids.find((id) => index[id].server?.verifier)
       const product = {
         name: 'Studio',
@@ -220,12 +242,11 @@ async function compileChanges(output) {
             extensions: ids.map((id) => 'plugins/' + id),
             serverRoot: 'providers',
             servers: ids.filter(
-              (id) => index[id].server || index[id].provides?.some((s) => s.runtime === 'server'),
+              (id) => index[id].runtime !== 'server' && (index[id].server || index[id].provides?.some((s) => s.runtime === 'server')),
             ),
             verifier,
             defaults: {
               viewGrants: JSON.parse(fs.readFileSync('presets/view-grants.json')),
-              optionalNative: ids.filter(id => index[id].runtime === 'native'),
             },
           },
           null,
@@ -255,8 +276,8 @@ async function compileChanges(output) {
   if (work.styles) {
     const stylesheet = 'packages/ui/style.css'
     execFileSync(
-      'node_modules/.bin/tailwindcss',
-      ['-i', stylesheet, '-o', output + '/style.css', '--minify'],
+      process.execPath,
+      ['node_modules/@tailwindcss/cli/dist/index.mjs', '-i', stylesheet, '-o', output + '/style.css', '--minify'],
       { stdio: 'inherit' },
     )
   }

@@ -5,6 +5,34 @@ description: Studio プラグインの開発、デバッグ、パッケージ化
 
 # プラグイン開発
 
+## 設計方針と実装先の判断
+
+ファイルとディレクトリはリソースです。プラグインが用途を定義します。Markdown、HTML、JSON などを優先し、任意のビューアがなくても権限とフィルターの範囲内で通常の閲覧を維持します。
+
+1. OS、ブラウザー、npm、既存の依存関係を活用します。複雑なアプリは単独で動かし、コンポーネント、サービス、プロキシで連携します。
+2. データと書き込み規則を管理するプラグインを拡張します。Dashboard は配置を担当し、CX がタスクを表示してカードを移動します。
+3. 独立して無効化する必要があればプラグインを分けます。
+4. 公開契約を再利用します。新設時は具体的な提供側と利用側、権限、エラー、提供側がない場合の動作を明記します。
+5. 汎用の拡張機能が不足する場合に限り理由を示してコアを変更します。業務規則やプラグイン ID はコアに含めません。
+
+既定の提供側を無効にし、同じ権限の独立したプラグインで公開 SDK による代替、アクセス拒否、終了時の解放を検証します。代替できない場合は設計上の原因を調べます。
+
+## 起動方法と適用範囲
+
+現在のディレクトリは `stu .` で開きます。`stu client list` で一覧を確認し、`stu client use ID` で選択して `stu client start` で起動します。保存済みフォルダは `stu launcher list`、実行中のセッションは `stu status --all --json` で確認します。プロジェクトのスクリプトは `stu run NAME` で実行します。 `stu .` で開き、同じフォルダーで `stu proxy list` を実行します。サービスは `npm run dev` で起動します。依存関係は自動インストールされません。
+
+プロジェクトのパッケージは package.json の studio.plugins に宣言し、`stu list --json` で確認します。`stu extension create ID --local --json` が返すソースを編集します。配備情報はユーザーディレクトリに保存されます。ネイティブクライアントはユーザー単位で登録し、コードを確認します。許可の取り消しは `stu client revoke ID`、フォルダの信頼解除は `stu trust revoke .` です。
+
+clientView で表示を登録し、clientSessions でセッションを探し、navigateTo で切り替えます。署名済み製品では createClient(product, sdk) が openSession(session) を返してネイティブウィンドウを開けます。launchUrl のチケットを公開しないでください。Studio リポジトリで `npm run test:mac:orbit` を実行して独立クライアントを検証します。
+
+任意のディレクトリで `studio .` を実行できます。設定は任意です。package.json の studio に plugins と config を記述します。既存のコマンドは `studio run dev`、ソースの参照は `studio link ./tools/outline` を使います。信頼したコードは OS ユーザー権限で実行されます。契約のみのプラグインは contractNamespace を宣言できます。仮想リソースの境界は !/ です。
+
+契約のみのプラグイン（`contracts`）はプラグイン契約にまとめます。単一のスロット（`ui.languages`, `ui.themes`, `ui.icons`, `ui.fonts`）にのみ登録するパックは外観に表示します。同じスロットの複数の項目は1パックとして扱います。設定や実行コード、複数の機能を持つプラグインはサイドバーに残ります。無効でも検索や `pluginId` を指定した `layout.open-settings` から開けます。
+
+既定のプリセットの各プラグインは `package.json` に `studio.description` を指定します。サードパーティ製では任意です。利用者ができることを短い英語の一文で説明し、その原文をキーとして英語を含む全言語パックに訳文を登録します。設定のツールチップ、検索、詳細で共用し、手順やスキルの概要は別に管理します。
+
+package.json の `skill` でガイドを宣言します。`"proactiveSkill": true` を追加すると「AI スキル」にスイッチが表示され、プロジェクトの指示に概要を含めるかどうかをユーザーが選べます。
+
 確認後に `studio extension deploy ID --yes --json` を実行します。プレビューだけなら `studio extension dev ID --yes --json` を使います。信頼済みの通常のローカルビルドは自動実行されます。要求時のみ確認します。Mac アプリでは端末は不要です。パスワードを求めないでください。プレビューは置換、同じ ID のデプロイ、終了まで保持されます。接続済みのタブで `studio open PATH --verify --json` を使い、ビューが報告する表示状態を確認します。操作は別途テストします。
 
 既定はプロジェクト用です。承認前にソースと依存関係を確認してください。
@@ -20,33 +48,26 @@ description: Studio プラグインの開発、デバッグ、パッケージ化
 
 explorer.canvas と explorer.difference はそれぞれタブの下に単一のビューを表示します。内容は渡されません。独自の権限でタブとファイルを取得します。
 
-見出しには `item.fragment`、同じ位置への再移動には `item.navigationId` を使います。両方とも保存しません。内部リンクの転送には resource.links が必要です。
+見出しには `item.fragment`、同じ位置への再移動には `item.navigationId` を使います。両方とも保存しません。
 
-## 個人用とプロジェクト用の開発
+`project.types` に `linkFiles: true` を指定すると、ファイルへのリンクをプロジェクトで開けます。`item.linkedFile` と `item.navigationId` は保存せず、移動時だけ使用します。
 
-個人用は `--global` と `~/.studio/plugins/outline`、プロジェクト用は `--local` と `./.studio/plugins/outline` を使います。ワークスペースのルートから実行します。既存のソースは作成せず、dev と deploy にパスを渡せます。ソース、依存関係、権限、対象を確認してから `--yes` を使います。プレビューは実際のファイルにアクセスできるため架空のデータで確認します。依頼された場合のみデプロイします。
+## UI デザインパターン
 
-`studio extension store list` で容量と参照を確認し、`studio extension store prune --dry-run` で対象を確認してから `studio extension store prune` で手動削除します。
+`@studio/ui` とテーマ変数を使います。外観でコンポーネント表示を有効にし、「デザインパターン」を開きます。`studio docs ui PreferenceRow --json` で引数を確認します。
 
-```sh
-studio extension create outline --local
-npm --prefix ./.studio/plugins/outline install
-studio extension dev outline --local --dry-run
-studio extension dev outline --local --yes
-# Ctrl+C
-npm --prefix ./.studio/plugins/outline run typecheck
-studio extension deploy outline --local --dry-run
-studio extension deploy outline --local --yes
-studio extension info outline --local
-```
+- `SettingsExample`。`settings.content` では `PreferenceGroup` で設定をまとめ、適用範囲は `description`、補足は `footer` に記載します。切り替えには `PreferenceSwitch`、左に説明、右に操作を置く行には `PreferenceRow`、密な一覧には `compact` を使います。
+- `ResultsExample`。読み込み中は `LoadingState`、失敗時は復旧操作付きの `ErrorState`、成功して結果が空のときのみ `EmptyState` を使います。`Disclosure` 内では `compact`、領域の状態には `ViewState`、入力欄には `InlineMessage` を使います。画面を閉じるときは処理を停止します。
+- カンマ区切りの名前には `TagInput` を使い、`value` と `onChange` で文字列を管理します。Enter、カンマ、複数行の貼り付けでタグを追加し、保存前に入力中の値も検証します。
+- `ActionsExample`。`Button` の主操作は `primary`、単独操作は `outline`、ツールバーは `ghost` にします。`IconButton` にラベルを付け、削除は `ConfirmDialog` で確認します。狭い行で単独ボタンの長い翻訳を折り返すには `<Button variant="outline" wrap>` を使います。
 
-ビルド失敗後の復旧と未保存の編集を確認してください。権限変更時は再確認してプレビューを再起動します。更新も deploy を使います。ローカル利用には公開不要です。
+文言を翻訳し、キーボード、フォーカス、狭い幅、明暗テーマ、読み取り専用、提供元がない場合を確認します。色やホバーだけに頼らないでください。
 
 ## 実装と配布
 
-1. スロットの提供元、登録 ID、入力、権限の検証箇所、依存関係が不足した場合の動作を確認します。`docs/runtime.ax/index.mdx`、公開 SDK、提供元のマニフェストを参照し、公式プリセットを変更せず独自の ID を使用してください。
-2. [コマンド用テンプレート](templates/command-ja/plugin.json) のフォルダーをコピーして、パッケージ名、ID、タイトル、コマンドを変更します。`package.json` の `studio.manifest` を `plugin.json` に設定し、バージョンを一致させます。必要な権限とサービスだけを宣言します。
-3. ビューは `contributes.slots` に登録します。カードには `dashboard.widgets`、設定には `settings.content` を使います。公開ビューの置換には同じスロットと登録 ID を指定し、`render` を true にします。権限は個別に申請します。React は `@studio/ui` と `@studio/sdk` を使い、`entry` と `viewBundle` を宣言します。登録順をマニフェストと一致させ、開発依存関係をインストールして `studio extension build <dir>` を実行します。プロジェクト用プラグインは `studio extension create <id>` で作成します。
+1. スロットの提供元、登録 ID、入力、権限の検証箇所、依存関係が不足した場合の動作を確認します。`docs/runtime.mx/en.mdx`、公開 SDK、提供元のマニフェストを参照し、公式プリセットを変更せず独自の ID を使用してください。
+2. [コマンド用テンプレート](templates/command-ja/package.json) のフォルダーをコピーして、パッケージ名、ID、タイトル、コマンドを変更します。`package.json` の最上位に name と version を記述し、プラグインの設定を studio にまとめます。必要な権限とサービスだけを宣言します。
+3. ビューは `contributes.slots` に登録します。カードには `dashboard.widgets`、設定には `settings.content` を使います。公開ビューの置換には同じスロットと登録 ID を指定し、`render` を true にします。権限は個別に申請します。React は `@studio/ui` と `@studio/sdk/react` を使い、`entry` と `viewBundle` を宣言します。登録順をマニフェストと一致させ、開発依存関係をインストールして `studio extension build <dir>` を実行します。プロジェクト用プラグインは `studio extension create <id>` で作成します。
 4. ホストのファイルサービスとフィルターを使用します。検証失敗時はアクセスを拒否し、他のプラグインの DOM、内部コード、ディスクに直接アクセスしません。無効化時には購読、ビュー、タイマー、タスクを解放します。
 5. `npm pack --dry-run` で内容を確認してから `npm pack` を実行します。一時 HOME とテスト用ワークスペースで `studio extension install ./package.tgz --local` と `studio doctor` を実行します。認可前後、任意依存の欠落、再有効化、アンインストール後の復元、狭い画面を確認します。明示的な依頼がある場合のみ公開します。
 
@@ -93,7 +114,7 @@ studio docs ui ViewerSwitcher --json
 
 設定、キャッシュ、永続データには `pluginStorage(useStudio(), area)` を使います。場所と識別はホストが管理します。認証情報は保存しないでください。
 
-`config | cache | data` · `services: ["pluginStorage"]` · `permissions: ["plugin.storage.read", "plugin.storage.write"]` · `studio docs sdk pluginStorage --json`
+`config | cache | data` · `services: ["pluginStorage"]` · `studio docs sdk pluginStorage --json`
 
 ## プロジェクトの判定とビューアー機能
 
@@ -106,41 +127,36 @@ studio docs ui ViewerSwitcher --json
 ]
 ```
 
-### .ax プロジェクトとタスクの状態
+### CX · ボードのタスク
 
-プロジェクトの状態は `index.json` の `project.status` だけに保存し、作成画面、設定、カードで共有します。タスクの `column` は固定の3列から選びます。移動してもプロジェクトの状態は変わりません。
+CX はダッシュボードに未完了のタスクを表示します。キャンバス名でキャンバスを開き、タイトルでカードに移動します。状態を選ぶとカードが移動し、完了したタスクは一覧から消えます。
+
+状態はカードの `column` に記録します。`canvas.get-board` には `project.tasks.read`、更新には `project.tasks.write` と index.json の最新リビジョンが必要です。変更時に再取得し、削除は `get-task` で確認します。
 
 `todo` · `in-progress` · `done`
 
-固定列の ID は表示名や完了フラグより優先されます。プロジェクトの状態が不明な場合、カードと SDK はファイルを変更せず既定値を表示します。プロジェクト設定を保存する前に有効な状態を選択してください。
-
-`document.get-board` には `project.tasks.read` と `project.info.read` が必要です。status はプロジェクトの状態、revision はボード用です。状態変更には get-project-status の revision を使います。
-
-タスクの参照には `project.tasks.read` で `list-tasks` または `get-board-summary` を使います。更新にはさらに `project.tasks.write` が必要です。状態変更には `project.info.read` と `project.info.write` が必要です。初期値を取得し、プロジェクトとボードを別々に購読して通知後に再取得します。削除は表示中のボードで確認します。true は受付のみです。キャンセル時は残るので `get-task` で確認します。
-
 ```tsx
-useExtensionEvent('document.status-changed', refreshStatus, onError, { project })
-useExtensionEvent('document.board-changed', refreshTasks, onError, { project })
+useExtensionEvent('canvas.board-changed', refreshTasks, onError, { project })
 const actions = useExtensionActions()
-const requestDelete = () => actions.run('document.delete-task', {
+const requestDelete = () => actions.run('canvas.delete-task', {
   path: project, id, expectedRevision: board.revision,
 })
 ```
 
 ## 必要な機能だけを確認
 
-studio docs service document.list-tasks --json で契約を調べます。consumes に完全な ID を指定し、必要最小限の permissions を要求します。useExtensionEvent の通知後は再取得し、更新には expectedRevision を渡します。独立した環境で型と権限拒否を確認します。
+studio docs service canvas.list-tasks --json で契約を調べます。consumes に完全な ID を指定し、必要最小限の permissions を要求します。useExtensionEvent の通知後は再取得し、更新には expectedRevision を渡します。独立した環境で型と権限拒否を確認します。
 
 ## マインドマップのビューアー API
 
 ファイルはプロジェクト用の mindmap、XMind、FreeMind、OPML 用の mindmap.exchange、Markdown 用の選択肢 mindmap.markdown を提供します。ディレクトリの宣言を調べるには dir を true にします。開く前に実際のプロジェクトの種類と権限を確認してください。
 
-必要な API のみ `consumes` に宣言します。`files.list-formats`、`files.list-viewers`、`files.detect-format` とイベント `files.viewers-changed` は既定でファイルが対象です。フォルダーには `{ "dir": true }` を渡します。拡張子は候補の判定にのみ使います。`explorer.projects.read` 権限で `explorer.list-projects` を使い、`projectType` が `files:mindmap` で入口が `map.json` のプロジェクトを確認します。同じ拡張子のファイルや空のフォルダーは対象外です。`files.get-capabilities` は権限を付与しません。ユーザー操作時のみ `explorer.tabs.run` と `read` で `explorer.open-with` を呼びます。外部形式はコピーに変換して編集します。`mindmap` をプラグイン ID に使ったり、マッピングを直接書き換えたりしないでください。
+必要な API のみ `consumes` に宣言します。`files.list-formats`、`files.list-viewers`、`files.detect-format` とイベント `files.viewers-changed` は既定でファイルが対象です。フォルダーには `{ "dir": true }` を渡します。拡張子は候補の判定にのみ使います。`explorer.projects.read` 権限で `explorer.list-projects` を使い、`projectType` が `files:mindmap` で入口が `map.json` のプロジェクトを確認します。同じ拡張子のファイルや空のフォルダーは対象外です。`files.get-capabilities` は権限を付与しません。ユーザー操作時のみ `read` で `explorer.open-with` を呼びます。外部形式はコピーに変換して編集します。`mindmap` をプラグイン ID に使ったり、マッピングを直接書き換えたりしないでください。
 
 ```json
 {
   "consumes": ["files.detect-format", "files.get-capabilities", "explorer.open-with"],
-  "permissions": ["explorer.tabs.run", "read"]
+  "permissions": ["read"]
 }
 ```
 
@@ -156,16 +172,17 @@ const openOutline = () => actions.run('explorer.open-with', {
 
 ## 入れ子の iframe からの全体ダイアログ
 
-次の項目を `plugin.json` に統合します。ユーザー操作で `@studio/ui` の `GlobalPrompt` を表示し、`onConfirm`、`onCancel`、`onError` で閉じます。
+次の項目を `package.json` に統合します。ユーザー操作で `@studio/ui` の `GlobalPrompt` を表示し、`onConfirm`、`onCancel`、`onError` で閉じます。
 
 ```json
 {
-  "consumes": ["layout.show-prompt"],
-  "permissions": ["layout.prompts.run"]
+  "studio": { "consumes": ["layout.show-prompt"] }
 }
 ```
 
-`@studio/sdk` の `useExtensionActions()` から `layout.show-prompt` を呼び出すと `confirmed`、`value`、`choice` を返します。権限の拒否とキャンセルを区別し、同時に一件だけ要求します。パスワード、トークン、保護された原文を送信しないでください。
+例は標準レイアウト用です。別の提供元では `studio.consumes` に操作 ID またはバージョン付き契約を宣言し、`GlobalPrompt.action` や `ViewerSwitcher.settingsAction` に渡します。
+
+`@studio/sdk/react` の `useExtensionActions()` から `layout.show-prompt` を呼び出すと `confirmed`、`value`、`choice` を返します。権限の拒否とキャンセルを区別し、同時に一件だけ要求します。パスワード、トークン、保護された原文を送信しないでください。
 
 ## リソースの作成と変換
 
@@ -239,7 +256,7 @@ explorer.get-create-schema の結果を JSON.parse で解析し、@studio/ui の
 
 ```tsx
 import { useState } from 'react'
-import { useExtensionServices, useData } from '@studio/sdk'
+import { useExtensionServices, useData } from '@studio/sdk/react'
 import { Button, SchemaForm } from '@studio/ui'
 
 function CreateMap() {
@@ -289,28 +306,9 @@ const importMap = () => services.call('explorer.import-resource', {
 
 ## 多言語文書
 
-英語の既定文書 index.mdx と同じ場所に index-zh.mdx または index-zh-CN.mdx を追加します。プラグイン設定の「表示言語に合わせる」は既定でオンです。地域付き言語、基本言語、既定の順で選び、オフでは既定のみを使います。有効なプラグイン設定は index.json の entry に優先します。docs/home.mdx には docs/home-ja.mdx を使います。MDX のみが対象で自動翻訳はありません。表示中のファイルを編集し、明示したパスとマニフェストを維持します。キャンバス、ボード、素材は共通で全言語をまとめて出力します。
+CX は無限キャンバスとタスクボードのプロジェクトです。初回は全体を表示し、次回は位置と倍率を復元します。子フォルダー内も含め CX の入れ子は禁止です。File ノードの `props.src` に `./Manual.mx` を指定します。
 
-`followDocumentLanguage` = `true` · `documentEntry` · `portable.entryExtensions` = `[".mdx"]`
-
-```json
-{
-  "permissions": ["read", "project.info.read"],
-  "consumes": ["document.list-document-languages", "document.resolve-document-entry"]
-}
-```
-
-```ts
-const api = useExtensionServices()
-const project = 'Demo.ax'
-const variants = await api.call('document.list-document-languages', { project })
-const { base, entry, language, matchedLanguage, following } =
-  await api.call('document.resolve-document-entry', { project })
-```
-
-追従をオフにすると既定のファイルを使用します。編集中は保存後に切り替わります。手動で開いたファイルのパスは変わりません。 自動選択には src のない Program ノードを使い、既定のファイルを残します。index-zh-CN.mdx と index-zh_CN.mdx のように同じ言語の候補が複数ある場合、その言語はスキップされます。
-
-追従がオフでも list-document-languages はプロジェクト相対パスを返します。resolve-document-entry の matchedLanguage が空文字なら既定です。どちらもメタデータのみです。保存には編集開始時のパスとリビジョンを使います。
+`Manual.mx/` に `ja.md` や `en.mdx` を置き、直接編集します。設定ファイルや専用の素材フォルダーは不要です。手動選択、表示言語、同じ言語と文字体系、名前順の最初の読み取り可能な言語ファイルの順に選択します。CX と MX はディレクトリ専用です。
 
 ## ショートカット
 
@@ -322,10 +320,87 @@ contributes.keybindings にプラグイン固有の ID、title、keys、scope �
 
 Plugin authorization · `studio docs sdk useAuthorization --json` · `useEncryption()` · `useSecrets()` · `usePrivacy()` · `privacy.authorize.run` · `privacy.prepare-grant` + `privacy.approve-grant`
 
-macOS では依頼時のみ `studio app install` を実行します。初回や既定のフォルダがない場合は保存先を選択します。`studio` で追加し、サイドバーで手動で切り替えます。テストには `--no-open` を使います。
+依頼時のみ `studio launcher install` を実行します。`stu` はヘルプ、`stu .` はブラウザを開きます。Launcher でフォルダを選択します。
 
-`studio app start --window -w .` は WebKit、`--browser` はブラウザで開きます。`studio app status` の URL は独立したページを開きます。
+`studio launcher start --window -w .` は WebKit、`--browser` はブラウザで開きます。`studio launcher status` の URL は独立したページを開きます。
 
 `studio status --all --json` で実行中のインスタンスを確認し、必要なら `-p PORT` で選択します。`studio open "docs/report.md" --no-open --json` の `resources[0].url` を Codex の内蔵ブラウザで開き、表示を確認します。既存のタブは切り替わりません。再起動後はリンクを再取得してください。
 
 表示中のビューでは `useViewLifecycle()` と `useQuery` を使い、機密情報を除く読み取り結果を再利用できます。提供側は宣言済みイベントを `useExtensionEvents().emit` で通知し、購読側は `consumes` に ID を宣言して `invalidateOn` を指定します。
+
+## プロジェクトのプライバシー
+
+project.types の任意の `resourceCapabilities["privacy.resource"]` で直下のファイルごとに操作を指定します。children は一階層だけ子プロジェクトの規則に委ねます。省略するとプロジェクトのプライバシーメニューは表示されません。個別ファイルの操作は独立しています。
+
+```json
+{
+  "slot": "project.types",
+  "id": "book",
+  "match": {
+    "dir": true,
+    "extensions": [
+      ".book"
+    ]
+  },
+  "resourceCapabilities": {
+    "privacy.resource": {
+      "version": 1,
+      "options": {
+        "rules": [
+          {
+            "names": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact"
+            ]
+          },
+          {
+            "extensions": [
+              ".md",
+              ".mdx"
+            ],
+            "exclude": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact",
+              "encrypt",
+              "decrypt"
+            ]
+          }
+        ],
+        "children": [
+          "multilingual:mx"
+        ]
+      }
+    }
+  }
+}
+```
+
+プラグイン契約は contracts で定義し、provides の implements で実装します。consumes に契約 ID とバージョンを指定します。設定でプロバイダーを変更できます。
+
+`studio docs contracts --json`
+
+ctx.provide(name, binding, version) は選択された提供元に従います。JS、MJS、TS と web.transform は stu preview open 向けに mount(root) を公開できます。
+
+DOM ビューは @studio/sdk と @studio/sdk/dom、React フックは @studio/sdk/react を使います。runtime server と system.native.run を宣言した npm パッケージは stu . で個別に許可した後、ユーザー権限で実行します。stu trust revoke . で取り消して再起動します。
+
+`stu extension create sample --dom` で React 不要の DOM プラグインを作成します。
+
+stu host use パッケージ でグローバル npm ホストを選択します。現在の認証機能で承認後に再起動してください。全プロジェクトで完全な権限を付与します。
+
+`stu host list` · `stu host remove ID`
+
+既定では OS 認証を使用します。設定で専用のパスワードに変更できます。保管庫は独立しています。プロバイダーは capabilities と verify を公開します。
+
+## 翻訳の確認
+
+`@studio/sdk/react` の `useTranslation()` に固定の英語キーを渡し、タイトル、説明、拡張項目、アクセシビリティラベル、メッセージ全文を翻訳します。`{count}` などの値は翻訳後に挿入します。ID とユーザーデータは変更しません。同梱プラグインでは en、zh-CN、de、ja、ko の `languages/<locale>/package.json` を更新します。外部の `ui.languages` は一部の項目のみ上書きできます。
+
+`node --test tests/integration/language.test.mjs tests/integration/translation-coverage.test.mjs`
+
+## ResourceView · CX / MX
+
+CX は index.json だけで開き、必要な資料を File ノードで追加します。MX は本文のツールバーで言語を選択し、自動選択に戻すと設定を解除します。リンクと保存には実際のファイルパスを使います。両者は独立しています。独自のビューでは viewerCapabilities.embed と ResourceView の container、item、presentation.selector、onSelectOption を使います。inlineToolbar を宣言した場合は未保存の変更を確認してから returnViewResult を呼びます。例は tests/fixtures/variant-view です。

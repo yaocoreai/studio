@@ -1,4 +1,4 @@
-import {validDependency,validateResources} from './resources.mjs'
+import {validConsumption,validateResources} from './resources.mjs'
 import { validateBindings } from './keybindings.mjs'
 import { validateDescriptors } from './descriptors.mjs'
 import { validateContributions } from './contributions.mjs'
@@ -31,8 +31,8 @@ export function valid(meta, type) {
     )
   if (meta.description !== undefined) check(typeof meta.description === 'string', "Invalid extension description")
   if (meta.title !== undefined) check(typeof meta.title === 'string', "Invalid title")
-  if (meta.layout !== undefined)
-    check(typeof meta.layout === 'boolean' && (meta.view || meta.viewBundle), "Missing layout entry")
+  check(!Object.hasOwn(meta, 'layout'), 'Declare the shell.root contribution instead of layout')
+  check(!Object.hasOwn(meta, 'manifest'), 'Declare plugin metadata in package.json studio')
   if (meta.viewScript !== undefined)
     check(meta.view && typeof meta.viewScript === 'string', "Missing interactive view")
   for (const field of ['view', 'host', 'viewScript', 'viewBundle'])
@@ -56,6 +56,7 @@ export function valid(meta, type) {
     }
   }
   if (type === 'plugin') {
+    check(meta.adapter === undefined || ['dom','react'].includes(meta.adapter), 'Invalid view adapter')
     validateBindings(meta)
     validateContributions(meta)
     validateDescriptors(meta)
@@ -64,13 +65,13 @@ export function valid(meta, type) {
       check(
         idPattern.test(service.id) &&
           idPattern.test(service.command) &&
-          (meta.host || ['server', 'view'].includes(service.runtime)),
+          (meta.host || meta.runtime === 'server' || ['server', 'view'].includes(service.runtime)),
         "Invalid service declaration",
       )
       // A service-only host must not need a second, unguarded commands entry.
     }
     for (const service of meta.consumes || [])
-      check(validDependency(service), "Invalid service reference")
+      check(validConsumption(service), "Invalid service reference")
   }
   return meta
 }

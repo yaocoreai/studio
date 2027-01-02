@@ -1,7 +1,7 @@
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 import * as React from 'react'
 import { Combobox as ComboboxPrimitive } from '@base-ui/react'
-import { CheckIcon, ChevronDownIcon, XIcon } from 'lucide-react'
+import { GlyphCheckIcon as CheckIcon, GlyphChevronDownIcon as ChevronDownIcon, GlyphXIcon as XIcon } from '../glyphs'
 
 import { cn } from './cn'
 import { Button } from './button'

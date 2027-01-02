@@ -1,8 +1,8 @@
 import { VirtualRows } from './virtual'
 import { Diff, type Preview } from './diff'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, ArrowDown, GitMerge, FileText, GitCommitHorizontal, Search } from 'lucide-react'
-import { ActionTooltip, Button, Input, LoadingState } from '@studio/ui'
+import { GlyphArrowUp as ArrowUp, GlyphArrowDown as ArrowDown, GlyphGitMerge as GitMerge, GlyphFileText as FileText, GlyphGitCommitHorizontal as GitCommitHorizontal, GlyphSearch as Search } from '@studio/ui'
+import { ActionTooltip, Button, Input, EmptyState, LoadingState } from '@studio/ui'
 import type { Label } from './languages/messages'
 
 export function Stats({ counts }: { counts: string[] }) {
@@ -252,7 +252,7 @@ export function History({
             )}
           </VirtualRows>
           {pager}
-          {!list.length && <p className="git-notice">{t(query ? 'noMatch' : 'empty')}</p>}
+          {!list.length && <EmptyState compact>{t(query ? 'noMatch' : 'empty')}</EmptyState>}
         </div>
       </section>
       {current && (
@@ -326,7 +326,7 @@ export function History({
                   )}
                 </VirtualRows>
                 {filesPager}
-                {!files?.length && <p className="git-notice">{t(filter ? 'noMatch' : 'empty')}</p>}
+                {!files?.length && <EmptyState compact>{t(filter ? 'noMatch' : 'empty')}</EmptyState>}
               </div>
             </>
           )}

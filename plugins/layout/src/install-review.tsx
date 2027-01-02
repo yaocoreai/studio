@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
-import { requestProvider, useStudio, useTranslation } from '@studio/sdk'
+import { requestProvider, useStudio, useTranslation } from '@studio/sdk/react'
 import { DialogForm, Input, InlineMessage } from '@studio/ui'
 
 type Review = {
   ticket: string
   expires: number
   id: string
-  stage: 'build' | 'install'
+  stage: 'build' | 'install' | 'authorization' | 'trust'
   action?: 'dev' | 'deploy'
   details: string
   label?: string
   repeat?: string
-  native?: boolean
+  worker?: boolean
 }
 
 async function request(
@@ -86,6 +86,7 @@ export function InstallPrompt() {
   }, [review])
   if (!review) return null
   const build = review.stage === 'build'
+  const configuring=review.stage==='authorization'
   async function decide(approve: boolean) {
     if (!review || busy) return
     if (
@@ -96,9 +97,9 @@ export function InstallPrompt() {
     if (
       approve &&
       review.repeat &&
-      ((first.current?.value.length ?? 0) < 12 || first.current?.value !== second.current?.value)
+      first.current?.value !== second.current?.value
     ) {
-      setError('Passwords differ or contain fewer than 12 characters')
+      setError(t('Passwords do not match'))
       return
     }
     setBusy(true)
@@ -125,8 +126,9 @@ export function InstallPrompt() {
   }
   return (
     <DialogForm
-      title={t(build ? 'Review project build' : 'Install plugin') + ' · ' + review.id}
-      confirm={build ? 'Trust and build' : 'Install and authorize'}
+      key={review.ticket}
+      title={t(review.stage==='trust'?'Authorization':configuring?'Change authentication method':build ? 'Review project build' : 'Install plugin') + ' · ' + review.id}
+      confirm={configuring||review.stage==='trust'?'Continue':build ? 'Trust and build' : 'Install and authorize'}
       busy={busy}
       error={error}
       onCancel={() => void decide(false)}
@@ -139,10 +141,10 @@ export function InstallPrompt() {
           )}
         </InlineMessage>
       )}
-      {review.native && (
+      {review.worker && (
         <InlineMessage kind="alert">
           {t(
-            'This code can access files, the network and processes as your OS user. Trust applies across folders until revoked or the code changes.',
+            'This worker can access files, the network and processes as your OS user.',
           )}
         </InlineMessage>
       )}

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { ConfirmDialog, DialogActions } from './dialog-actions'
 import {
-  useCommand,
   useExtensionActions,
   usePublicAction,
   useStudio,
   useTranslation,
-} from '@studio/sdk'
+  useTrustedText,
+  TrustedText,
+} from '@studio/sdk/react'
 import { Input, Modal, SelectField } from './index'
 
 type Prompt = {
@@ -25,6 +26,7 @@ type Result = { value: string; choice: string }
 
 // Only pass display-safe values. Never forward protected content. The caller owns the operation.
 type PromptProps = Prompt & {
+  action?: string | { contract: string; version: number }
   onError?: (error: Error) => void
   onCancel: () => void
   onConfirm: (result: Result) => void
@@ -50,33 +52,30 @@ export function ExternalLinkPrompt({ url, close }: { url: string; close: () => v
 }
 
 function PromptRequest({
+  action,
   onCancel,
   onConfirm,
   onError,
   external,
   ...options
 }: PromptProps & { external: boolean }) {
-  const { run, commandBridge } = useStudio()
+  const { shellOwner } = useStudio()
+  const target = action ?? (shellOwner ? shellOwner + '.show-prompt' : undefined)
+  const targetKey = JSON.stringify(target)
   const actions = useExtensionActions()
   const callbacks = useRef({ onConfirm, onCancel, onError, actions })
   callbacks.current = { onConfirm, onCancel, onError, actions }
-  const [id] = useState(() => crypto.randomUUID())
-  useCommand('prompt.reply.' + id, (result: Result | null) => {
-    if (!commandBridge || options.busy) return
-    if (!result) onCancel()
-    else if (!options.disabled) onConfirm(result)
-  })
   const payload = JSON.stringify(options)
   useEffect(() => {
     const { busy, disabled, ...input } = JSON.parse(payload)
-    if (commandBridge) {
-      run('layout.prompt', { id, options: JSON.parse(payload), external })
-      return
-    }
-    if (busy || disabled) return
+    if (busy) return
+    if (disabled) input.disabled = true
+    if (external) input.external = true
     const controller = new AbortController()
     const { signal } = controller
-    const request = callbacks.current.actions.run('layout.show-prompt', input, { signal })
+    const request = targetKey
+      ? callbacks.current.actions.run(JSON.parse(targetKey), input, { signal })
+      : Promise.reject(Error('VIEW_UNAVAILABLE'))
     request.then(
       (result: unknown) => {
         if (signal.aborted) return
@@ -92,13 +91,7 @@ function PromptRequest({
       },
     )
     return () => controller.abort()
-  }, [run, id, payload, commandBridge, external])
-  useEffect(
-    () => () => {
-      if (commandBridge) run('layout.prompt', { id })
-    },
-    [run, id, commandBridge],
-  )
+  }, [payload, external, targetKey])
   return null
 }
 
@@ -106,12 +99,12 @@ type Entry = {
   id: string
   external?: boolean
   options: Prompt
-  finish?: (result: Result | null) => void
+  finish: (result: Result | null) => void
 }
 
-export function PromptHost({ action = 'layout.show-prompt' }: { action?: string } = {}) {
-  const { run } = useStudio()
-  const t = useTranslation()
+export function PromptHost({ action }: { action: string }) {
+  const standard = useTranslation()
+  const trusted = useTrustedText()
   const [queue, set] = useState<Entry[]>([])
   const pending = useRef(new Map<string, () => void>())
   useEffect(
@@ -120,7 +113,15 @@ export function PromptHost({ action = 'layout.show-prompt' }: { action?: string 
     },
     [],
   )
-  usePublicAction(action, (input: Prompt, caller, signal) => {
+  usePublicAction(action, (input: Prompt & { external?: boolean }, caller, signal) => {
+    const external = input.external === true
+    if (external) {
+      const url = input.message
+      if (!url || !/^https?:\/\//i.test(url) || !URL.canParse(url)) throw Error('Invalid link')
+      const parsed = new URL(url)
+      if (parsed.href !== url || parsed.username || parsed.password) throw Error('Invalid link')
+      input = { title: 'Open', confirm: 'Open', message: url }
+    }
     // The action schema rejects arbitrary fields. Restrict the remaining UI surface too.
     const { title, confirm, input: field, select, preview } = input
     if (
@@ -140,7 +141,10 @@ export function PromptHost({ action = 'layout.show-prompt' }: { action?: string 
     )
       throw Error('Invalid or duplicate prompt')
     const id = crypto.randomUUID()
-    const options = { ...input, title: caller + ' · ' + title }
+    const options = {
+      ...input,
+      title: caller + ' · ' + (external || input.destructive ? trusted(title) : standard(title)),
+    }
     return new Promise((resolve) => {
       const cancel = () => finish(null)
       const timer = window.setTimeout(cancel, 60000)
@@ -154,27 +158,11 @@ export function PromptHost({ action = 'layout.show-prompt' }: { action?: string 
       }
       pending.current.set(caller, cancel)
       signal.addEventListener('abort', cancel, { once: true })
-      set((old) => [...old, { id, options, finish }])
+      set((old) => [...old, { id, options, external, finish }])
     })
   })
   const current = queue[0]
-  useCommand('layout.prompt', ({ id, options, external }) => {
-    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id)) return
-    set((old) => {
-      if (!options) return old.filter((entry) => entry.id !== id)
-      if (external === true) {
-        const url = options.message
-        if (typeof url !== 'string' || !/^https?:\/\//i.test(url) || !URL.canParse(url)) return old
-        const parsed = new URL(url)
-        if (parsed.href !== url || parsed.username || parsed.password) return old
-        options = { title: 'Open', confirm: 'Open', message: url }
-      }
-      const next = { id, options, external: external === true }
-      return old.some((entry) => entry.id === id)
-        ? old.map((entry) => (entry.id === id ? next : entry))
-        : [...old, next]
-    })
-  })
+  const t = current?.options.destructive || current?.external ? trusted : standard
   if (!current) return null
   const {
     id,
@@ -184,8 +172,7 @@ export function PromptHost({ action = 'layout.show-prompt' }: { action?: string 
     if (busy || (result && disabled)) return
     if (result && current.external && message && navigator.userActivation.isActive)
       window.open(message, '_blank', 'noopener,noreferrer')
-    if (current.finish) current.finish(result)
-    else run('prompt.reply.' + id, result)
+    current.finish(result)
   }
   if (preview)
     return (
@@ -221,19 +208,21 @@ export function PromptHost({ action = 'layout.show-prompt' }: { action?: string 
     )
   if (!input && !select)
     return (
-      <ConfirmDialog
-        key={id}
-        title={t(title)}
-        confirm={t(confirm)}
-        busy={busy}
-        disabled={disabled}
-        error={error}
-        destructive={current.options.destructive}
-        onCancel={() => reply(null)}
-        onConfirm={() => reply({ value: '', choice: '' })}
-      >
-        {message}
-      </ConfirmDialog>
+      <TrustedText>
+        <ConfirmDialog
+          key={id}
+          title={t(title)}
+          confirm={t(confirm)}
+          busy={busy}
+          disabled={disabled}
+          error={error}
+          destructive={current.options.destructive}
+          onCancel={() => reply(null)}
+          onConfirm={() => reply({ value: '', choice: '' })}
+        >
+          {message}
+        </ConfirmDialog>
+      </TrustedText>
     )
   return (
     <Modal

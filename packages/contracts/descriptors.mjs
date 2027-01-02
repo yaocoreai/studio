@@ -1,3 +1,4 @@
+import { validateContracts } from './registry.mjs'
 import { isProtectedSlot } from './slot-policy.mjs'
 import { matches } from './matches.mjs'
 import { check, idPattern } from './index.mjs'
@@ -81,6 +82,7 @@ function unique(rows, key, verify) {
   }
 }
 export function validateDescriptors(m) {
+  validateContracts(m, schema)
   unique(m.contributes?.authorizations, 'id', (r) => {
     check(safeKey(r.id) && typeof r.title === 'string' && /^[^\p{C}]{1,100}$/u.test(r.title),
       'Invalid authorization')
@@ -213,6 +215,7 @@ export function descriptor(p) {
     version: p.version,
     active: !!p.active,
     apiVersion: p.apiVersion,
+    contracts: p.contracts ?? [],
     exposedSlots: named(p.exposes?.slots, [
       'multiple',
       'replaceable',
@@ -237,6 +240,10 @@ export function descriptor(p) {
         'presentation',
         'projectType',
         'viewerCapabilities',
+        'inlineToolbar',
+        'intents',
+        'search',
+        'onDemand',
         'match',
         'create',
         'converter',
@@ -279,8 +286,8 @@ export function grantedHostServices(m, permissions) {
         permissions?.includes('write')) ||
       (m.portable && service === 'pack' && permissions?.includes('read')) ||
       (m.portable && service === 'unpack' && permissions?.includes('write')) ||
-      (service === 'pluginStorage' && permissions?.includes('plugin.storage.read')) ||
+      service === 'pluginStorage' ||
       service === 'execute' ||
-      (['toggle', 'extension','nativeTrust','installReview','manageFolders','skillText','connectDiscovery','reference'].includes(service) && permissions?.includes('manage')),
+      (['toggle', 'extension','workerTrust','installReview','clientRequest','skillText','connectDiscovery','reference'].includes(service) && permissions?.includes('manage')),
   )
 }

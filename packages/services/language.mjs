@@ -11,12 +11,38 @@ export const validLanguage = (value) =>
   value.length <= 64 &&
   /^[a-zA-Z]{2,8}([_-][a-zA-Z0-9]{1,8})*$/.test(value)
 
-export function matchSystemLanguage(tag) {
+// Only the distribution's static manifests may supply startup and CLI strings.
+function distributionLanguages() {
+  const sources = new URL('../../presets/sources.json', import.meta.url)
+  if (!fs.existsSync(sources)) return []
+  const ids = new Set(JSON.parse(fs.readFileSync(new URL('default.json', sources), 'utf8')))
+  return Object.entries(JSON.parse(fs.readFileSync(sources,'utf8'))).flatMap(([id, path]) => {
+    if (!ids.has(id)) return []
+    const file = new URL('../../' + path + '/package.json', import.meta.url)
+    if (!fs.existsSync(file)) return []
+    const pkg = JSON.parse(fs.readFileSync(file,'utf8'))
+    return (pkg.studio?.contributes?.slots ?? []).filter(row => row.slot === 'ui.languages')
+  })
+}
+const trusted = distributionLanguages()
+const locales = trusted.map(row => row.id)
+export function matchSystemLanguage(tag, available = locales) {
   if (typeof tag !== 'string') return 'en'
   try {
     const locale = new Intl.Locale(tag.split(/[.@]/)[0].replaceAll('_', '-'))
-    if (locale.language === 'zh') return locale.maximize().script === 'Hans' ? 'zh-CN' : 'en'
-    return ['ja', 'ko', 'de'].includes(locale.language) ? locale.language : 'en'
+    const byId = new Map(available.map(id => [id.toLowerCase(), id]))
+    for (const name of [locale.baseName, ...(locale.script ? [locale.language + '-' + locale.script] : []), locale.language]) {
+      const exact = byId.get(name.toLowerCase())
+      if (exact) return exact
+    }
+    const script = locale.maximize().script
+    const candidates = available.filter(id => {
+      try {
+        const other = new Intl.Locale(id)
+        return other.language === locale.language && other.maximize().script === script
+      } catch { return false }
+    })
+    return candidates.sort()[0] ?? 'en'
   } catch {
     return 'en'
   }
@@ -28,23 +54,21 @@ function detectLanguage() {
     const file = join(homedir(), 'Library/Preferences/.GlobalPreferences.plist')
     try {
       if (exists(file))
-        return matchSystemLanguage(
-          execFileSync(
+        return execFileSync(
             '/usr/bin/plutil',
             ['-extract', 'AppleLanguages.0', 'raw', '-o', '-', file],
             { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'ignore'] },
-          ).trim(),
-        )
+          ).trim()
     } catch {
       // Fall back to the process locale if macOS preferences are unavailable.
     }
   }
   try {
-    return matchSystemLanguage(
+    return (
       process.env.LC_ALL ||
         process.env.LC_MESSAGES ||
         process.env.LANG ||
-        Intl.DateTimeFormat().resolvedOptions().locale,
+        Intl.DateTimeFormat().resolvedOptions().locale
     )
   } catch {
     return 'en'
@@ -52,8 +76,8 @@ function detectLanguage() {
 }
 
 let detected
-export function languageSettings(preference = savedLanguage()) {
-  const systemLanguage = (detected ??= detectLanguage())
+export function languageSettings(preference = savedLanguage(), available = locales) {
+  const systemLanguage = matchSystemLanguage(detected ??= detectLanguage(), available)
   return {
     language: preference === 'system' ? systemLanguage : preference,
     languagePreference: preference,
@@ -61,8 +85,8 @@ export function languageSettings(preference = savedLanguage()) {
   }
 }
 
-export function userLanguage() {
-  return languageSettings().language
+export function userLanguage(available = locales) {
+  return languageSettings(undefined, available).language
 }
 
 function savedLanguage() {
@@ -82,27 +106,9 @@ export function saveLanguage(language) {
 
 // A local folder may save the language before the first global sync.
 // Only use packaged resources for terminal output, never folder-supplied instructions.
-const bundled = new Map()
 export function cliText(text, locale = 'en') {
-  if (locale === 'zh-CN') {
-    if (!bundled.has(locale))
-      bundled.set(
-        locale,
-        JSON.parse(
-          fs.readFileSync(new URL('../../languages/zh-CN/messages.json', import.meta.url), 'utf8'),
-        ),
-      )
-    const labels = bundled.get(locale)
-    if (Object.hasOwn(labels, text)) return labels[text]
-  }
-  if (['ja', 'ko', 'de'].includes(locale)) {
-    if (!bundled.has(locale)) {
-      const file = new URL(`../../languages/${locale}/plugin.json`, import.meta.url)
-      const pack = JSON.parse(fs.readFileSync(file, 'utf8'))
-      bundled.set(locale, pack.contributes.slots[0].messages)
-    }
-    const labels = bundled.get(locale)
-    if (Object.hasOwn(labels, text)) return labels[text]
+  for (const row of trusted) {
+    if (row.id === locale && Object.hasOwn(row.messages, text)) return row.messages[text]
   }
   return Object.hasOwn(messages, text) ? messages[text] : text
 }

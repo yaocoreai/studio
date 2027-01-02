@@ -1,0 +1,432 @@
+# Studio 插件开发手册
+
+[架构与入口](../architecture.mx/zh-CN.md)
+
+先用 `studio extension list --sources --json` 查找已有项目插件。`studio extension create inspector`、`studio extension dev inspector` 和 `studio extension deploy inspector` 默认指向当前项目。个人插件加 `--global`，独立包的 create 和 dev 加 `--standalone`。修改生成的 skill/SKILL.md，在返回的源码目录内审核并安装依赖。团队共享源码和依赖锁文件，审查后用 `npm ci` 安装。预览和部署可先用 `--dry-run` 查看计划，再交互确认。自动化需审核后显式使用 `--yes`。部署后已打开的目录会加载更新。用 `studio extension info inspector --local --json` 和 `studio extension skill inspector` 验证。
+
+[English](en.mdx) · [使用指南](../guide.mx/zh-CN.mdx) · [运行时契约](../runtime.mx/zh-CN.mdx) · [返回 Studio](../../README-zh.md)
+
+本教程带你做一个 `hello-card` 插件。完成后，打开 `Demo.hello-card` 目录就能编辑里面的 `index.md`。编辑时实时显示字符数，保存时检查文件版本。整个示例只使用公开接口。
+
+[创建工程](#创建工程) · [添加字符计数](#添加字符计数) · [预览与部署](#预览与部署) · [验收与排错](#验收与排错)
+
+
+重复执行 `studio .` 或 `npm run dev` 会复用兼容的工作目录服务，输出地址后退出。开发服务和普通启动相互独立。用 `studio status --all --json` 列出实例，用 `-p PORT` 选择实例，或用 `-w DIR` 指定工作目录。只读模式、显式环境和端口会限制复用。单文件启动保持独立。
+
+用 Codex 调试时，执行 `studio open "docs/report.md" --no-open --json`，在内置浏览器打开 `resources[0].url` 并检查实际渲染。顶层 `url` 是工作目录地址。命令可自动启动缺失的服务，不唤起系统浏览器，也不切换已有标签页。链接就绪只说明路径通过校验。链接仅在当前本机实例有效，重启或缓存淘汰后需重新获取，访问时会重新检查权限。省略 `--no-open` 可在工作台中打开或聚焦文件。
+
+项目插件通过试运行审查后，执行 `studio extension deploy ID --yes --json`。仅预览用 `studio extension dev ID --yes --json`。按插件 ID 操作，使用与已打开可写目录相同的 Studio 安装。已信任的普通本地构建会自动完成，仅在工作台要求时请用户审核。等待命令返回，不在聊天中索取密码或验证码。Mac App 无需终端。工作台托管一个预览，替换预览、部署同一插件或关闭服务时结束。打开预览地址，用 `-p PORT` 选择端口。逐个执行 `studio open PATH --verify --json`，将 verification.viewer 与 `studio extension resolve PATH --json` 对照，交互需另行验证。
+
+工作台也处理单包安装 `studio extension install PACKAGE --local --yes`，确认前请核对目标范围。签名产品保留独立信任边界。自定义环境、集合、恢复和离线 CLI 操作保留终端认证。只有具备独占授权 `install.approve`、服务 `installReview` 和管理权限的发行版布局可以领取审批。工作台同时只处理一笔请求，最长两分钟。取消、源码变化、调用方断开、过期或审批视图被替换均会阻止授权。验证器单独检查安装包及已配置的验证因素，不继承工作台解锁状态。
+
+## 创建工程
+
+准备 Node.js 24 或更高版本和已安装的 Studio CLI。以下命令使用 macOS 或 Linux 终端。在一个新的练习目录中操作，只放虚构文件。除了明确标注的打包步骤，始终在 `card-lab` 根目录执行命令。
+
+```sh
+studio --version
+mkdir card-lab
+cd card-lab
+SOURCE=$(studio extension create hello-card --local --json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).source")
+printf '%s\n' "$SOURCE"
+(cd "$SOURCE" && npm install)
+mkdir Demo.hello-card
+printf '# Demo\n' > Demo.hello-card/index.md
+```
+
+在 `$SOURCE` 中编辑源码。它位于当前项目对应的用户环境中。预览和部署命令仍在 `card-lab` 执行。
+
+- **package.json** 顶层定义包名、版本、依赖和脚本。`studio.id` 是插件标识 `hello-card`，入口、权限、服务和贡献也在 `studio` 对象中。
+- **index.tsx** 包含工程视图 `Project` 和编辑器 `Editor`。修改这里的源码。构建会生成 `view.js`。
+- **types/** 包含当前脚手架提供的声明。用编辑器跳到函数定义，检查参数与返回类型。
+
+### 打开目录时发生了什么
+
+默认组合是 `layout`、`dashboard`、`explorer`、`authorization`、`privacy-contract`、`resource-contract`、`privacy`、`files`、`web-contract`、`service-contract`、`proxy`、`web-preview`、`canvas`、`multilingual`、`mdx`、`git`、`sitenera`、`local-fs`、`language-de`、`language-en`、`language-ja`、`language-ko`、`language-zh-cn`、`theme-zinc`。Core 提供唯一的根插槽 `shell.root`，布局负责挂载工作台。没有布局时仍可使用 CLI 和后台服务。
+
+需要授权上传时，声明消费 `privacy.prepare-transfer`、`privacy.request-transfer` 和 `privacy.approve-grant`，并声明 write、`privacy.authorize.run` 和 `privacy.bearer.run` 权限。每个 HTTPS 基址单独申请授权。禁止向签名地址转发令牌请求头。
+
+资源管理器提供工程与资源插槽。按顺序对照生成的 `contributes.slots`，可以定位识别、新建和打开三个独立环节。
+
+1. `project.types` 用 `match.dir` 和 `match.extensions` 匹配以 `.hello-card` 结尾的目录。没有匹配的插件时，普通目录仍可浏览。
+2. `project.templates` 提供新建入口。已有目录不会自动补齐模板文件，因此练习中显式创建了 `index.md`。
+3. `resource.views` 注册视图。入口用 `definePlugin` 按清单顺序映射贡献，只给需要渲染的项附加组件。宿主校验插件身份、启用状态、服务和权限，文件服务执行过滤与版本检查。
+
+只做欢迎页卡片时先查 `dashboard.widgets`，做设置页查 `settings.content`。要为单个文件添加查看器，用 `resource.views` 并设置 `match.dir` 为 `false`。这些场景无需创建新的布局。
+
+## 添加字符计数
+
+在生成的 `index.tsx` 里找到 `Editor`。把以下 JSX 插到 `Textarea` 的结束标记后面，放在错误提示之前。
+
+```tsx
+<small>
+  {studio.config.language?.startsWith('zh') ? '字符数' : 'Characters'}
+  {' · '}
+  {Array.from(text).length}
+</small>
+```
+
+计数直接使用编辑器草稿，不需要再次读文件或增加权限。它按 Unicode 码点计数，包含换行，组合表情可能占多个码点。把内容替换为 `ABC` 且不带换行，应立即看到 3。保存并重开，计数仍应为 3。
+
+### 保存怎样避免覆盖其他修改
+
+`Project` 通过 `projectFiles(studio, item.path).read(entry, signal)` 读取文件。把返回的正文、可编辑状态和版本留在当前视图。下面摘出脚手架保存流程的关键步骤，保留原有的错误处理和忙碌状态。
+
+```tsx
+const result = await projectFiles(studio, item.path).save(entry, text, saved.revision)
+const filtered = result.text ?? text
+commit({ ...saved, text: filtered, revision: result.revision })
+edit(current => current === text ? filtered : current)
+```
+
+最后一行保护保存期间继续输入的内容。遇到冲突时保留草稿，让用户核对磁盘上的新版本。只读、受保护或未授权时停止写入。不要删除版本参数重试，也不要把解密内容、密钥或凭据写进缓存和日志。
+
+### 按需要申请能力
+
+- 列出工程内容需要 `read` 权限和 `list` 服务。读正文需要 `read` 服务，保存需要 `write` 权限和 `save` 服务。
+- 监听目录时声明 `watch`。事件到达后按当前权限重新读取。在 React 效果清理函数里取消订阅、中止请求，释放定时器与对象 URL。
+- `pluginStorage` 将插件私有数据分成 `config`、`cache`、`data`。声明同名服务即可读写自己的数据。预览环境不可用时，非必要缓存可以退回内存。
+- 跨插件调用由提供方声明 `provides` 和输入输出，调用方声明 `consumes`。提供方停用时关闭依赖该服务的操作。不要导入其他插件源码或访问它的 DOM。
+
+### 交互与指南
+
+从 `@studio/ui` 引入 `Button`、`IconButton`、`SelectField`、`DialogForm` 和 `InlineMessage`。新快捷键放在 `contributes.keybindings`，用带插件 ID 的命令名，在挂载视图内调用 `useKeybinding`。设置页面用 `PreferenceGroup` 与 `PreferenceRow`。
+
+为 `InlineMessage` 或 `Alert` 指定 `tone` 可使用共享图标和深浅主题色。可选值为 `info`、`pending`、`success`、`warning`、`error`、`cancelled` 和 `paused`。保留文字说明，按消息紧急程度设置 `InlineMessage` 的 `kind`。
+
+当项目元数据不在工作区索引中时，可用 `watchDirectoryChanges(paths, invalidate)` 监听最多 16 个已授权目录的直接变更。需声明 watch 服务和读取权限。仅返回失效通知，不含文件名和内容。路径无效或无权访问时不能订阅。视图隐藏或卸载时调用返回的清理函数。
+
+在扩展设置底部先看「开发者接口」，再看「AI 操作指南」。后者只在启用且附带指南时出现。编写指南时通过清单 `skill` 指定入口，用 `resources` 声明翻译和子指南。用户选择写入项目指引前，不自动追加任何内容。
+
+```sh
+studio docs interfaces explorer --json
+studio docs sdk projectFiles --json
+studio docs ui Button --json
+studio docs keybindings --json
+studio extension skill studio/development.md
+studio extension skill studio/skill.md
+```
+
+
+调用 `projectFiles(studio, item.path).list('', signal, { metadata: true })` 可在一次列表请求中获取普通文件的可选字段 `size`（字节）、`modified` 和 `created`（Unix 毫秒）。需要 `read` 权限和 `list` 服务，无需工作台根路径。默认省略这些字段。目录、受保护条目和链接不返回这些信息，文件系统不提供创建时间时省略该字段。时间戳不能代替写入版本。
+
+## 跨视图弹出层
+
+替代布局挂载一个 `OverlayHost`、对应的 `PromptHost`、轻提示宿主和声明的弹层插槽。默认布局下，声明消费 `layout.open-settings` 后，可传入 `{fileRule: 'hiddenFiles'}` 打开并聚焦文件规则。未知字段会被拒绝。此操作不会修改设置。
+
+包括内置插件在内，调用 `GlobalPrompt` 都要在 `studio.consumes` 中声明提供方的操作（默认 `layout.show-prompt`）。宿主核实调用者身份，命令授权不能替代声明。外部 HTTP(S) 链接由提供方在用户确认后打开。
+
+普通插件视图由框架连接。使用本地 `Modal`、`Sheet`、`ConfirmDialog` 和菜单处理视图内交互。工作台级确认使用 `GlobalPrompt`，复杂表单通过 `useOverlayLauncher` 和 `useOverlayForm` 调用同插件的 `layout.overlay` 视图，嵌套表单分别注册操作。每个表单一次接受一个请求，重复请求返回 `VIEW_BUSY`。关闭子层时保留父层草稿。
+
+锚定弹层的触发器和面板分属同一插件的两个视图。将面板声明为 `layout.overlay` 贡献，设置 `surface: "overlay"` 和 `render: true`。两个视图使用相同的插件限定名称。无需命令收发授权。框架逐层换算坐标，支持滚动、边框和正向轴对齐缩放。锚点移除或离开可见视口时收起面板。
+
+```tsx
+import { useWorkbenchPopover } from '@studio/sdk/react'
+import { Button, WorkbenchPopover } from '@studio/ui'
+
+function Trigger() {
+  const open = useWorkbenchPopover('example.details')
+  return <Button onClick={e => open(e.currentTarget)}>Details</Button>
+}
+
+function Panel() {
+  return <WorkbenchPopover command="example.details" label="Details">
+    {close => <Button onClick={close}>Close</Button>}
+  </WorkbenchPopover>
+}
+```
+
+宿主需要明确授权独立应用。宿主从 `@studio/sdk/react` 导入 `StudioEmbed`，指定精确的 HTTP(S) 来源和最小能力列表。普通 DOM 宿主调用 `bindStudioEmbed(frame, origin, capabilities)`，卸载时执行返回的清理函数。每个独立应用边界都需授权，只有各层共同允许的能力可以通过。不要对任意网页、来源不透明的沙箱或验证页面开启。
+
+```tsx
+<StudioEmbed title="Palette" src="https://app.example/palette"
+  origin="https://app.example" capabilities={['notice', 'choose']} />
+```
+
+### 自动嵌入运行时
+
+Web Preview 在编译后的应用入口执行前加载公开运行时。其他自有应用可以通过 `@studio/sdk/server` 的 `embedRuntimeScript()` 获取脚本，在已有 CSP 允许的入口中先于应用代码加载。浏览器打包入口也可以调用一次 `@studio/sdk/dom` 的 `installEmbedRuntime()`。不修改用户文件，不向无关网站注入脚本，不放宽 CSP。`StudioEmbed` 默认与接入页面自动协商，纯展示内容使用 `runtime="off"`。
+
+中间页面只需声明允许接入的子页面，无需编写消息监听器。
+
+```html
+<iframe src="https://picker.example/app" data-studio-origin="https://picker.example"
+  data-studio-capabilities="choose notice" data-studio-environment></iframe>
+```
+
+每个参与的页面都应加载运行时。通过 `window.studioEmbed?.state` 读取状态，React 使用 `useEmbedRuntime()` 订阅，DOM 应用可以读取 `getEmbedRuntime()?.state`。等到 `available` 为真后再调用 `window.studioEmbed.ui`。可用能力取各层授权的交集。宿主开启 `environment` 并逐层允许后，应用可读取主题和语言并自行决定是否应用。
+
+独立 React 应用挂载一个 `OverlayHost` 承载本地结构化交互。`useNotice`、`ActionTooltip`、全部可选的简单 `MoreMenu` 和使用标准 Confirm 操作的普通非破坏性纯文本 `ConfirmDialog` 可以自动委托。复杂表单、自定义操作和嵌套菜单留在当前页面。需要独立工作台区域时使用已声明的视图。展示结果不能代替可信授权。需要显式连接时仍可使用下面的底层接口。
+
+```ts
+import { connectStudio } from '@studio/sdk/dom'
+const ui = connectStudio()
+const index = await ui.choose(trigger, 'Color', ['Blue', 'Green'])
+if (index !== null) await ui.notice('Selected')
+```
+
+应用可以在无法自动定位宿主时向 `connectStudio` 传入精确父来源。选择返回从零开始的索引或取消时的 `null`。`confirm(text, signal?)` 返回布尔值，`hint(element, text, signal)` 由信号关闭。只传可公开展示的文字。处理 `PERMISSION_DENIED`、`VIEW_UNAVAILABLE`、`INVALID_INPUT` 和 `VIEW_BUSY`。独立运行时可以保留本地交互，拒绝或超时不能视为确认。接口不传递文件、命令、授权、HTML 或脚本。
+
+自有预览文档的双向通信使用 `@studio/sdk/react` 的 `usePreviewChannel`。在 iframe 加载时调用 `open(event.currentTarget)`，用 `send` 发送业务数据。DOM 宿主可使用 `@studio/sdk/dom` 的 `openPreviewChannel`，卸载时调用 `close()`。预览脚本使用 `connectPreview`。HTTP 页面必须声明精确来源。只有隔离的 data HTML 或沙箱 srcdoc 可省略来源，更换内容时重新挂载。通道不授予工作台权限。插件负责校验消息内容和业务权限。
+
+## 轻提示
+
+通过公开 React SDK 将简短的操作结果交给当前布局展示。例如，复制成功后调用 `studio.notice(t('Copied'), 'success')`，其中 `studio` 来自 `useStudio()`，`t` 来自 `useTranslation()`。提示类型支持 `info`、`success`、`warning`、`error`。自动保存使用 `@studio/ui` 的 `useSaveNotice()`，写入完成后调用 `saved(message, true)`。
+
+输入错误就近显示在字段旁，重试按钮放在加载失败的内容旁。进度、冲突和权限风险使用 `InlineMessage` 或 `Alert` 持续显示，直到问题解决。轻提示中不得包含凭据、受保护内容或原始服务响应。
+
+由布局统一挂载 `@studio/ui` 的 `NoticeHost`，传入 `useNotice()` 返回的 `current`。可选的 `position` 支持 `top-center`（默认）、`top-right`、`bottom-right`。在组件库搜索 `NoticeHost` 可体验四种提示类型。
+
+## UI 设计范式
+
+在「设置 → 外观」启用「显示组件中心」，进入「组件中心 → 设计范式」。搜索下列示例名，点击卡片标题即可查看交互预览、对应源码和用到的公共 API。这些名称是本地 React 示例名，不能从 `@studio/ui` 直接导入。重置卡片可恢复示例数据。
+
+### SettingsExample
+
+为 `settings.content` 编写设置页时，用一个 `PreferenceGroup` 组织一组相关选项。适用范围写入分组的 `description`，空间不足时会移到标题下方。`footer` 留给补充脚注。单项解释写入 `PreferenceRow.description`，控件放在右侧。让 `htmlFor` 与输入框 ID 一致。开关用 `PreferenceSwitch`，密集列表用 `compact`，可选详情用 `Disclosure`。
+
+```tsx
+import { useState } from 'react'
+import { Button, Disclosure, PreferenceGroup, PreferenceRow, PreferenceSwitch, useLabels } from '@studio/ui'
+
+export default function SettingsExample() {
+  const t = useLabels()
+  const [wrap, setWrap] = useState(true)
+  return (
+    <div className="w-full min-w-0">
+      <PreferenceGroup title={t('Editor')} description={t('Changes affect only this preview.')}>
+        <PreferenceSwitch label={t('Wrap lines')} value={wrap} onChange={setWrap} />
+        <PreferenceRow label={t('Preview')} description={t('Restore the default line wrapping.')}>
+          <Button variant="outline" disabled={wrap} onClick={() => setWrap(true)}>
+            {t('Reset')}
+          </Button>
+        </PreferenceRow>
+        <Disclosure title={t('Sample')} defaultOpen>
+          <div className={wrap ? 'wrap-anywhere' : 'overflow-x-auto whitespace-nowrap'}>
+            {t('Open a file or project to see it here.')} — Atlas / Birch / Cedar / Delta / Echo / Fern
+          </div>
+        </Disclosure>
+      </PreferenceGroup>
+    </div>
+  )
+}
+```
+
+关闭自动换行，缩窄预览，再重置设置。示例只使用内存状态。实际插件应绑定已声明的设置，遵守写入权限，在字段旁提示保存失败。可见文案放进语言资源。
+
+### ResultsExample
+
+搜索 Z，清空搜索，再模拟错误并重试。重试时保留查询条件。请求中显示 `LoadingState`，失败时用 `ErrorState` 提供恢复操作，成功但结果为空才使用 `EmptyState`。卸载时清除计时器、取消请求并释放订阅。可选提供方缺失时，可以禁用对应操作并说明原因。
+
+区域状态使用 `ViewState`，可选 `empty`、`info`、`loading`、`success`、`warning`、`error`。按需提供 `title`、`description`、`icon` 和 `action`。默认纵向排列，小面板用 `size="compact"` 横排图标和文字，行内用 `size="inline"`。字段反馈用 `InlineMessage` 放在控件附近，普通更新用 `status`，紧急错误用 `alert`。使用颜色的同时保留文字说明。
+
+用 `TagInput` 编辑逗号分隔的名称。通过 `value` 和 `onChange` 绑定字符串草稿，包含尚未确认的输入。回车、逗号和多行粘贴可生成标签。保存前校验完整草稿。
+
+### ActionsExample
+
+本地下拉菜单 `MoreMenu` 支持 `side` 和 `align`。设置页的嵌入区域较矮时，靠右的触发按钮可以使用 `side="left" align="start"`，让菜单充分利用可用高度。
+
+修改名称、保存，再尝试取消删除。`Button` 的主要操作用 `primary`，独立的测试、重置用 `outline`，工具栏内成组的辅助操作用 `ghost`。默认样式是 `ghost`，独立按钮应显式指定样式。为 `IconButton` 提供可读标签，补充提示用 `ActionTooltip`。删除使用 `danger`，执行前用带 `destructive` 的 `ConfirmDialog` 说明影响并确认。上下文操作用 `MoreMenu`，弹窗和通知统一走公共组件。窄行中的独立按钮可用 `<Button variant="outline" wrap>` 允许较长的译文换行。
+
+### 布局验收
+
+沿用组件库的 Zinc 主题，媒体和绘图保留原生语义。优先使用组件自带的边框、焦点样式和间距。自定义组合可参考以下间距，名称与说明 4px，相关元素 8px，容器内边距 12–16px，分组间距 24px。紧凑状态外避免重复添加内边距。
+
+检查深浅主题、长译文和 390px 窄屏。用 Tab 移动焦点，用键盘触发操作，用 Esc 关闭弹窗并确认焦点返回。鼠标移开后仍应能辨认操作。分别验证空数据、加载、失败、只读和缺少提供方的情况。通过 `studio docs ui PreferenceGroup --json` 和 `studio docs ui ViewState --json` 核对当前版本的参数。
+
+## 预览与部署
+
+先检查清单、依赖和目标路径。预演不会运行构建。信任源码后再执行带 `--yes` 的命令，预览对练习目录有实际访问权限。
+
+```sh
+studio extension dev hello-card --local --dry-run
+studio extension dev hello-card --local --yes
+```
+
+在预览窗口打开 `Demo.hello-card`。测试计数和保存，再按 `Ctrl+C` 停止预览。只想尝试插件时，到这里即可。
+
+```sh
+studio extension deploy hello-card --local --dry-run
+studio extension deploy hello-card --local --yes
+studio extension info hello-card --local
+studio .
+```
+
+终端会展示安装计划。核对来源、权限、摘要和环境，通过系统或已设置的独立验证方式确认身份。`--yes` 不能代替身份验证。普通命令默认输出英文，自动化时加 `--json` 读取标准输出。
+
+`npm run dev` 在终端输出本地地址，默认不打开浏览器。按 Ctrl+C 停止服务。关闭浏览器标签页会保留终端开发服务。npm 意外退出时，启动器会停止本次构建和服务子进程。源码变更通过文件系统通知检测，每 30 秒补查一次。通知不可用时回退到轮询。
+
+用 `studio extension store list` 查看各产物的字节数、安装引用、回滚引用和可释放空间。用 `studio extension store prune --dry-run` 预览后，再用 `studio extension store prune` 手动清理无引用产物。三个命令都支持 `--json`。没有自动清理。停用的插件和可回滚快照都会保留产物，卸载后也可能有快照引用。
+
+Studio 在发布产物前将环境登记到 `~/.studio/store-index.json`。清理时会获取共享写锁，重新读取全局环境、已登记的锁文件和回滚快照。未纳入索引管理的产物会保留。索引损坏、存储卷无法核实或产物校验失败时停止清理。移动或复制项目后，请先以可写模式打开新位置再清理，Studio 无法发现未打开过的副本。
+
+### 分发给其他人
+
+在源码目录打包，检查归档中没有凭据、测试文件或多余资源。
+
+安装时请使用本地交互终端。`--yes` 只确认操作计划。需要授权时，仍须通过当前验证器。
+
+```sh
+cd "$SOURCE"
+npm run typecheck
+studio extension build .
+studio extension verify .
+studio extension pack .
+```
+
+把生成的压缩包复制到另一个临时项目，在那里运行 `studio extension install ./hello-card-1.0.0.tgz --local`。以实际输出文件名为准。安装后不依赖开发源码即可打开示例，才算通过独立安装检查。
+
+## 验收与排错
+
+- **目录只显示为普通文件夹**。从练习根目录运行 `studio extension list --local`，检查启用状态、目录后缀与 `project.types`。确认打开的是同一个启动目录。
+- **有工程图标但没有编辑器**。核对 `resource.views` 的匹配条件、入口导出顺序、文件类型映射及 `index.md` 是否存在。
+- **保存失败**。在第二个编辑器修改练习文件，再尝试保存旧草稿。应提示冲突且保留草稿。以 `studio . --readonly` 打开时，确认文件没有被修改。
+- **更新后仍是旧界面**。确认修改的是开发目录，重新部署，检查 `studio extension info hello-card --local --json`。需要回退时先运行 `studio extension rollback hello-card --local --dry-run`，核对可用版本。
+- **停用后仍有响应**。检查订阅和快捷键的清理。重新启用后单次操作只应触发一次。最后用窄窗口检查工具栏、滚动和错误提示。
+
+继续阅读 [功能与验收说明](../features.mx/zh-CN.mdx) 和 [运行时与验证](../runtime.mx/zh-CN.mdx)。
+
+
+首次交互式打开目录时，输入 D 同时接入指南并信任本地插件构建，输入 Y 只添加指南。也可以在工作台指南预览中启用本地插件构建信任。工作台设置可为上级目录授予本地插件构建信任。构建依赖以当前系统用户权限执行，请仅信任审查过的目录。当前目录的决定优先于继承的信任。工作进程、全局和第三方安装仍需审核。开发信任不会解锁隐私内容。
+
+发行包服务可显式向 CLI 和 MCP 开放项目操作，须声明相对项目路径和读写性质。宿主检查提供者身份、项目路径、参数、返回值和只读状态。资源视图用 `data-studio-check` 报告 pending、ready 或 failed。仅显示视图不能证明交互正确。只读的 `verify-resource` 可以在明确请求验证时提供诊断。
+
+用 `useViewLifecycle()` 判断视图可见性。通过 `useQuery({ key, query, files, invalidateOn })` 在同一隔离视图内合并并发读取并复用结果。键应包含所有查询参数，读取时传递提供的 AbortSignal。仅缓存非敏感结果。通过 `useQueryClient().invalidate(prefix)` 手动刷新，使用 `diagnostics()` 查看汇总计数。
+
+视图和受信服务可分别从 `@studio/sdk` 和 `@studio/sdk/server` 调用 `createResourceId()`。它为持久化资源生成不含连续七位数字的 UUID，降低误识别为电话号码的概率。模板生成的 UUID 使用相同规则。用户输入和已有 ID 不会重写。要求原样保存的公共服务写入若会被过滤器修改，返回 `PROTECTED_RESOURCE` 并取消写入。
+
+使用 `watchFiles(onChange, { paths: [file], subtrees: [project] })` 按完整路径或目录及其子项订阅。两者取并集，重置信号始终送达。隐藏视图仅合并匹配的事件，卸载时取消订阅。过滤仅用于减少工作量，仍需读取和监听权限。任一子视图调用 `useViewRetention(false)` 即暂停复用，直至所有子视图解除限制。
+
+提供方在 `provides` 里声明 `kind: "event"`、`runtime: "view"`、命令名、对象输入结构和字符串输出。命令名用于声明，无需额外的宿主进程。写入成功后，所属视图可以调用 `useExtensionEvents().emit('demo.changed', { project })`，上下文使用 `invalidateContext(id)`。订阅方须在 `consumes` 声明完整 ID 并具有所需权限。宿主校验双方安装身份与输入，仅向匹配的订阅方发送不含原文的变化标记。多次变化可合并。使用 `useExtensionEvent` 时单独读取初值，也可为查询指定 `invalidateOn: [{ id: 'demo.changed', input: { project } }]`。订阅不会启动原生进程。
+
+## 插件契约
+
+仅声明 `contracts` 的插件归入「设置 → 通用 → 插件契约」。只向一种外观插槽（`ui.languages`, `ui.themes`, `ui.icons`, `ui.fonts`）贡献内容的插件归入「外观 → 外观扩展」。同一插槽的多条声明计为一个包。可附带 Skill 和资源文件，无需约定名称或声明显示开关。包含设置、执行入口或混合功能的插件保留独立菜单。已安装的包即使停用，也可通过搜索或向 `layout.open-settings` 传入 `pluginId` 打开详情。
+
+默认预设中的每个插件都要在 `package.json` 中填写 `studio.description`，第三方插件可选。用一句简短的英文说明用户能做什么，并以英文原句为键，在包括英语在内的所有内置语言包中提供译文。中文建议 15～35 字。设置菜单提示、搜索和插件详情共用这份描述。操作步骤写入指南，AI 技能摘要单独维护。
+
+在 package.json 的 `studio.contracts` 中声明版本化契约。默认命名空间为插件 ID，契约包也可用 `studio.contractNamespace` 明确指定。发布方可以是只包含声明的独立插件。运行 `studio docs contracts --json` 查看定义。提供方在 provides 中声明 implements，版本、类型、读写效果、权限和输入输出结构必须与定义一致。调用方在 consumes 中声明契约对象，并单独申请权限。字符串依赖表示直接调用指定服务。
+
+```json
+{
+  "contracts": [{
+    "id": "wordkit.clean", "version": 1, "selection": "single",
+    "kind": "service", "effect": "pure", "permissions": [],
+    "input": {"type":"string"}, "output": {"type":"string"}
+  }]
+}
+```
+
+```json
+{
+  "provides": [{
+    "id": "clean", "command": "clean", "implements": "wordkit.clean", "version": 1,
+    "kind": "service", "effect": "pure", "permissions": [],
+    "input": {"type":"string"}, "output": {"type":"string"}
+  }]
+}
+```
+
+调用方声明 `"consumes":[{"contract":"wordkit.clean","version":1}]`。视图使用 `useExtensionServices().callContract("wordkit.clean", 1, text)`，宿主使用 `ctx.services.call({contract:"wordkit.clean",version:1}, text)`。挂载的界面动作通过 `useExtensionActions().run({contract:"privacy.open-redaction",version:1}, {path})` 调用，此示例还需要 read 和 privacy.dialogs.run 权限。
+
+插件可在没有提供方时正常工作，可在 `studio.consumes` 中声明 `{"contract":"web.transform","version":1,"optional":true}`。没有提供方且未指定绑定时，若所有启用的消费方均声明可选，设置页显示“可选”。Web Preview 和 MDX 仍可处理内置格式。实际调用仍要求提供方匹配并通过权限检查，调用标识只传契约名和版本。
+
+- single 需要唯一实现或明确绑定。用户可打开设置中的「插件契约」，按版本选择或重置提供方。发行包通过 defaults.contracts 绑定契约或分组。发布方可以用 defaultProvider 指向自身。已选提供方不可用时停止调用。
+- multiple 按提供方 ID 升序返回含 provider 和 value 的结果列表。pipeline 按相同顺序串行处理，前一项输出交给后一项，输入输出结构必须一致。两种模式仅允许无需权限的纯服务，出错即中止。
+- group 将同一版本的多个操作绑定到同一提供方，候选实现必须完整。界面动作仅支持 single。工程契约指定 kind 为 resource 并提供对象 schema。工程在 project.types 的 resourceCapabilities 中以契约 ID 为键声明 version 和 options。只有通过校验的选项才会出现在 item.resourceCapabilities 中。
+- 隐私插件发布 privacy.resource 和 privacy.encryption 分组。切换实现不会转移密钥和授权。原有 SDK 密文需要切回原提供方读取。受保护的文件过滤器和私有端点可由可信发行包或用户授权的 host 插件注册。
+
+在 Studio 仓库运行 `node packages/cli/index.mjs distribution verify examples/contracts/distribution.json --json` 验证独立示例。
+
+## 原生客户端插件
+
+在用户范围执行 `stu link -g ./my-client`。在 package.json 的 studio 下声明 type 为 plugin、apiVersion 为 1、id 为 my-client 和 `client: {"entry":"index.mjs","commands":["start"]}`。项目包不能注册原生客户端。原生代码拥有当前用户权限，首次执行或包内容变化需审核。用 `stu client use my-client` 选择，`stu client start` 启动，`stu client revoke my-client` 撤销后续授权。禁用官方启动器可运行 `stu client disable launcher`。
+
+入口通过 `await import(process.env.STUDIO_CLIENT_SDK)` 加载 SDK，调用 `startSession({id:process.env.STUDIO_CLIENT_ID},{root:process.cwd()})`，退出时调用返回对象的 close()。用 clientView(编译产物目录) 注册视图，首参数传入 view 和 request(context,message)。视图声明 manage 权限和 clientRequest 服务，通过 `studio.api('clientRequest',{action,navigate:true})` 请求切换。仅所属视图可调用。返回目标端口 destination 和一次性 ticket，不保存票据。通过 layout.client、layout.overlay、settings.content 提供界面。配置按客户端在用户目录隔离。签名发行版在构建时选定随包集成。
+
+### 客户端生命周期和发行版
+
+每次用 `await sdk.launchUrl(session, 'browser')` 生成一次性地址，WebKit 用 `'window'`。直接访问 session.url 不带客户端控制权。通过 `await sdk.clientSessions(id)` 发现同一客户端的会话，复用前核对目录、读写权限、产品和环境。调用 startSession 时可指定 profile 隔离界面状态，退出时关闭自己创建的会话。
+
+视图调用 `studio.api('clientRequest', {action:'next', navigate:true})`。在 request(context, message) 中校验业务动作并返回 `sdk.navigateTo(targetSession, context)`。有未保存更改时框架阻止切换。只有当前客户端注册的视图能使用该服务。订阅变化时使用 `studio.api('clientRequest', {watch:true, version})`，客户端实现 `watch(version, response)`，连接关闭时释放监听。action 名称由插件自定。独立示例见 tests/e2e/client-sdk.test.mjs。
+
+npm 版启动器安装的 macOS 图标执行 `stu client start`，第三方入口应处理 --browser、--window、-w PATH 和已确认的 studio:// 地址。外部链接通过 SDK 的 resource 参数以全局只读方式打开。已有图标可用 `stu launcher install` 重新生成。禁用默认客户端后需要明确选择替代项。
+
+签名发行版通过 presets/desktop.json 的 clients 和 defaultClient 选定 clients/ID 下的受信包。studio.client.integration 指定集成模块，提供 createClient(product)、可选的 lastFolder()、productLauncher(stage, product, prepare, icon)、inspectInstallation() 和 writeLauncher(stage, mode, cliDirectory)。installation 声明平台 platform、Applications 下的包名 bundle 和输出后缀 suffix。这些钩子由发行者选定。用户安装的客户端独立运行，不能通过客户端配置替换签名发行版或更新目标。
+
+### 签名原生窗口
+
+在安装了 Xcode 工具的 macOS 上构建 Studio 后运行 `npm run test:mac:orbit`。tests/macos/orbit 提供独立的 Swift、AppKit 和 WKWebView 示例，使用自己的客户端包、编译视图和私有管道。测试把应用安装到临时 Applications 目录，先从 CLI 启动，再移除构建工具和发行源目录，直接启动已安装应用。使用临时 Ed25519 发行密钥和 macOS 本机临时签名，不包含 Developer ID 签名和公证。
+
+打包工具和签名运行时的 defaultClient 必须一致。打包钩子需要在签名前调用 prepare(resources)，资源目录必须在暂存目录内。通过 `distribution run RELEASE --desktop --public-key KEY` 启动内置运行时。单独的 IPC 连接不会选中客户端。受信集成模块接收 `createClient(product, sdk)`，可在返回对象中提供异步方法 `openSession(session)`，将 `await sdk.launchUrl(session, 'window')` 通过私有通道交给原生窗口。不要记录票据。未实现该方法时默认打开浏览器。WebKit 的网络例外仅限 localhost 及其子域，以便加载独立来源的插件视图。显式指定 Swift 的最低部署版本。
+
+## 界面翻译覆盖检查
+
+使用 `@studio/sdk/react` 的 `useTranslation()` 和固定英文键。插件标题、说明、贡献项、无障碍标签和整句提示都要翻译。保留 `{count}` 等占位符，先翻译再填值。标识符和用户数据保持原样。内置插件要同步更新 `languages/<locale>/package.json` 中的英文、简体中文、德文、日文和韩文词典。第三方 `ui.languages` 可只覆盖部分词条。
+
+`node --test tests/integration/language.test.mjs tests/integration/translation-coverage.test.mjs`
+
+## SDK 入口和 npm 服务端插件
+
+文件接口、request、call、subscribe 和 whileVisible 从 `@studio/sdk` 或 `@studio/sdk/core` 导入。普通 DOM 视图将 studio.adapter 设为 dom，在 contributes.slots 显式声明 render，默认导出含 slot、id、mount(element, context) 的数组。context 提供 props、state、sdk 和取消信号 signal。可返回 update(props, state)、suspend()、resume() 和 dispose()。类型见 `@studio/sdk/dom`。React 组件和 Hook 使用 `@studio/sdk/react`，项目无需跟随 Studio 界面选择框架。
+
+用 `stu install PACKAGE` 安装已审查的包，也可以用 `npm install -D --ignore-scripts PACKAGE`，再把包名写入 package.json 的 studio.plugins。使用独立插件 ID 和 node_modules 中的包名。studio.runtime 设为 server，权限声明 system.native.run，读取文件另加 read。server.entry 指向包根目录的 .mjs 文件。声明 server.exports，可选 server.namespace、server.cli 和与 /ID 一致的私有 server.endpoint。直接声明视图插槽。参考 `@studio/sdk/server` 的 ActivateWorker 类型导出具名 activate 函数，返回 host 管理路由与命令、invoke 处理公开服务、handle 处理私有请求。跨进程服务调用要等待返回值。
+
+在本地终端运行 `stu .`，确认目录信任，再逐包选择长期授权、仅本次或取消。授权绑定项目目录、包名、插件 ID、版本、编译产物、权限和安装范围。未批准的包保持停用。独立进程可管理生命周期，仍具备当前用户的系统权限，不能当作安全沙箱。用 `stu trust revoke .` 撤销后重启。用 stu host 选择进程内基础服务。
+
+在独立测试环境用 `stu extension disable proxy` 和 `stu extension disable web-preview` 停用原实现。源码 examples/npm/harbor 和 examples/npm/lantern 使用独立 ID，接管相同命令。按插件 ID 配置 studio.config.harbor.routes 和 studio.config.lantern.service。构建后用 `node --test tests/e2e/npm-servers.test.mjs` 在临时项目验收两个 npm 包。
+
+运行 `stu extension create sample --dom` 生成只含中立 SDK 与服务端类型声明的 TypeScript 插件。项目无需安装 React，就可以用 `stu extension build sample` 构建。React 模板使用 `--ui`。用 `stu docs sdk mountView --json` 查询导入入口。
+
+私有端点可声明按字节计的 server.requestLimit，以及配套的 server.uploadHeader 和 server.uploadLimit。handle(files, body, upload, call) 中的 call 仅在当前请求期间有效，沿用已认证视图的服务权限。invoke 可读取宿主提供的调用方信息，reconcile 接收启用插件的 ID 和代次。同步文件过滤器、主文件系统和授权验证器可由用户授权的 host 插件提供。独立进程可使用只读文件接口、契约与路由服务，仍具备当前用户的系统权限。
+
+## 用户选择的进程内插件
+
+普通 npm 包在 studio.runtime 声明 host，申请 system.native.run 和 system.host.run，用 studio.server.entry 指向包根目录的 ESM 文件。代码具有当前用户的完整进程权限，影响全部项目。先审查包及依赖。目录信任不能启用它，常规服务使用 server 独立进程。
+
+请用隔离账号体验源码 examples/npm 下的 grove、veil、keygate。分别执行 npm pack，在 `npm install --prefix "$HOME/.studio" --ignore-scripts` 后附上三个压缩包路径，一起安装。用本地终端执行 `node "$HOME/.studio/node_modules/studio-demo-keygate/enroll.mjs"` 设置独立测试口令。Veil 仅遮盖示例字段并拒绝受保护的写入，不迁移密钥、映射或保险库数据，勿用于真实敏感笔记。
+
+```text
+stu host use studio-demo-grove studio-demo-veil studio-demo-keygate
+stu host list
+stu host remove grove veil keygate
+```
+
+由切换前的验证器一次批准整批变更。可选的 prepareHost() 在授权后、提交配置前运行。变更后重启会话。npm 升级或卸载不会改变已选定的构建快照，升级需要重新 use，卸载前按插件 ID 执行 remove。安全备份 ~/.studio-trust，快照损坏时从可信备份恢复。
+
+- server.replaces 指定被替换的 ID。server.after 列出必须先启动的 ID。server.needs 按 contract 和整数 version 要求唯一提供者。缺失、冲突或循环依赖会阻止启动。
+- server.filesystem 设为 file，由 activate 返回 storage(context)。可用 context.local(driver) 接入兼容 Node 的驱动，保留范围读取、预览、版本、搜索和流式传输等完整接口。可用 filesystem(port) 适配六个公开操作。异步 middleware 的 before 按 order 升序执行，after 逆序执行。中间件覆盖服务接口，内部直接调用存储接口。
+- server.filters 启用后必须同步提供 file.guard、file.afterRead、file.beforeWrite、file.beforeImport、file.beforeExport。引用格式可增加 file.reference。抛错即可阻止操作。自建存储须主动执行过滤器。
+- server.verifier 启用时导出 capabilities 和 verify。验证用户后原样返回 challenge 和 digest。禁止明文保存口令或让候选验证器批准自己。
+
+## 授权与身份验证
+
+打开普通目录无需设置密码。敏感操作默认使用系统验证。在「设置 → 工作台 → 授权」中选择验证方式或重新设置密码，对所有项目生效。切换前先验证当前方式，切回系统验证时还需通过系统验证。不要在网页、终端提示或聊天中输入系统登录密码。
+
+- macOS 使用 LocalAuthentication，由系统选择 Touch ID、Apple Watch 或登录密码。
+- Windows 11 通过桌面窗口接口调用 Windows Hello，需要 Windows PowerShell 和已配置的 Hello 验证方式，可使用设备 PIN。
+- Linux 由管理员审查后按需将发行包中的 dist/providers/authorization/ai.yaocore.studio.policy 安装至 /usr/share/polkit-1/actions/。需要活动会话、Polkit 认证代理、pkaction 和 pkcheck。策略使用 auth_self，不缓存授权，不授予 root 权限。Studio 不会自行安装系统策略。
+
+首次配置时若系统验证不可用，可在本地设置并确认至少 12 个字符的独立授权密码。Studio 在 ~/.studio/authorization 下保存加盐的 scrypt 验证记录。已选择的方式不可用、取消或验证失败时停止操作。请先恢复所选验证器的访问能力再重试。不要向代理提供凭据。隐私保险库、密钥与恢复码独立管理。更换验证方式不会自动撤销已有信任。
+
+### 验证器契约
+
+通过已批准的 host 包声明 server.verifier 或通过可信发行版指定 verifier。全局同时选择一个验证器，更换由当前验证器批准。服务端入口导出两个函数。
+
+- capabilities(options) 返回 method、available、interaction 和 methods。每项方法包含 id、title 和 available。无可配置方法时返回空数组。设置页面仅接收公开信息。可选的 revision 用于绑定本次验证和配置版本。
+- verify(request) 接收 action、scope、root、permissions、details、capability、challenge、digest、prompt、signal 和 valid。修改设置时会传入目标 method。保存前验证当前方式，写入前调用 valid，响应取消信号，失败时抛错。只有验证成功后才能返回原始 challenge 和 digest。
+- interaction 为 prompt 时使用隐藏输入接口，设置密码时可以传入 repeat 标签。system 或 external 模式下，工作台先确认操作计划，再由插件自行验证身份，无需网页密码框。CLI、启动器和浏览器共用验证器。禁止在项目清单、日志、授权记录和命令参数中保存凭据。
+
+## ResourceView · CX / MX
+
+CX 只需要 index.json，按需添加 File 节点。MX 自动选择可读版本，交给当前文件查看器打开。语言下拉框位于正文顶部工具栏，选择跟随界面语言可清除本地偏好。相对链接和保存均使用实际的 Markdown 或 MDX 源路径。两个插件可独立停用。
+
+第三方目录插件注册 project.types 和 resource.views，仅在支持嵌入时声明 viewerCapabilities.embed。将文件服务列出的真实子项和父项分别传入 ResourceView 的 item 和 container。提供 presentation（resource、title、instanceId、mode 和包含 label、value、options 的 selector）及 onSelectOption。声明 inlineToolbar 的查看器负责显示选择框，处理未保存修改后调用 returnViewResult。其余查看器由容器提供选择框。保留只读、受保护和禁用状态。完整示例见 tests/fixtures/variant-view。
+
+设置 `search.projects` 为 true 时，搜索可进入自行声明搜索规则的直属子工程，普通文件夹不参与。隐私契约 `privacy.resource` 的 options 中，父工程声明 `includeOptedInChildren`，子工程声明 `allowInParent`，两者均为 true 才通过此方式委托一层。子工程的文件只遵循自身规则。
+
+在 ResourceLink 上下文中，自定义预览插槽可以显式传入 `forwardResourceLinks` 和实际子项 `item`。子视图在用户操作时调用 `useResourceLink()` 返回的函数。宿主根据自己的子项确定源路径，验证窗口来源和权限，拒绝被拦截、受保护或经过过滤的源。资源查看器自动转发链接。文件和目录查看器均可声明 `viewerCapabilities.embed` 为 false 来拒绝嵌入。仅替换 Markdown 预览时，向 `file.preview` 注册对应文件后缀即可。
+
+源码编辑器注册为角色 `editor` 的资源查看器并声明 `viewerCapabilities.edit`。优先采用满足条件的用户首选编辑器。保存后可调用 `returnViewResult('return-to-preview')` 返回预览。声明 `viewerCapabilities.text` 可参与基于过滤后内容的文本比较，该声明不授予文件访问权限。
+
+[框架思想](../philosophy.mx/zh-CN.mdx) · [运行时](../runtime.mx/zh-CN.mdx) · [安全](../security.mx/zh-CN.mdx) · [命令](../cli.mx/zh-CN.mdx) · [发行版](../distribution.mx/zh-CN.mdx) · [测试](../testing.mx/zh-CN.md)

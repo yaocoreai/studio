@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import { FileArchive } from 'lucide-react'
-import { readStream, useQuery, type Item } from '@studio/sdk'
+import { GlyphFileArchive as FileArchive } from '@studio/ui'
+import { readStream, useQuery, type Item } from '@studio/sdk/react'
 import { ErrorState, FileIcon, LoadingState } from '@studio/ui'
 import { FileFrame } from './file-frame'
 

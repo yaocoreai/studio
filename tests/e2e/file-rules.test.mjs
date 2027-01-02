@@ -1,4 +1,5 @@
-import en from '../../languages/en/messages.json' with { type: 'json' }
+import { languagePack } from '../fixtures/language-pack.mjs'
+const en = languagePack('en').messages
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -41,7 +42,7 @@ test('General settings control explorer visibility and Git protection', async (t
       const ws = layout.frameLocator('[data-plugin="explorer"][data-surface="page"]')
       const tree = name => ws.getByRole('treeitem', { name, exact: true })
       const choose = async name => {
-        await ws.getByRole('button', {name:'Folder actions',exact:true}).click()
+        await ws.locator('.tree-wrap').click({ button: 'right', position: { x: 4, y: 4 } })
         const [picker] = await Promise.all([
           page.waitForEvent('filechooser'),
           ws.getByRole('menuitem', {name,exact:true}).click(),
@@ -82,7 +83,13 @@ test('General settings control explorer visibility and Git protection', async (t
       await button('Go to settings').click()
       const focused = layout.getByLabel('Folders protected from deletion')
       await layout.locator('input:focus').and(focused).waitFor()
-      assert.equal(await focused.inputValue(), '.git')
+      const field = input => input.locator('..')
+      const tags = input => field(input).locator('[data-slot=badge]').allTextContents()
+      const clear = async input => {
+        const count = (await tags(input)).length
+        for (let i = 0; i < count; i++) await input.press('Backspace')
+      }
+      assert.deepEqual(await tags(focused), ['.git'])
       assert(fs.existsSync(join(root, '.git/HEAD')))
       await button('Appearance').click()
       const settingsSearch = layout.getByPlaceholder('Search settings')
@@ -103,6 +110,24 @@ test('General settings control explorer visibility and Git protection', async (t
         if (offset) assert(scroll > 0)
         assert.deepEqual(await settingsSearch.boundingBox(), searchBounds)
         assert((await menuList.boundingBox()).y >= searchBounds.y + searchBounds.height)
+      }
+      for (const [name, term] of [
+        ['Appearance', 'fonts'], ['Workbench', 'authentication'], ['Keyboard shortcuts', 'key sequences'],
+        ['Type mappings', 'converting files'], ['File rules', 'indexing exclusions'],
+        ['Plugin contracts', 'service providers'], ['Help', 'public APIs'], ['About us', 'project links'],
+      ]) {
+        await settingsSearch.fill(term)
+        const item = menuList.getByRole('button', { name, exact: true })
+        await item.click()
+        const header = layout.locator('.settings-page-header')
+        await header.getByText(term, { exact: false }).waitFor()
+        assert.equal(await header.count(), 1)
+        const description = await header.locator('div').innerText()
+        await page.mouse.move(0, 0)
+        await item.hover()
+        await layout.getByRole('tooltip').filter({ hasText: description }).waitFor()
+        await page.mouse.move(0, 0)
+        await settingsSearch.fill('')
       }
       await settingsSearch.fill('GitHub')
       await button('About us').click()
@@ -156,6 +181,8 @@ test('General settings control explorer visibility and Git protection', async (t
       await button('File rules').click()
       await layout.getByPlaceholder('Search settings').fill('')
       await layout.getByRole('heading', { name: 'File and folder rules', exact: true }).waitFor()
+      if (process.env.STUDIO_SETTINGS_SCREENSHOTS)
+        await page.screenshot({ path: join(process.env.STUDIO_SETTINGS_SCREENSHOTS, 'file-rules.png') })
       const menu = button('File rules')
       await menu.hover()
       await layout.getByRole('tooltip').filter({hasText: 'File and folder rules'}).waitFor()
@@ -167,13 +194,31 @@ test('General settings control explorer visibility and Git protection', async (t
       const folders = rules.getByLabel('Read-only folders')
       assert.equal(await folders.inputValue(), '')
       const protectedFolders = rules.getByLabel('Folders protected from deletion')
-      assert.equal(await protectedFolders.inputValue(), '.git')
+      assert.deepEqual(await tags(protectedFolders), ['.git'])
+      await field(protectedFolders).getByRole('button', { name: 'Remove · .git' }).click()
       await protectedFolders.fill('test')
+      await protectedFolders.press('Enter')
+      assert.deepEqual(await tags(protectedFolders), ['test'])
+      await folders.fill('sample，')
+      await folders.evaluate(el => {
+        const clipboardData = new DataTransfer()
+        clipboardData.setData('text/plain', 'alpha, beta\nmy folder')
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+      })
+      assert.deepEqual(await tags(folders), ['sample', 'alpha', 'beta', 'my folder'])
+      await field(folders).getByRole('button', { name: 'Remove · beta' }).click()
+      assert.deepEqual(await tags(folders), ['sample', 'alpha', 'my folder'])
+      await clear(folders)
+      await folders.fill('a'.repeat(2049))
+      assert(await button('Save').isDisabled())
+      await folders.fill('')
       await folders.fill('custom')
       const search = rules.getByLabel('Folders excluded from search')
       const index = rules.getByLabel('Files excluded from automatic indexing')
-      assert.equal(await search.inputValue(), '.git, node_modules, .studio-trash')
-      assert.equal(await index.inputValue(), '.DS_Store, Thumbs.db')
+      assert.deepEqual(await tags(search), ['.git', 'node_modules', '.studio-trash'])
+      assert.deepEqual(await tags(index), ['.DS_Store', 'Thumbs.db'])
+      await clear(search)
+      await clear(index)
       await search.fill('build')
       await index.fill('notes.txt')
       await button('Type mappings').click()
@@ -181,18 +226,19 @@ test('General settings control explorer visibility and Git protection', async (t
       await mappings.getByPlaceholder('Search types or plugins').waitFor()
       assert(await mappings.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
       await button('File rules').click()
-      assert.equal(await index.inputValue(), 'notes.txt')
+      assert.deepEqual(await tags(index), ['notes.txt'])
       assert(await rules.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
       await rules.getByRole('button', { name: 'Restore defaults' }).click()
-      assert.equal(await index.inputValue(), '.DS_Store, Thumbs.db')
+      assert.deepEqual(await tags(index), ['.DS_Store', 'Thumbs.db'])
       assert.equal(await folders.inputValue(), '')
-      assert.equal(await protectedFolders.inputValue(), '.git')
+      assert.deepEqual(await tags(protectedFolders), ['.git'])
       const deletion = rules.getByLabel('Files protected from deletion')
       assert.equal(await deletion.inputValue(), '')
       await deletion.fill('keep.txt')
+      await clear(search)
       await search.fill('vendor')
-      await index.fill('')
-      await protectedFolders.fill('')
+      await clear(index)
+      await clear(protectedFolders)
       await rules.getByRole('alert').waitFor()
       await protectedFolders.fill('backups')
       await rules.getByLabel('Hidden files').fill('hidden.txt')
@@ -221,7 +267,7 @@ test('General settings control explorer visibility and Git protection', async (t
       await button('Delete permanently').click()
       await button('Go to settings').click()
       await layout.locator('input:focus').and(rules.getByLabel('Read-only files')).waitFor()
-      assert.equal(await rules.getByLabel('Read-only files').inputValue(), 'HEAD')
+      assert.deepEqual(await tags(rules.getByLabel('Read-only files')), ['HEAD'])
       assert(fs.existsSync(join(root, '.git/HEAD')))
       assert.deepEqual(errors, [])
     } finally {

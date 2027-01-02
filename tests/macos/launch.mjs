@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync, spawnSync } from 'node:child_process'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { generateKeyPairSync } from 'node:crypto'
+import { createHash, generateKeyPairSync } from 'node:crypto'
 import { chromium } from 'playwright-core'
 import { discover } from '../../packages/services/control.mjs'
 
@@ -52,7 +52,7 @@ async function checkResourceLink(url, browser) {
 async function checkLivePlugin(url, page) {
   await checkResourceLink(url, page && browser)
   const id = page ? 'signed-probe' : 'window-probe'
-  const local = join(folder, '.studio')
+  const local = join(home,'.studio','projects',createHash('sha256').update(fs.realpathSync(folder)).digest('hex'))
   const lock = join(local, 'extensions.lock.json')
   assert(!fs.existsSync(lock))
   const extension = (...args) =>
@@ -61,8 +61,10 @@ async function checkLivePlugin(url, page) {
       join(home, 'node_modules/@yaocoreai/studio/packages/cli/index.mjs'),
       'extension', ...args, '--local',
     ], { cwd: folder, env: { ...process.env, TMPDIR: temporary }, timeout: 120000, stdio: 'pipe' })
-  extension('create', id)
-  const manifest = join(local, 'plugins', id, 'plugin.json')
+  const {source}=JSON.parse(extension('create',id,'--json'))
+  assert.equal(source,join(local,'plugins',id))
+  assert(!fs.existsSync(join(folder,'.studio')))
+  const manifest = join(source,'package.json')
   const origin = new URL(url).origin
   // Synchronous deployment can outlast the server's keep-alive timeout.
   const token = (await (await fetch(origin, { headers: { connection: 'close' } })).text()).match(/name="studio" content="([^"]+)"/)[1]
@@ -82,7 +84,7 @@ async function checkLivePlugin(url, page) {
   for (const title of ['First', 'Updated', null]) {
     if (title) {
       fs.writeFileSync(manifest, JSON.stringify({
-        id, title, apiVersion: 1, type: 'plugin', version: '1.0.0',
+        name:id,version:'1.0.0',studio:{id,title,apiVersion:1,type:'plugin'},
       }))
       extension('deploy', id, '--yes')
     } else extension('uninstall', id, '--yes')
@@ -202,7 +204,7 @@ try {
     dialog,
   )
   if (process.argv.includes('--finder')) finder = finderHarness(home, run)
-  const app = JSON.parse(cli('app', 'install', '--window', '--json')).path
+  const app = JSON.parse(cli('launcher', 'install', '--window', '--json')).path
   assert.equal(app, join(home, 'Applications/Studio.app'))
   run('/usr/bin/codesign', '--verify', '--strict', app)
   const external = join(home, 'external')
@@ -267,7 +269,7 @@ try {
     }, 'App did not restore the existing writable folder')
   }
   await cleanup()
-  cli('app', 'uninstall')
+  cli('launcher', 'uninstall')
   assert(!fs.existsSync(app))
   const keys = generateKeyPairSync('ed25519')
   const priv = join(home, 'sign.pem'),

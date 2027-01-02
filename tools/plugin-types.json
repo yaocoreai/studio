@@ -1,6 +1,6 @@
 {
   "extends": "../tsconfig.json",
-  "include": ["../packages/sdk/index.tsx", "../packages/ui/index.tsx"],
+  "include": ["../packages/sdk/index.tsx","../packages/sdk/core.ts","../packages/sdk/dom.ts", "../packages/ui/index.tsx"],
   "compilerOptions": {
     "declaration": true,
     "emitDeclarationOnly": true,

@@ -62,7 +62,7 @@ function SchemaSample() {
   )
 }
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import {
   ActionTooltip,
   Button,
@@ -82,6 +82,7 @@ import {
   Badge,
   Shadcn as UI,
   EmptyState,
+  ViewState,
   Toolbar,
   useLabels,
   Spinner,
@@ -89,28 +90,7 @@ import {
   LoadingState,
   ErrorState,
 } from '@studio/ui'
-import {
-  CheckSquare,
-  Clock3,
-  Code2,
-  Columns2,
-  Component,
-  Database,
-  FolderTree,
-  Globe,
-  Grid2X2,
-  Layers,
-  ListFilter,
-  Maximize2,
-  Monitor,
-  Moon,
-  PanelTop,
-  RotateCcw,
-  Search,
-  Smartphone,
-  Sun,
-  TextCursorInput,
-} from 'lucide-react'
+import { GlyphCheckSquare as CheckSquare, GlyphClock3 as Clock3, GlyphCode2 as Code2, GlyphColumns2 as Columns2, GlyphComponent as Component, GlyphDatabase as Database, GlyphFolderTree as FolderTree, GlyphGlobe as Globe, GlyphGrid2X2 as Grid2X2, GlyphLayers as Layers, GlyphListFilter as ListFilter, GlyphMaximize2 as Maximize2, GlyphMonitor as Monitor, GlyphMoon as Moon, GlyphPanelTop as PanelTop, GlyphRotateCcw as RotateCcw, GlyphSearch as Search, GlyphSmartphone as Smartphone, GlyphSun as Sun, GlyphTextCursorInput as TextCursorInput } from '@studio/ui'
 import * as F from './form-examples'
 import * as V from './visual-examples'
 import * as B from './business-examples'
@@ -127,6 +107,9 @@ import {
 import { styles } from './gallery-style'
 
 const Detail = lazy(() => import('./components/detail'))
+const SettingsExample = lazy(() => import('./components/settings-example'))
+const ResultsExample = lazy(() => import('./components/results-example'))
+const ActionsExample = lazy(() => import('./components/actions-example'))
 const TableExample = lazy(() => import('./components/table-example'))
 const FormExample = lazy(() => import('./components/form-example'))
 const DataExample = lazy(() => import('./components/data-example'))
@@ -173,7 +156,7 @@ function WindowExample() {
         onClose={() => show(false)}
       />
     </div>
-  ) : <Button onClick={() => show(true)}>{t('Reset')}</Button>
+  ) : <Button variant="outline" onClick={() => show(true)}>{t('Reset')}</Button>
 }
 
 function Colors() {
@@ -302,6 +285,7 @@ export default function Preview() {
           'form/password ui/password-input',
           <F.Password />,
         ),
+        demo(t('Tag input'), 'TagInput', 'form/tags', <F.Tags />),
         demo(t('Number'), 'NumberInput', 'form/number', <F.Numeral />),
         demo(
           t('Number range'),
@@ -523,7 +507,7 @@ export default function Preview() {
         demo(
           t('Hints & popovers'),
           'Tooltip',
-          'PopoverPanel StatusOverlay ActionTooltip IconButton ui/tooltip ui/popover form/label-icon-tooltip LabelIconTooltip',
+          'PopoverPanel WorkbenchPopover useWorkbenchPopover StudioEmbed OverlayHost StatusOverlay ActionTooltip IconButton ui/tooltip ui/popover form/label-icon-tooltip LabelIconTooltip',
           <Overlays />,
         ),
         demo(
@@ -557,6 +541,17 @@ export default function Preview() {
         demo(t('Command palette'), 'QuickList', 'ShortcutBadge', <QuickSample />),
         demo(t('Accordion'), 'Accordion', 'ui/accordion', <Disclosure />),
         demo(
+          t('Status'),
+          'ViewState',
+          'ui/view-state',
+          <div className="grid min-w-0 gap-3">
+            <ViewState kind="info" title={t('Read only')} description={t('Read-only environment')} />
+            <ViewState kind="empty" size="compact" description={t('None declared')} />
+            <ViewState kind="success" size="inline" description={t('Saved')} />
+            <ViewState kind="warning" size="inline" description={t('Service unavailable')} />
+          </div>,
+        ),
+        demo(
           t('Empty state'),
           'EmptyState',
           'ui/empty',
@@ -579,6 +574,16 @@ export default function Preview() {
           <LoadingState>{t('Reading…')}</LoadingState>,
         ),
         demo(t('Loading'), 'Skeleton', 'ui/skeleton ui/spinner', <V.Loading />),
+      ],
+    },
+    {
+      id: 'patterns',
+      name: t('Design patterns'),
+      Icon: Layers,
+      items: [
+        demo(t('Settings layout'), 'SettingsExample', 'PreferenceGroup PreferenceRow PreferenceSwitch Disclosure', <SettingsExample />, true),
+        demo(t('Search and feedback'), 'ResultsExample', 'Input EmptyState ErrorState LoadingState', <ResultsExample />, true),
+        demo(t('Button hierarchy'), 'ActionsExample', 'Button notice ConfirmDialog', <ActionsExample />, true),
       ],
     },
     {
@@ -838,7 +843,7 @@ export default function Preview() {
               <EmptyState
                 icon={<Search />}
                 action={
-                  <Button onClick={() => browse('all')}>{t('Clear search')}</Button>
+                  <Button variant="outline" onClick={() => browse('all')}>{t('Clear search')}</Button>
                 }
               >
                 {t('No matching components')}

@@ -36,6 +36,22 @@ export function runtimeFiles(root) {
   const dest = join(root, 'runtime')
   fs.mkdirSync(dest)
   fs.writeFileSync(join(dest, 'package.json'), JSON.stringify({ type: 'module', version }))
+  const preset=join(base,'presets/desktop.json')
+  if(fs.existsSync(preset)){
+    fs.mkdirSync(join(dest,'presets'))
+    fs.copyFileSync(preset,join(dest,'presets/desktop.json'))
+    for (const file of ['default.json','sources.json']) {
+      const source = join(base,'presets',file)
+      if (fs.existsSync(source)) fs.copyFileSync(source,join(dest,'presets',file))
+    }
+    for(const id of JSON.parse(fs.readFileSync(preset)).clients??[]){
+      check(/^[a-z][a-z0-9-]*$/.test(id),'Invalid client')
+      for(const prefix of ['clients','dist/clients']){
+        const source=join(base,prefix,id)
+        if(fs.existsSync(source))fs.cpSync(source,join(dest,prefix,id),{recursive:true})
+      }
+    }
+  }
   for (const dir of ['packages', 'languages', 'dist']) {
     const source = join(base, dir)
     fs.cpSync(source, join(dest, dir), {
@@ -52,6 +68,7 @@ export function runtimeFiles(root) {
             (!sub.includes('/') &&
               ([
                 'app.js',
+                'embed.js',
                 'style.css',
                 'reference.json',
                 'Geist-LICENSE.txt',

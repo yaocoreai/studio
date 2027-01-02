@@ -24,7 +24,7 @@ export function useExtensionActions() {
   const catalog = useExtensionCatalog()
   return {
     list: catalog.actions,
-    run: <K extends string>(
+    run: <K extends string | { contract: string; version: number }>(
       id: K,
       payload: K extends keyof StudioActions ? StudioActions[K]['input'] : unknown,
       options: Options = {},
@@ -113,7 +113,7 @@ export function useExtensionEvents() {
 /**
  * Coalesced invalidation. Read initial data separately.
  * @example
- * useExtensionEvent('document.board-changed', refresh, onError, {project})
+ * useExtensionEvent('canvas.board-changed', refresh, onError, {project})
  */
 export function useExtensionEvent(
   id: string,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { usePublicAction, useTranslation } from '@studio/sdk'
-import { Button, Input, Modal, PreferenceGroup } from '@studio/ui'
+import { usePublicAction, useTranslation } from '@studio/sdk/react'
+import { Button, EmptyState, Input, Modal, PreferenceGroup } from '@studio/ui'
 import { useAccess } from './access'
 import { request } from './request'
 import { Vault } from './vault'
@@ -70,7 +70,7 @@ export function GrantDialog() {
         )}
         {access && prompt.scope==='transfer' && <p>{t('Allow JSON POST and file PUT for 15 minutes at this address without an API token.')}</p>}
         {access && prompt.scope==='bearer' && <>
-          <p>{new URL(prompt.title).hostname.endsWith('.r2.cloudflarestorage.com')?t('R2 access for 15 minutes including overwrite and delete. Enter access key ID and secret separated by a dot.'):t('Allow JSON reads, writes and deletes for 15 minutes. Enter a token only for the address shown above.')}</p>
+          <p>{new URL(prompt.title).hostname.endsWith('.r2.cloudflarestorage.com')?t('R2 access for 15 minutes including overwrite and delete. Enter access key ID and secret separated by a dot.'):t('Allow binary uploads, downloads and JSON reads, writes and deletes for 15 minutes. Enter a token only for the address shown above.')}</p>
           <Input type="password" autoComplete="off" aria-label={t('API token')} onChange={e=>{credential.current=e.target.value}}/>
         </>}
         {!access && <Vault unlockOnly />}
@@ -78,7 +78,7 @@ export function GrantDialog() {
           <Button variant="outline" onClick={() => prompt.finish(false)}>
             Cancel
           </Button>
-          <Button disabled={!access} onClick={() => prompt.finish(true)}>
+          <Button variant="primary" disabled={!access} onClick={() => prompt.finish(true)}>
             Allow
           </Button>
         </div>
@@ -131,6 +131,7 @@ export function GrantSettings({ token }: { token: string }) {
     <PreferenceGroup title="Plugin authorization" card={false}>
       {data && (
         <div className="space-y-3 break-all">
+          {!data.grants.length && <EmptyState compact>{t('No active grants')}</EmptyState>}
           {data.grants.map((item) => (
             <div key={item.handle}>
               <AccessLabel item={item} />
@@ -147,6 +148,7 @@ export function GrantSettings({ token }: { token: string }) {
           ))}
           <Button
             variant="outline"
+            disabled={!data.grants.length}
             onClick={async () => {
               await request('grantClear', { token })
             }}
@@ -154,12 +156,14 @@ export function GrantSettings({ token }: { token: string }) {
             Revoke all grants
           </Button>
           <p>{t('Encrypted storage')}</p>
+          {!data.usage.length && <EmptyState compact>{t('No encrypted data')}</EmptyState>}
           {data.usage.map((row) => (
             <div key={row.owner}>
               {row.owner.slice(0, -65)} · {row.bytes} B
             </div>
           ))}
           <p>{t('Authorization history')}</p>
+          {!data.log.length && <EmptyState compact>{t('No authorization history')}</EmptyState>}
           {data.log.map((row, i) => (
             <div key={i}>
               {new Date(row.time).toLocaleString()} · {row.id} · {row.scope} · {t(row.event)}

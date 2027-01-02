@@ -1,12 +1,4 @@
-import {
-  CircleCheck,
-  CirclePause,
-  CircleSlash,
-  CircleX,
-  Info,
-  LoaderCircle,
-  TriangleAlert,
-} from 'lucide-react'
+import { GlyphCircleCheck as CircleCheck, GlyphCirclePause as CirclePause, GlyphCircleSlash as CircleSlash, GlyphCircleX as CircleX, GlyphInfo as Info, GlyphLoaderCircle as LoaderCircle, GlyphTriangleAlert as TriangleAlert } from './glyphs'
 
 export const statusIcons = {
   info: Info,

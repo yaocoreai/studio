@@ -1,6 +1,6 @@
 import { GrantDialog } from './grants'
-import { useKeybinding } from '@studio/sdk'
-import { usePublicAction } from '@studio/sdk'
+import { useKeybinding } from '@studio/sdk/react'
+import { usePublicAction } from '@studio/sdk/react'
 import { Authenticator } from './authenticator'
 import { SelectionDialog, SelectionTool } from './selection'
 import { ProtectCopy } from './protect-copy'
@@ -11,8 +11,8 @@ import { deadline, useActivity, lockAccess, useAccess } from './access'
 import Preferences from './preferences'
 import { useState } from 'react'
 import { Counts } from './statistics'
-import { LockKeyhole, LockKeyholeOpen } from 'lucide-react'
-import { definePlugin, useCommand, useStudio, useTranslation } from '@studio/sdk'
+import { GlyphLockKeyhole as LockKeyhole, GlyphLockKeyholeOpen as LockKeyholeOpen } from '@studio/ui'
+import { definePlugin, useCommand, useStudio, useTranslation } from '@studio/sdk/react'
 import { Button, IconButton, Modal } from '@studio/ui'
 
 function Entry() {
@@ -70,6 +70,7 @@ function PrivacyOverlay() {
               <>
                 <p>Vault unlocked · {deadline(access.expiresAt)}</p>
                 <Button
+                  variant="outline"
                   onClick={() => {
                     lockAccess(access.token)
                     setOpen(false)
@@ -120,9 +121,19 @@ export default definePlugin([
       <SelectionTool {...props} reveal={reveal} manual={manual} />
     ),
   })),
+  ...['project','folder','file'].map(kind=>({
+    slot: kind+'.menu',
+    id: 'privacy.resource-'+kind,
+    title: 'Privacy',
+    command: 'privacy.resource',
+    requiresWrite: true,
+    requiresProvider: { contract: 'privacy.open-project', version: 1 },
+    requiresResourceContract: { contract: 'privacy.resource', version: 1 },
+  })),
   {
     slot: 'file.menu',
     id: 'privacy.protect',
+    excludesResourceContract: { contract: 'privacy.resource', version: 1 },
     title: "Privacy",
     condition: { 'item.blocked': false },
     actions: [

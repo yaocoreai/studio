@@ -1,0 +1,11 @@
+# 组件中心
+
+在缩放的嵌入应用内选择菜单项，验证位置、键盘选择和导航清理。独立插件打开面板、表单和确认框，按 Esc 逐层返回。未授权的提示必须被拒绝。
+
+在「设计范式」打开 `SettingsExample`，窄屏切换换行并重置。用 `ResultsExample` 验证搜索无结果、清空、模拟错误和重试。用 `ActionsExample` 保存示例名称，按 Esc 取消删除后名称应保留，确认删除后可重置。详情页提供当前示例源码和相关组件 API。
+
+在组件中心点击卡片标题进入 MDX 详情页。高级组件分组展示 `@studio/ui` 的 `AppTable`（别名 `DataTable`）、`AppForm`（`Form`）和 `AppDataView`（`DataView`）。示例使用本地数据，扩展负责权限检查、请求、持久化和校验。 验证搜索、详情返回后的键盘焦点、行展开、表单校验、筛选与翻页。
+
+AppForm 按表单自身宽度排版，默认在 40rem 以下显示一列，达到 40rem 后显示两列。layout.columns 和 columnSpan 的 sm 至 2xl 断点依次为 40、48、64、80、96rem。显式指定数字时列数固定。标准控件默认高 32px、字号 14px，紧凑模式下高 28px、字号 13px。
+
+[架构](../../../../docs/architecture.mx/zh-CN.md)

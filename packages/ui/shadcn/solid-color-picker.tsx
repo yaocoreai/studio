@@ -1,6 +1,6 @@
 import { useLabels } from '../workbench'
 import * as React from 'react'
-import { ArrowLeft, ChevronDown } from 'lucide-react'
+import { GlyphArrowLeft as ArrowLeft, GlyphChevronDown as ChevronDown } from '../glyphs'
 
 import {
   DEFAULT_SOLID_PRESETS,

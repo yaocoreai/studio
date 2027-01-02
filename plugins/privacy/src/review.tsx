@@ -1,11 +1,11 @@
-import { currentText } from '@studio/sdk'
+import { currentText } from '@studio/sdk/react'
 import { InlineMessage, Slider } from '@studio/ui'
 import { useModels } from './ai'
 import { Disclosure, Shadcn as UiKit } from '@studio/ui'
 import { tracker, boxes, type Region } from './motion'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Input } from '@studio/ui'
-import { useData } from '@studio/sdk'
+import { useData } from '@studio/sdk/react'
 
 type Props = {
   token: string
@@ -297,6 +297,7 @@ export function Review({ blob, name, save, detect, token }: Props) {
       </div>
       {video && (
         <Button
+          variant="outline" wrap
           onClick={() => {
             const v = media.current!
             if (v.paused) void v.play()
@@ -363,6 +364,7 @@ export function Review({ blob, name, save, detect, token }: Props) {
               </small>
               <p className="whitespace-pre-wrap">{options?.visionPrompt}</p>
               <Button
+                variant="outline" wrap
                 disabled={running || !options || !(options.visionModel || model.trim())}
                 onClick={scan}
               >
@@ -384,15 +386,15 @@ export function Review({ blob, name, save, detect, token }: Props) {
             Drag to mask an area.
             {video ? "The entire video copy is muted. Keep this page visible during real-time processing." : ''}
           </small>
-          <Button disabled={running || !regions.length} onClick={() => set(regions.slice(0, -1))}>
+          <Button variant="outline" wrap disabled={running || !regions.length} onClick={() => set(regions.slice(0, -1))}>
             Undo mask
           </Button>
         </>
       )}
-      <Button disabled={running || (!audio && !regions.length)} onClick={process}>
+      <Button variant="primary" wrap disabled={running || (!audio && !regions.length)} onClick={process}>
         {audio ? "Generate copy with interval muted" : "Generate masked copy"}
       </Button>
-      {running && video && <Button onClick={() => abort.current?.abort()}>Cancel generation</Button>}
+      {running && video && <Button variant="outline" wrap onClick={() => abort.current?.abort()}>Cancel generation</Button>}
       {message && <InlineMessage as="p" kind="alert">{message}</InlineMessage>}
       {out && result && (
         <>
@@ -401,7 +403,7 @@ export function Review({ blob, name, save, detect, token }: Props) {
           ) : (
             <img alt={"Review copy"} src={result} />
           )}
-          <Button onClick={() => save(out, 'review.' + (audio ? 'wav' : video ? 'webm' : 'png'))}>
+          <Button variant="outline" wrap onClick={() => save(out, 'review.' + (audio ? 'wav' : video ? 'webm' : 'png'))}>
             Download reviewed copy
           </Button>
         </>

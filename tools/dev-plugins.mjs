@@ -2,8 +2,9 @@ import fs from 'node:fs'
 import { createInterface } from 'node:readline/promises'
 import { dirname, join } from 'node:path'
 import { fingerprint, localPlugin } from '../packages/cli/plugin-development.mjs'
-import { approveNativeFiles } from '../packages/cli/native-approval.mjs'
-import { hash, json, exists } from '../packages/services/files.mjs'
+import { approveWorkers } from '../packages/cli/worker-approval.mjs'
+import { digest as artifactDigest } from '../packages/services/extension-store.mjs'
+import { json, exists } from '../packages/services/files.mjs'
 import { check, idPattern } from '../packages/contracts/index.mjs'
 
 function sourceIdentity(source) {
@@ -49,10 +50,10 @@ function candidates(opts, env, previousSources) {
         if (
           pkg?.studio?.type !== 'plugin' ||
           pkg.studio.compiled ||
-          pkg.studio.manifest !== 'plugin.json'
+          !pkg.studio.id
         )
           continue
-        const meta = json(join(source, 'plugin.json'))
+        const meta = pkg.studio
         check(meta?.id === id, 'Plugin ID mismatch')
         selected.set(id, {
           id,
@@ -107,12 +108,12 @@ async function confirmSource(row) {
 export async function developmentPlugins(
   opts,
   env,
-  approve = approveNativeFiles,
+  approve = approveWorkers,
   trust = confirmSource,
 ) {
   const previews = new Map()
   const grants = new Map()
-  opts.nativeHosts = grants
+  opts.workerGrants = grants
   const edits = new Map()
   const attempted = new Map()
   const failed = new Map()
@@ -179,13 +180,12 @@ export async function developmentPlugins(
           edits,
           checkSource,
           async prepare({ meta, path }) {
-            if (meta.runtime !== 'native') return
-            const file = join(path, meta.host)
-            const digest = hash(fs.readFileSync(file))
+            if (meta.runtime !== 'server') return
+            const digest = artifactDigest(path)
             if (grants.get(id) === digest) return
-            console.log('Studio · Native development plugin', id, JSON.stringify(source))
-            const approved = await approve([{ meta }], () => file, opts.root, opts.readonly)
-            check(approved.get(id) === digest, 'Native host changed during approval')
+            console.log('Studio · Worker development plugin', id, JSON.stringify(source))
+            const approved = await approve([{ meta }], () => path, opts.root, opts.readonly, Object.values(env.productCatalog()).find(m => m.server?.verifier))
+            check(approved.get(id) === digest, 'Worker changed during approval')
             // Publish the grant only when the reviewed generation replaces the running view.
             return () => grants.set(id, digest)
           },

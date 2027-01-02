@@ -1,3 +1,4 @@
+import {packageMeta} from '../contracts/package.mjs'
 import fs from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { check, idPattern } from '../contracts/index.mjs'
@@ -295,7 +296,7 @@ function inventory(prune, dryRun) {
         }) === value,
         'Extension store integrity failure',
       )
-      const meta = json(join(path, 'plugin.json'))
+      const meta = packageMeta(json(join(path,'package.json')))
       check(
         typeof meta?.id === 'string' && idPattern.test(meta.id) && typeof meta.version === 'string',
         'Invalid stored plugin',

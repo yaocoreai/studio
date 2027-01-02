@@ -1,11 +1,20 @@
 import { useState } from 'react'
-import { useAuthorization, useEncryption, pluginStorage, useStudio, definePlugin, useExtensionServices, useSlotMappings, useData } from '@studio/sdk'
+import { useExtensionActions, useAuthorization, useEncryption, pluginStorage, useStudio, definePlugin, useExtensionServices, useSlotMappings, useData } from '@studio/sdk/react'
 import { Button, SchemaForm } from '@studio/ui'
-import manifest from './plugin.json'
+import {studio as manifest} from './package.json'
 function check(value: unknown, step: string) {
   if (!value) throw Error(step)
 }
 function Probe() {
+  const actions = useExtensionActions()
+  async function settings(pluginId: string) {
+    try {
+      const opened = await actions.run('layout.open-settings', { pluginId })
+      report(pluginId + (opened ? ' opened' : ' rejected'))
+    } catch (error) {
+      report(String(error))
+    }
+  }
   const studio = useStudio()
   const auth = useAuthorization()
   const encryption = useEncryption()
@@ -32,16 +41,13 @@ function Probe() {
       check(saved?.value instanceof Uint8Array && saved.value[1] === 255, 'binary storage')
       await data.remove('image', imageRevision)
       check(!(await data.list()).length, 'storage removal')
-      const probe = 'Probe.ax'
-      const variants = await api.call('document.list-document-languages', {
-        project: probe,
-      })
-      const resolved = await api.call('document.resolve-document-entry', {
+      const probe = 'Probe.cx'
+      const resolved = await api.call('canvas.get-project', {
         project: probe,
       })
       check(
-        variants.length === 2 && resolved.following && resolved.entry === 'docs/home-en.mdx',
-        'localized entry',
+        resolved.title === 'Probe',
+        'canvas title',
       )
       const type = 'resource-probe:note'
       check(
@@ -49,14 +55,14 @@ function Probe() {
         'creator',
       )
       check(
-        rows.some((r) => r.slot === 'resource.types' && r.type === '.ax' && !r.ctx.item.dir),
+        rows.some((r) => r.slot === 'resource.types' && r.type === '.cx' && !r.ctx.item.dir),
         'file mapping',
       )
       check(
-        rows.some((r) => r.slot === 'resource.types' && r.type === '.ax' && r.ctx.item.dir),
+        rows.some((r) => r.slot === 'resource.types' && r.type === '.cx' && r.ctx.item.dir),
         'folder mapping',
       )
-      const input = { type, path: 'Note.ax', values: JSON.stringify(value) }
+      const input = { type, path: 'Note.cx', values: JSON.stringify(value) }
       check((await api.call('explorer.preview-create', input)).files[0] === input.path, 'preview')
       let invalid = false
       try {
@@ -76,17 +82,17 @@ function Probe() {
         dir: false,
         values: input.values,
       })
-      const folder = await api.call('explorer.create-resource', { path: 'Folder.ax', dir: true })
-      check(folder.files.includes('Folder.ax/index.json'), 'directory creation')
+      const folder = await api.call('explorer.create-resource', { path: 'Folder.cx', dir: true })
+      check(folder.files.includes('Folder.cx/index.json'), 'directory creation')
       check(
-        (await api.call('explorer.resolve-resource', { path: 'Note.ax' })).some(
+        (await api.call('explorer.resolve-resource', { path: 'Note.cx' })).some(
           (r) => r.type === type && !r.dir,
         ),
         'file resolution',
       )
       check(
-        (await api.call('explorer.resolve-resource', { path: 'Folder.ax' })).some(
-          (r) => r.type === 'document:ai' && r.dir,
+        (await api.call('explorer.resolve-resource', { path: 'Folder.cx' })).some(
+          (r) => r.type === 'canvas:canvas' && r.dir,
         ),
         'project resolution',
       )
@@ -194,17 +200,19 @@ function Probe() {
         onClick={async () => {
           report('Inspecting')
           try {
-            const project = 'Probe.ax'
-            const entry = await api.call('document.resolve-document-entry', { project })
-            const variants = await api.call('document.list-document-languages', { project })
-            report(JSON.stringify([entry.entry, entry.following, entry.matchedLanguage, variants.length]))
+            const project = 'Probe.cx'
+            const entry = await api.call('canvas.get-project', { project })
+            report(entry.title)
           } catch (e) {
             report(String(e))
           }
         }}
       >
-        Inspect entry
+        Inspect canvas
       </Button>
+      {['resource-contract', 'language-de', 'theme-zinc', 'missing-plugin', 'sitenera', 'resource-probe'].map(id => (
+        <Button key={id} variant="outline" onClick={() => settings(id)}>{'Settings for ' + id}</Button>
+      ))}
       <output>{error || status}</output>
     </section>
   )

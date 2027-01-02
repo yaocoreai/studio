@@ -4,7 +4,7 @@
 
 Build and development logs default to English. Start with `npm run dev` or `studio .` and open `.git` in Explorer. The bundled extension opens directly in a writable folder. Revoke or restore access in **Settings → Git**.
 
-This bundled native extension opens an ordinary repository's `.git` directory in an Explorer tab. It requires a trusted local repository, system Git and a writable Studio session on macOS or Linux. Native code runs with the OS user's privileges.
+This bundled worker opens an ordinary repository's `.git` directory in an Explorer tab. It requires a trusted local repository, system Git and a writable Studio session on macOS or Linux. Worker code runs with the OS user's privileges.
 
 Open your folder and click `.git`. Save editor drafts before staging. Stage a saved file or deletion, unstage without changing the working copy, or enter a message to commit **all staged changes**, including those staged elsewhere. Configure your Git identity first.
 

@@ -1,4 +1,4 @@
-import { requestProvider } from '@studio/sdk'
+import { requestProvider } from '@studio/sdk/react'
 
 export async function request(action: string, args: object = {}, file?: File, signal?: AbortSignal) {
   const headers = new Headers()

@@ -1,4 +1,4 @@
-import type { Bounds, Point } from '@studio/sdk'
+import type { Bounds, Point } from '@studio/sdk/react'
 
 export type LineKind = 'line' | 'right' | 'left' | 'both'
 const sides = ['left', 'right', 'top', 'bottom'] as const

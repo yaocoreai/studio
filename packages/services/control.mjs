@@ -63,11 +63,11 @@ export function registerControl(server, opts, key) {
     key,
     home: hash(opts.home),
     pid: process.pid,
-    terminal: !!opts.terminal,
+    clientId: opts.clientId, terminal: !!opts.terminal,
     product: !!opts.composition,
     dev: !!opts.dev,
     base: hash(opts.base || ''),
-    layout: opts.layout || '',
+    fileSystemProvider: opts.fileSystemProvider || '', layout: opts.layout || '',
     scope: opts.scope || 'auto',
     preview: !!opts.preview,
     detached: !!opts.detached || !!opts.initialUri,
@@ -76,7 +76,9 @@ export function registerControl(server, opts, key) {
 }
 
 export async function discover(root, home, selected) {
-  const live = await findInstances(root, home, selected)
+  const matches = await findInstances(root, home, selected)
+  const regular=matches.filter(x=>!x.clientId)
+  const live=!selected&&regular.length?regular:matches
   check(live.length <= 1, 'Multiple Studio instances. Select one with -p PORT.')
   return live[0]
 }
@@ -122,7 +124,8 @@ export async function findInstances(root, home, selected, all = false) {
               method: 'POST',
               redirect: 'error',
               signal: AbortSignal.timeout(timeout),
-              headers: { 'X-Studio-Control': sign(entry.key, body) },
+              headers: { 'X-Studio-Control': sign(entry.key, body),
+                ...(body.length >= 5 * 1024 * 1024 ? {'X-Studio-Length':sign(entry.key,'bytes:'+Buffer.byteLength(body))} : {}) },
               body,
             })
             check(response.ok, 'Studio control failed')
@@ -148,10 +151,10 @@ export async function findInstances(root, home, selected, all = false) {
             grant,
             projectHost: status.projectHost === true,
             instanceId: hash(name),
-            terminal: entry.terminal,
+            clientId:entry.clientId, terminal: entry.terminal,
             product: entry.product,
             dev: !!entry.dev,
-            layout: entry.layout || '',
+            fileSystemProvider: entry.fileSystemProvider || '', layout: entry.layout || '',
             scope: entry.scope || 'auto',
             base: entry.base,
             detached: !!entry.detached,
@@ -308,11 +311,12 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
       req.method === 'POST' && !req.headers.origin && !req.headers['sec-fetch-site'],
       'Forbidden',
     )
+    const large = req.headers['x-studio-length'] === sign(key,'bytes:'+req.headers['content-length'])
     let body = ''
     req.setEncoding('utf8')
     for await (const part of req) {
       body += part
-      check(body.length < 5 * 1024 * 1024, 'Too large')
+      check(body.length < (large ? 12 : 5) * 1024 * 1024, 'Too large')
     }
     check(req.headers['x-studio-control'] === sign(key, body), 'Forbidden')
     const live = clients()
@@ -346,6 +350,8 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
     )
     used.add(nonce)
     setTimeout(() => used.delete(nonce), 11000).unref()
+    if (body.length >= 5 * 1024 * 1024)
+      check(call?.operation === 'write' && call.payload?.encoding === 'base64' && call.channel==='cli', 'Too large')
     if(call){
       check(dispatch,'UNAVAILABLE')
       const controller = call.project && new AbortController()
@@ -389,7 +395,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
     if (!target || (pending && !linksOnly)) return { status: pending ? 'busy' : 'unavailable' }
     check(Array.isArray(paths) && paths.length && paths.length <= 64, 'Invalid paths')
     check(!verify || (paths.length === 1 && !linksOnly), 'Invalid verification')
-    let viewer, ready
+    let viewer, viewerReady
     const { results, items } = resolvePaths(paths)
     if (items.length) lastSeen = Date.now()
     const links = results.map((result, i) => {
@@ -411,7 +417,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
           tab: live[0]?.tab,
           message: { id: randomUUID(), ...target, items, verify, expires: Date.now() + 12000 },
           finish(answers, observed, outcome) {
-            if(observed) ready=outcome
+            if (observed) viewerReady = outcome
             viewer = observed
             clearTimeout(timer)
             let n = 0
@@ -429,8 +435,8 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
       catch { diagnostics={valid:false,errors:['VERIFICATION_UNAVAILABLE']} }
     }
     return {
-      ...(verify && {verification:{visible:!!viewer,viewer,...(ready!==undefined && {ready}),...(diagnostics && {diagnostics})}}),
-      status: ready!==false && diagnostics?.valid!==false && (!verify || viewer) && results.every((r) => r === 'opened' || r === 'focused') ? 'ok' : 'incomplete',
+      ...(verify && {verification:{visible:!!viewer,viewer,...(viewerReady !== undefined && { ready: viewerReady }),...(diagnostics && {diagnostics})}}),
+      status: viewerReady !== false && diagnostics?.valid!==false && (!verify || viewer) && results.every((r) => r === 'opened' || r === 'focused') ? 'ok' : 'incomplete',
       results,
       links,
     }
@@ -485,7 +491,7 @@ export function controlChannel(files, provider, readonly, desktop = false, root,
       !listeners.size &&
       !pending &&
       !ready &&
-      (switchedAt ? Date.now() - switchedAt > 15000 : Date.now() - lastSeen > 30 * 60000),
+      (switchedAt ? Date.now() - switchedAt > 15000 : Date.now() - lastSeen > (desktop ? 30000 : 30 * 60000)),
     close() {
       for (const finish of listeners.values()) finish()
       ready?.('unavailable')

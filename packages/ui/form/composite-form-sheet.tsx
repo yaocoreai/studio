@@ -1,4 +1,4 @@
-import { Book } from 'lucide-react'
+import { GlyphBook as Book } from '../glyphs'
 import { Fragment, useEffect, useRef } from 'react'
 
 import {

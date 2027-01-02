@@ -7,9 +7,9 @@ import { chromium } from 'playwright-core'
 import { serve } from '../../packages/server/index.mjs'
 import { environment, base } from '../../packages/services/environment.mjs'
 import { hash } from '../../packages/services/files.mjs'
-import { rememberFolder, readFolders } from '../../packages/services/recent-folders.mjs'
+import { rememberFolder, readFolders } from '../../clients/launcher/recent-folders.mjs'
 import { discover } from '../../packages/services/control.mjs'
-import { manageFolders } from '../../packages/cli/mac-app.mjs'
+import { createClient } from '../../clients/launcher/mac-app.mjs'
 
 test('lazy cards, independent local clients and draft-safe tab reuse and invalidation', async (t) => {
   const previous = process.env.HOME
@@ -31,9 +31,7 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
       root,
       home,
       base,
-      manageFolders,
-      desktop: name === 'Alpha',
-      terminal: name === 'Beta',
+      client:createClient(),clientId:'launcher',desktop:true,
     }
     const env = environment(opts)
     const app = await serve(opts, env, 0, true)
@@ -52,6 +50,13 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
   const page = await browser.newPage({ viewport: { width: 410, height: 420 } })
   page.setDefaultTimeout(10000)
   rememberFolder(a.root, readFolders().version)
+  const { changeFolders } = await import('../../clients/launcher/recent-folders.mjs')
+  changeFolders('add', b.root)
+  for (let i = 0; i < 5; i++) {
+    const folder = join(temp, 'Sample ' + i)
+    fs.mkdirSync(folder)
+    changeFolders('add', folder)
+  }
   const { ticket } = await (await discover(a.root)).grant('browser')
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
@@ -71,8 +76,9 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
     await dashboard.locator('[data-widget]').evaluateAll((cards) =>
       cards.map((card) => [card.dataset.widget, card.style.getPropertyValue('--widget-span')]),
     ),
-    [['greeting', '12'], ['projects', '6'], ['ai.tasks', '6'], ['ux.tasks', '6'], ['recent', '6'], ['favorites', '6'], ['privacy.status', '6']],
+    [['greeting', '12'], ['canvas.tasks', '12'], ['favorites', '12'], ['recent', '6'], ['privacy.status', '6']],
   )
+  assert.equal(await dashboard.locator('[data-widget="projects"]').count(), 0)
   const positions = () => dashboard.locator('[data-widget]').evaluateAll(cards =>
     cards.map(card => [card.offsetLeft, card.offsetTop, card.offsetWidth]))
   const narrow = await positions()
@@ -84,7 +90,12 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
   await dashboard.locator('body').evaluate(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))
   const wide = await positions()
-  for (const i of [1, 3, 5]) {
+  assert.equal(wide.length, 5)
+  assert.equal(wide[1][2], wide[0][2])
+  assert.equal(wide[2][2], wide[0][2])
+  assert(wide[3][1] > wide[2][1])
+  {
+    const i = 3
     const [left, top, width] = wide[i]
     const [right, otherTop, otherWidth] = wide[i + 1]
     assert.equal(top, otherTop)
@@ -97,7 +108,7 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
   const select = (name) => ws.locator('[data-tree-path="' + name + '"].tree-name').click()
   await ws.locator('[data-tree-path="Draft.unlisted"].tree-name').waitFor()
   assert.equal(await ws.getByRole('button', { name: 'Refresh folder' }).count(), 0)
-  await ws.getByRole('button', { name: 'Folder actions', exact: true }).click()
+  await ws.locator('.tree-wrap').click({ button: 'right', position: { x: 4, y: 4 } })
   await ws.getByRole('menuitem', { name: 'Refresh folder', exact: true }).click()
   await layout.getByText('Refresh successful', { exact: true }).first().waitFor()
   await ws.getByRole('button', { name: 'FolderA actions', exact: true }).click()
@@ -145,98 +156,58 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
   await dirty.click()
   assert.equal(await draft.inputValue(), 'Only in this tab')
   assert.equal(fs.readFileSync(join(a.root, 'Draft.unlisted'), 'utf8'), 'before')
-  const toggle = ws.getByRole('button', { name: 'Switch folder' })
-  const beta = ws.getByRole('button', { name: /^Beta/ })
-  const menu = ws.getByRole('dialog', { name: 'Folders' })
-  const actions = ws.getByRole('button', { name: 'Folder actions', exact: true })
-  const outside = await actions.boundingBox()
-  assert.ok(outside)
+  const entry=ws.frameLocator('iframe[data-plugin=launcher-ui][data-surface=page]')
+  const overlay=layout.frameLocator('iframe[data-plugin=launcher-ui][data-surface=overlay]')
+  const toggle=entry.getByRole('button',{name:'Switch project'})
+  const beta=overlay.getByRole('button',{name:'Beta',exact:true})
+  const menu=overlay.getByRole('dialog')
   await toggle.click()
-  await menu.waitFor()
-  await page.mouse.click(outside.x + outside.width / 2, outside.y + outside.height / 2)
-  await menu.waitFor({ state: 'hidden' })
-  assert.equal(await ws.getByRole('menuitem', { name: 'Refresh folder' }).count(), 0)
-  await toggle.click()
-  await menu.waitFor()
+  await beta.waitFor()
   await page.keyboard.press('Escape')
-  await menu.waitFor({ state: 'hidden' })
-  assert.equal(await draft.inputValue(), 'Only in this tab')
+  await menu.waitFor({state:'hidden'})
+  await layout.locator('iframe[data-plugin=launcher-ui][data-surface=overlay]').waitFor({state:'hidden'})
+  assert.equal(await draft.inputValue(),'Only in this tab')
   // Simulate two lost replies without blocking the host's ordinary polls.
   let dropped = 0
   await page.route('**/api', async (route) => {
     const body = route.request().postData()
-    if (body?.includes('"appFolders"') && body.includes('"list"') && dropped < 2) {
+    if (body?.includes('"clientMessage"') && body.includes('"list"') && dropped < 2) {
       dropped++
       return route.fulfill({ status: 503, json: { error: 'Studio app unavailable' } })
     }
     return route.continue()
   })
   await toggle.click()
-  assert.equal(await ws.getByRole('button', { name: 'Open folder' }).count(), 0)
-  await ws.getByRole('button', { name: 'Retry', exact: true }).click()
-  assert.equal(dropped, 2)
-  await page.unroute('**/api')
   await menu.waitFor()
-  const triggerBox = await ws
-    .getByRole('button', { name: 'Switch folder', includeHidden: true })
-    .boundingBox()
-  const menuBox = await menu.boundingBox()
-  assert.ok(triggerBox && menuBox)
-  assert.ok(Math.abs(menuBox.y - triggerBox.y - triggerBox.height - 10) <= 1)
-  await menu.getByRole('button', { name: 'Open folder' }).waitFor()
-  const copy = ws.getByRole('button', { name: 'Copy window URL Beta' })
-  const selected = ws.locator('button[aria-current="true"]').filter({ hasText: 'Alpha' })
-  await selected.getByText('Recent', { exact: true }).waitFor()
-  await beta.getByText('Terminal', { exact: true }).waitFor()
-  assert.equal(await menu.getByText('Terminal workspaces', { exact: true }).count(), 0)
-  assert.equal(await selected.evaluate((el) => getComputedStyle(el).opacity), '1')
-  const cardHeight = (await selected.boundingBox()).height
-  assert.ok(cardHeight >= 60 && cardHeight <= 68)
-  assert.equal(await selected.locator('svg').count(), 1)
-  const external = ws.getByRole('button', { name: 'Open in browser Beta' })
-  assert.ok(Math.abs((await external.boundingBox()).y - (await copy.boundingBox()).y) < 1)
-  assert.equal((await copy.boundingBox()).width, 24)
-  assert.equal((await copy.locator('svg').boundingBox()).width, 12)
-  assert.equal(await copy.evaluate((el) => getComputedStyle(el, '::after').borderTopWidth), '1px')
-  await copy.click()
-  const copied = await copy.evaluate(() => window.copied)
-  assert.equal(copied, b.url)
-  const linked = await browser.newPage()
-  await linked.goto(copied + '/#explorer')
-  const linkedView = linked
-    .frameLocator('iframe[data-plugin=layout]')
-    .frameLocator('iframe[data-plugin=explorer][data-surface=page]')
-  await linkedView.getByRole('button', { name: 'Switch folder' }).click()
-  await linkedView.getByRole('button', { name: 'Copy window URL Beta' }).waitFor()
-  assert.equal(await linkedView.getByText('Alpha', { exact: true }).count(), 0)
-  for (const name of ['Open folder', 'Set as default explorer', 'Open in browser Beta'])
-    assert.equal(await linkedView.getByRole('button', { name }).count(), 0)
-  await linked.close()
-  const initial = readFolders()
-  for (const name of ['ExtraA', 'ExtraB', 'ExtraC']) {
-    const dir = join(temp, name)
-    fs.mkdirSync(dir)
-    rememberFolder(dir, readFolders().version)
-  }
-  const search = menu.getByRole('textbox', { name: 'Search folders' })
-  await search.fill('ExtraA')
-  await menu.getByText('ExtraA', { exact: true }).waitFor()
-  fs.writeFileSync(
-    join(home, 'app/recent-folders.json'),
-    JSON.stringify(initial.recent),
-  )
-  await menu.getByText('No matches').waitFor()
-  await search.fill('  bEtA  ')
+  const retry=overlay.getByRole('button',{name:'Refresh',exact:true})
+  await overlay.getByText('Studio app unavailable').waitFor()
+  await retry.click()
+  await overlay.getByText('Studio app unavailable').waitFor()
+  await retry.click()
+  assert.equal(dropped,2)
+  await page.unroute('**/api')
   await beta.waitFor()
+  const search=overlay.getByRole('textbox',{name:'Search projects'})
+  await search.fill('bEtA')
+  await beta.waitFor()
+  assert.equal(await overlay.getByRole('button',{name:'Alpha',exact:true}).count(),0)
   await search.fill('')
-  await search.waitFor({ state: 'hidden' })
-  await page.setViewportSize({ width: 600, height: 460 })
-  const box = await copy.boundingBox()
-  assert.ok(box && box.x >= 0 && box.x + box.width <= 600)
-  await page.setViewportSize({ width: 1180, height: 760 })
+  const selected=overlay.getByRole('button',{name:'Alpha',exact:true})
+  assert(await selected.isDisabled())
+  await page.setViewportSize({width:410,height:420})
+  await beta.scrollIntoViewIfNeeded()
+  const box=await beta.boundingBox()
+  assert.ok(box&&box.x>=0&&box.x+box.width<=410)
+  await page.setViewportSize({width:1180,height:760})
+  await beta.evaluate(async button=>{
+    for(let n=0;n<60&&button.ownerDocument.defaultView.innerWidth<=410;n++)await new Promise(requestAnimationFrame)
+  })
+  await beta.hover()
   await beta.click()
-  await ws.getByRole('alert').filter({ hasText: 'Save changes' }).waitFor()
+  await layout.locator('.toast[data-tone=error]').filter({hasText:/Save changes/}).waitFor()
   await page.keyboard.press('Escape')
+  await menu.waitFor({state:'hidden'})
+  await layout.locator('iframe[data-plugin=launcher-ui][data-surface=overlay]').waitFor({state:'hidden'})
   await ws.getByRole('button', { name: 'Save', exact: true }).click()
   await dirty.waitFor({ state: 'hidden' })
   assert.equal(fs.readFileSync(join(a.root, 'Draft.unlisted'), 'utf8'), 'Only in this tab')
@@ -246,8 +217,11 @@ test('lazy cards, independent local clients and draft-safe tab reuse and invalid
     .frameLocator('iframe[data-plugin=layout]')
     .frameLocator('iframe[data-plugin=explorer][data-surface=page]')
   await direct.locator('[data-tree-path="Draft.unlisted"].tree-name').waitFor()
+  const directTitle = direct.frameLocator('iframe[data-plugin=launcher-ui][data-surface=page]')
+  await directTitle.getByText('Alpha', { exact: true }).waitFor()
+  assert.equal(await directTitle.getByRole('button', { name: 'Switch project' }).count(), 0)
   await toggle.click()
-  await selected.getByText('Recent', { exact: true }).waitFor()
+  await selected.waitFor()
   await beta.click()
   await page.waitForURL(b.url + '/**')
   await layout.getByRole('tab', { name: 'Explorer' }).waitFor()

@@ -1,0 +1,15 @@
+# Framework design philosophy
+
+[Architecture](../architecture.mx/en.md)
+
+Treat files and directories as resources. A project plugin adds meaning to a resource. Prefer portable formats such as Markdown, HTML and JSON that people and tools can use outside Studio. When an optional viewer is absent, preserve ordinary browsing wherever access rules allow. Never bypass a required filter or authorization check.
+
+Choose where a change belongs in this order. Stop at the first option that meets the need.
+
+1. Reuse the OS, browser, npm or existing project dependencies. Keep complex applications independently runnable and integrate them through a component, service or proxy when useful.
+2. Extend the plugin that owns the data and its write rules. Dashboard arranges widgets. Canvas contributes open tasks and moves cards on its own board. Other plugins can contribute their own widgets.
+3. Create a plugin when the capability has an independent lifecycle. Verify that disabling it removes its contributions without breaking unrelated resources.
+4. Reuse a public contract for cross-plugin access. Introduce a contract only for a concrete interaction between independent providers and consumers. Document the data owner, permissions, failures and behavior when a provider disappears.
+5. Change Core only for a general mechanism that public extension points cannot provide. Explain the missing capability and why it cannot live in a plugin. Keep format names, plugin IDs and business rules out of the mechanism.
+
+Bundled plugins are defaults. Verify that an independent plugin can perform the same operation through the public SDK under equivalent grants, with the default provider disabled. Treat any gap as an architecture issue to investigate. Test denied access and cleanup as well as success.

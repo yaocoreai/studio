@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { EventEmitter } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
-import { hash } from '../../packages/services/files.mjs'
+import { digest as artifactDigest } from '../../packages/services/extension-store.mjs'
 
 async function fixture(t, native = false) {
   const dir = fs.mkdtempSync(join(fs.realpathSync(tmpdir()), 'studio-dev-plugins-'))
@@ -15,7 +15,7 @@ async function fixture(t, native = false) {
   fs.mkdirSync(source, { recursive: true })
   fs.mkdirSync(join(dir, 'tools'))
   fs.mkdirSync(join(root, 'plugins/git'), { recursive: true })
-  fs.writeFileSync(join(root, 'plugins/git/plugin.json'), 'invalid')
+  fs.writeFileSync(join(root, 'plugins/git/package.json'), 'invalid')
   fs.symlinkSync(resolve('packages'), join(dir, 'packages'), 'dir')
   fs.symlinkSync(resolve('node_modules'), join(dir, 'node_modules'), 'dir')
   fs.copyFileSync('tools/dev-plugins.mjs', join(dir, 'tools/dev-plugins.mjs'))
@@ -26,8 +26,8 @@ async function fixture(t, native = false) {
     type: 'plugin',
     title: 'Fixture',
     version: '1.0.0',
-    runtime: 'native',
-    host: 'host.mjs',
+    runtime: 'server',
+    server: { entry: 'host.mjs' },
     permissions: ['system.native.run'],
   }
   fs.writeFileSync(
@@ -35,12 +35,11 @@ async function fixture(t, native = false) {
     JSON.stringify({
       name: 'test-plugin',
       version: meta.version,
-      studio: { type: 'plugin', manifest: 'plugin.json' },
+      studio: meta,
     }),
   )
-  fs.writeFileSync(join(source, 'plugin.json'), JSON.stringify(meta))
   const host = join(source, 'host.mjs')
-  fs.writeFileSync(host, 'export function execute(){return 1}')
+  fs.writeFileSync(host, 'export function activate(){return 1}')
   const env = { load: () => ({ entries: {} }), inspect: () => [], productCatalog: () => ({}) }
   const opts = { dev: true, root, home: join(root, '.studio') }
   if (native) env.globalLock = join(dir, 'extensions.lock.json')
@@ -70,7 +69,7 @@ test('Development previews are optional and fail closed on refusal or a stale gr
   }
   assert.equal(calls, 1)
   const stale = await developmentPlugins(opts, env, async () => new Map([['git', 'wrong']]))
-  assert.equal(opts.nativeHosts.size, 0)
+  assert.equal(opts.workerGrants.size, 0)
   assert.deepEqual(stale.runtime.inspect(), [])
   stale.close()
   const disabled = await developmentPlugins(
@@ -88,7 +87,7 @@ test('Development previews retain approved code through edits and clean up on cl
   const grants = []
   let deny = false
   const app = await developmentPlugins(opts, env, async ([{ meta }], file) => {
-    const digest = hash(fs.readFileSync(file(meta)))
+    const digest = artifactDigest(file(meta))
     grants.push(digest)
     if (deny) throw Error('Declined')
     return new Map([[meta.id, digest]])
@@ -99,25 +98,25 @@ test('Development previews retain approved code through edits and clean up on cl
   const row = () => app.runtime.inspect()[0]
   const original = row()
   assert(original.preview && original.active)
-  assert.equal(opts.nativeHosts.get('git'), grants[0])
+  assert.equal(opts.workerGrants.get('git'), grants[0])
   server.emit('dev-edit', 'tab', true)
-  fs.writeFileSync(host, 'export function execute(){return 2}')
+  fs.writeFileSync(host, 'export function activate(){return 2}')
   await delay(800)
   assert.equal(grants.length, 1)
   server.emit('dev-edit', 'tab', false)
   await until(() => row().hash !== original.hash)
   assert(!fs.existsSync(original.path))
   assert.notEqual(grants[0], grants[1])
-  assert.equal(opts.nativeHosts.get('git'), grants[1])
+  assert.equal(opts.workerGrants.get('git'), grants[1])
   const last = row()
   deny = true
-  fs.writeFileSync(host, 'export function execute(){return 3}')
+  fs.writeFileSync(host, 'export function activate(){return 3}')
   await until(() => grants.length === 3)
   assert.equal(row().hash, last.hash)
-  assert.equal(opts.nativeHosts.get('git'), grants[1])
+  assert.equal(opts.workerGrants.get('git'), grants[1])
   server.emit('close')
   assert.equal(server.listenerCount('dev-edit'), 0)
-  assert.equal(opts.nativeHosts.size, 0)
+  assert.equal(opts.workerGrants.size, 0)
   assert(!fs.existsSync(last.path))
   assert(!fs.existsSync(opts.home))
 })
@@ -134,12 +133,8 @@ test('Development discovers local and personal source manifests before building 
       JSON.stringify({
         name: 'fixture-' + id,
         version: '1.0.0',
-        studio: { type: 'plugin', manifest: 'plugin.json', compiled },
+        studio: { id, type: 'plugin', apiVersion:1, compiled },
       }),
-    )
-    fs.writeFileSync(
-      join(path, 'plugin.json'),
-      JSON.stringify({ id, type: 'plugin', version: '1.0.0', apiVersion: 1 }),
     )
     return path
   }
@@ -178,10 +173,10 @@ test('Development discovers local and personal source manifests before building 
   app.watch(server)
   const row = () => app.runtime.inspect((r) => r.id === 'local')[0]
   const previous = row().hash
-  const manifest = join(source, 'plugin.json')
+  const manifest = join(source, 'package.json')
   fs.writeFileSync(
     manifest,
-    JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest)), title: 'Updated' }),
+    JSON.stringify({ ...JSON.parse(fs.readFileSync(manifest)), studio:{...JSON.parse(fs.readFileSync(manifest)).studio,title: 'Updated'} }),
   )
   await until(() => row().hash !== previous)
   assert.equal(row().meta.title, 'Updated')
@@ -202,10 +197,7 @@ test('Live source discovery adds, removes and restores previews without restarti
     const dir = join(opts.home, 'plugins', id)
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(join(dir, 'package.json'), JSON.stringify({
-      name: id, version: '1.0.0', studio: { type: 'plugin', manifest: 'plugin.json' },
-    }))
-    fs.writeFileSync(join(dir, 'plugin.json'), JSON.stringify({
-      id, type: 'plugin', apiVersion: 1, version: '1.0.0',
+      name: id, version: '1.0.0', studio: { id, type: 'plugin', apiVersion:1 },
     }))
     return dir
   }

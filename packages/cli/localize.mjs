@@ -1,4 +1,4 @@
-import catalog from '../../languages/en/messages.json' with { type: 'json' }
+import catalog from '../sdk/messages.mjs'
 const known = (text) => Object.hasOwn(catalog, text.trim().replace(/\s*\n\s*/g, ' '))
 
 import fs from 'node:fs'
@@ -120,7 +120,7 @@ export function localize(root, ts) {
         for (const [start, end, replacement] of edits.sort((a, b) => b[0] - a[0]))
           contents = contents.slice(0, start) + replacement + contents.slice(end)
         return {
-          contents: "import {currentText as __studioText} from '@studio/sdk';\n" + contents,
+          contents: "import {currentText as __studioText} from '@studio/sdk/react';\n" + contents,
           loader: 'tsx',
           resolveDir: args.path.substring(0, args.path.lastIndexOf('/')),
         }

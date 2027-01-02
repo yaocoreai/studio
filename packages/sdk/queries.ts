@@ -55,7 +55,7 @@ export type QueryOptions<T> = {
  * Cache non-sensitive reads within one view. Keys must include every parameter affecting the result.
  * @example
  * const services = useExtensionServices()
- * const tasks = useQuery({key: ['tasks', project], query: signal => services.call('document.list-tasks', {project}, {signal}), invalidateOn: [{id: 'document.board-changed', input: {project}}]})
+ * const tasks = useQuery({key: ['tasks', project], query: signal => services.call('canvas.list-tasks', {project}, {signal}), invalidateOn: [{id: 'canvas.board-changed', input: {project}}]})
  */
 export function useQuery<T>(options: QueryOptions<T>) {
   const cache = useQueryClient()

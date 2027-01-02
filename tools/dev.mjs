@@ -6,6 +6,11 @@ import { cached, changes, inputs, plan } from './build-plan.mjs'
 
 const owner = process.ppid
 const args = process.argv.slice(2)
+const desktop = args[0] === '--desktop'
+if (desktop) {
+  args.shift()
+  if (args.includes('--no-open')) throw Error('Desktop development requires a window')
+}
 if (!args.includes('--no-open')) args.unshift('--no-open')
 let server,
   builder,
@@ -39,7 +44,7 @@ for (const signal of ['SIGHUP', 'SIGTERM', 'SIGINT']) process.on(signal, stop)
 const ownership = setInterval(() => {
   if (process.ppid !== owner) stop()
 }, 1000).unref()
-if (owner === 1 && process.env.npm_lifecycle_event === 'dev') stop()
+if (owner === 1 && ['dev', 'dev:desktop'].includes(process.env.npm_lifecycle_event)) stop()
 
 // Observe only directories that participate in the build, avoiding dependency trees.
 // Periodic reconciliation also catches lost events and replaced directory handles.
@@ -134,9 +139,12 @@ async function build(reload = false) {
 }
 
 function start() {
-  const child = launch('./dev-server.mjs', port ? [...args, '--port', port] : args)
+  const flags = desktop ? ['--desktop', ...args] : args
+  const child = launch('./dev-server.mjs', port ? [...flags, '--port', port] : flags)
   server = child
   child.on('message', (message) => {
+    if (child !== server || stopping) return
+    if (message.windowClosed) return stop()
     if (message.port) port = message.port
     if (message.tab) {
       if (message.dirty) edits.set(message.tab, Date.now())
@@ -167,7 +175,7 @@ async function restart() {
 if (!stopping) {
   const { reuseDevelopment, withDevelopmentStart } = await import('../packages/cli/main.mjs')
   await withDevelopmentStart(async () => {
-    if (await reuseDevelopment(args)) return stop()
+    if (await reuseDevelopment(args, desktop ? 'launcher' : undefined)) return stop()
     if (!stopping) await build()
     if (stopping) return
     const child = start()

@@ -1,5 +1,5 @@
 import React, { useRef, useEffect } from 'react'
-import { useStudio, type Item, type Meta } from '@studio/sdk'
+import { useStudio, type Item, type Meta } from '@studio/sdk/react'
 
 // This bootstrap is serialized into the opaque-origin document. It has no host globals.
 function bootstrap() {

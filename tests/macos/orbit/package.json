@@ -1,0 +1,22 @@
+{
+  "name": "orbit-client",
+  "type": "module",
+  "version": "1.0.0",
+  "studio": {
+    "id": "orbit",
+    "type": "plugin",
+    "apiVersion": 1,
+    "client": {
+      "entry": "start.mjs",
+      "commands": [
+        "start"
+      ],
+      "integration": "native.mjs",
+      "installation": {
+        "platform": "darwin",
+        "bundle": "Orbit.app",
+        "suffix": ".app"
+      }
+    }
+  }
+}

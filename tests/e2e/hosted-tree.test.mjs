@@ -33,10 +33,11 @@ test('Workspace renders a nested, paged extension tree without materializing vir
       env: { ...process.env, NODE_PATH: resolve('node_modules') },
     })
   cli('create', 'vendor', '--standalone')
-  const file = join(temp, 'vendor/plugin.json')
+  const file = join(temp, 'vendor/package.json')
   const string = { type: 'string' }
   const object = (properties) => ({ type: 'object', properties })
-  const meta = JSON.parse(fs.readFileSync(file))
+  const pkg = JSON.parse(fs.readFileSync(file))
+  const meta=pkg.studio
   Object.assign(meta, {
     host: 'host.mjs',
     contributes: {
@@ -73,7 +74,7 @@ test('Workspace renders a nested, paged extension tree without materializing vir
       },
     ],
   })
-  fs.writeFileSync(file, JSON.stringify(meta))
+  fs.writeFileSync(file, JSON.stringify(pkg))
   fs.writeFileSync(
     join(temp, 'vendor/host.mjs'),
     `
@@ -136,7 +137,9 @@ test('Workspace renders a nested, paged extension tree without materializing vir
         assert.equal(await clipboard(), 'studio://vendor/pages/1')
         await first.getByRole('button',{name:'Copy AI instructions'}).click()
         assert.equal(await clipboard(), 'studio://vendor/pages/1\nstudio extension skill studio')
-        await tree.getByText('Load more', { exact: true }).click()
+        const more = tree.getByRole('button', { name: 'Load more', exact: true })
+        assert.equal(await more.getAttribute('data-variant'), 'outline')
+        await more.click()
         await tree.getByText('Second page', { exact: true }).waitFor()
         await tree.getByRole('button', { name: 'Collapse Store #1.site' }).click()
         assert.equal(await tree.getByText('First page', { exact: true }).count(), 0)

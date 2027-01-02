@@ -1,3 +1,4 @@
+import { useTranslation } from '@studio/sdk/react'
 import { useState } from 'react'
 import {
   EmptyState,
@@ -25,24 +26,10 @@ import {
   Alert,
   Tabs,
   Autocomplete,
-  PasswordInput,
+  PasswordInput, TagInput,
   DateTimeRange,
 } from '@studio/ui'
-import {
-  ArrowDown,
-  ArrowUp,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  File,
-  Folder,
-  LayoutGrid,
-  List,
-  Plus,
-  Search,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { GlyphArrowDown as ArrowDown, GlyphArrowUp as ArrowUp, GlyphCheck as Check, GlyphChevronDown as ChevronDown, GlyphChevronRight as ChevronRight, GlyphFile as File, GlyphFolder as Folder, GlyphLayoutGrid as LayoutGrid, GlyphList as List, GlyphPlus as Plus, GlyphSearch as Search, GlyphTrash2 as Trash2, GlyphX as X } from '@studio/ui'
 
 export function Inputs() {
   const t = useLabels()
@@ -63,6 +50,11 @@ export function Inputs() {
       <Input aria-label={t('Read only')} readOnly value="studio.design" />
     </div>
   )
+}
+export function Tags() {
+  const [value, set] = useState('design, studio')
+  const t = useTranslation()
+  return <TagInput label={t('Tag input')} value={value} onChange={set} />
 }
 export function Password() {
   const t = useLabels()
@@ -346,10 +338,10 @@ export function Groups({ kind }: { kind: string }) {
       ))}
       {kind === 'step' && (
         <div className="demo-line">
-          <Button disabled={!index} onClick={() => set(index - 1)}>
+          <Button variant="outline" disabled={!index} onClick={() => set(index - 1)}>
             {t('Back')}
           </Button>
-          <Button disabled={index === 2} onClick={() => set(index + 1)}>
+          <Button variant="primary" disabled={index === 2} onClick={() => set(index + 1)}>
             {t('Next')}
           </Button>
         </div>
@@ -393,7 +385,7 @@ export function Validated() {
         <Button variant="primary" type="submit">
           {t('Submit')}
         </Button>
-        <Button type="reset">{t('Reset')}</Button>
+        <Button variant="outline" type="reset">{t('Reset')}</Button>
       </div>
       {submitted && valid && <Alert tone="success">{text} · source = gallery</Alert>}
     </form>

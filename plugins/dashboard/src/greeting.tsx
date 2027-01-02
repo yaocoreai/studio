@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { useLabels } from '@studio/ui'
-import { useStudio, useViewLifecycle } from '@studio/sdk'
+import { useStudio, useViewLifecycle } from '@studio/sdk/react'
 import { dayNumber, message, nextGreetingDelay } from './greeting-model'
 
 function Scene({ art }: { art: string }) {

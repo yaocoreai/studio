@@ -63,7 +63,7 @@
   "denied": "접근 거부 또는 지원되지 않는 파일",
   "missing": "Git 없음",
   "failed": "권한과 Git 사용자 설정을 확인하세요",
-  "authorization": "Git에 네이티브 실행 권한이 필요합니다. 새로 고치거나 설정에서 신뢰를 관리하세요.",
+  "authorization": "Git 워커를 사용할 수 없습니다. 세션 모드를 확인하거나 설정에서 신뢰를 복원하세요.",
   "findCommit": "커밋, 작성자, 참조 또는 ID",
   "noMatch": "일치하는 항목 없음",
   "details": "커밋 상세 정보",

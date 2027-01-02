@@ -1,3 +1,4 @@
+import {resourceRouter} from '../services/resource-router.mjs'
 import { report, reportText } from "./output.mjs";
 import { queries } from './commands.mjs'
 import fs from "node:fs";
@@ -5,9 +6,21 @@ import { dirname, join, resolve } from "node:path";
 import { check, idPattern } from "../contracts/index.mjs";
 import { discoverResource } from "../services/resource-discovery.mjs";
 import { serverProviders } from "../services/providers.mjs";
-import { filesystem, inside } from "../services/files.mjs";
+import { inside } from "../services/files.mjs";
 import { userLanguage, matchSystemLanguage } from "../services/language.mjs";
 import { sourceFile } from "./plugin.mjs";
+
+function guideNames(name, language) {
+  try {
+    const locale = new Intl.Locale(language.replaceAll('_', '-'))
+    const tags = [locale.baseName, locale.language]
+    if (locale.language === 'zh' && locale.maximize().script !== 'Hans') tags.pop()
+    return [...new Set(tags)].filter(tag => tag !== 'en')
+      .map(tag => name.replace(/\.md$/, '.' + tag + '.md'))
+  } catch {
+    return []
+  }
+}
 
 function localized(name, language) {
   const locale = matchSystemLanguage(language).split("-")[0];
@@ -45,11 +58,11 @@ function guideFile(row, relative, language) {
   );
   const name = relative ? join(dirname(entry), relative) : entry;
   check(!relative || row.meta.resources?.includes(name), "Undeclared guide");
-  const translated = localized(name, language);
+  const translated = guideNames(name, language).find(file => row.meta.resources?.includes(file));
   const root = row.path;
   const file = sourceFile(
     root,
-    row.meta.resources?.includes(translated) ? translated : name,
+    translated ?? name,
   );
   check(
     inside(resolve(root, dirname(entry)), file) &&
@@ -103,7 +116,7 @@ export async function extensionQuery(
           args,
           opts,
           runtime,
-          providers && filesystem({ ...opts, filters: providers.filters }),
+          providers && resourceRouter(providers,opts,false).files,
         );
     if (returnText) return value;
     if (args[0] === "skill") reportText(value, opts.json);
@@ -128,7 +141,7 @@ export async function queryRegistry(
   opts,
   runtime,
   files,
-  language = userLanguage(),
+  language,
 ) {
   const [op, target] = args;
   const compact = op === 'list' && target === '--skills'
@@ -142,13 +155,18 @@ export async function queryRegistry(
     const [id, ...parts] = target.split("/");
     check(idPattern.test(id) && parts.every(Boolean), "Invalid guide");
     if (id === "studio")
-      return studioGuide(parts.join("/") || "workbench.md", language);
-    const row = runtime
-      .inspect((r) => r.type === "plugin" && r.id === id && !r.removed)
-      .find((r) => r.id === id && !r.removed);
-    return readGuide(row, parts.join("/"), language);
+      return studioGuide(parts.join("/") || "workbench.md", language ?? userLanguage());
   }
   const rows = runtime.inspect((r) => r.type === "plugin" && !r.removed);
+  if (op === 'skill' || compact) {
+    language ??= userLanguage(rows.flatMap(row => row.active
+      ? (row.meta?.contributes?.slots ?? []).filter(slot => slot.slot === 'ui.languages').map(slot => slot.id)
+      : []))
+  }
+  if (op === 'skill') {
+    const [id, ...parts] = target.split('/')
+    return readGuide(rows.find(row => row.id === id), parts.join('/'), language)
+  }
   if (op === "list" || op === "info") {
     const state = runtime.load()
     if (compact) return guideCatalog(rows.filter(row => !opts.localOnly || row.source !== 'builtin' ||
@@ -184,6 +202,24 @@ export async function queryRegistry(
 
 }
 
+// A readable guide alone does not opt an extension into project instructions.
+export function proactiveCatalog(rows, language) {
+  return guideCatalog(rows.filter(row => row.meta?.proactiveSkill === true), language)
+}
+
+export function guidePaths(meta) {
+  const prefix = dirname(meta.skill) + "/"
+  const declared = new Set([meta.skill, ...(meta.resources ?? [])])
+  return (meta.resources ?? [])
+    .filter(name => {
+      if (!name.startsWith(prefix) || !name.endsWith('.md') || name === meta.skill) return false
+      const suffix = /\.([a-z]{2,3}(?:-[a-zA-Z0-9]{1,8})*)\.md$/.exec(name)
+      return !suffix || !declared.has(name.slice(0, -suffix[0].length) + '.md')
+    })
+    .map(name => name.slice(prefix.length))
+    .sort()
+}
+
 // Only declared Markdown below the entry is addressable. Localized siblings
 // are selected by readGuide, not separate navigation entries.
 export function guideCatalog(rows, language) {
@@ -198,17 +234,7 @@ export function guideCatalog(rows, language) {
       continue;
     try {
       const description = guideSummary(row, language)
-      const prefix = dirname(row.meta.skill) + "/";
-      const paths = (row.meta.resources ?? [])
-        .filter(
-          (name) =>
-            name.startsWith(prefix) &&
-            name.endsWith(".md") &&
-            name !== row.meta.skill &&
-            !/\.(?:zh|ja|de|ko)\.md$/.test(name),
-        )
-        .map((name) => name.slice(prefix.length))
-        .sort();
+      const paths = guidePaths(row.meta)
       catalog.push({ id: row.id, paths, description });
     } catch {
       /* A broken or untrusted entry must not hide other guides. */

@@ -1,0 +1,24 @@
+{
+  "name": "studio-demo-veil",
+  "version": "1.0.0",
+  "type": "module",
+  "studio": {
+    "type": "plugin",
+    "id": "veil",
+    "title": "veil",
+    "apiVersion": 1,
+    "runtime": "host",
+    "permissions": [
+      "system.native.run",
+      "system.host.run"
+    ],
+    "server": {
+      "entry": "server.mjs",
+      "filters": true,
+      "replaces": "privacy",
+      "after": [
+        "grove"
+      ]
+    }
+  }
+}

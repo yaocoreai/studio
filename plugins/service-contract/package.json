@@ -1,0 +1,164 @@
+{
+  "name": "@yaocoreai/studio-plugin-service-contract",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "studio": {
+    "id": "service-contract",
+    "type": "plugin",
+    "description": "Define how plugins discover and resolve services.",
+    "title": "Service contracts",
+    "apiVersion": 1,
+    "permissions": [],
+    "contractNamespace": "service",
+    "contracts": [
+      {
+        "id": "service.resolve",
+        "kind": "service",
+        "effect": "read",
+        "selection": "single",
+        "version": 1,
+        "permissions": [
+          "read"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "url"
+          ]
+        }
+      },
+      {
+        "id": "service.list",
+        "kind": "service",
+        "effect": "read",
+        "selection": "single",
+        "version": 1,
+        "permissions": [
+          "read"
+        ],
+        "input": {
+          "type": "object"
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": [
+            "ids"
+          ]
+        }
+      },
+      {
+        "id": "service.lease",
+        "selection": "single",
+        "kind": "service",
+        "version": 1,
+        "effect": "write",
+        "permissions": [
+          "read",
+          "write",
+          "system.native.run"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "session": {
+              "type": "string"
+            },
+            "active": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "release": {
+              "type": "boolean"
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "port": {
+                    "type": "integer"
+                  },
+                  "publicHost": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "name",
+                  "path",
+                  "port",
+                  "publicHost"
+                ]
+              }
+            }
+          },
+          "required": [
+            "session",
+            "active"
+          ]
+        },
+        "output": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "url"
+            ]
+          }
+        }
+      }
+    ],
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md"
+    ]
+  }
+}

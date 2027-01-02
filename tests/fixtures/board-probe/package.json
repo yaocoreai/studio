@@ -1,0 +1,45 @@
+{
+  "name": "board-probe",
+  "version": "1.0.0",
+  "studio": {
+    "id": "board-probe",
+    "title": "Board Probe",
+    "type": "plugin",
+    "apiVersion": 1,
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "permissions": [
+      "project.info.read",
+      "project.tasks.read",
+      "project.tasks.write"
+    ],
+    "consumes": [
+      "canvas.get-project",
+      "canvas.get-board",
+      "canvas.list-columns",
+      "canvas.get-board-summary",
+      "canvas.create-task",
+      "canvas.get-task",
+      "canvas.list-tasks",
+      "canvas.update-task",
+      "canvas.move-task",
+      "canvas.complete-task",
+      "canvas.delete-task",
+      "canvas.project-changed",
+      "canvas.board-changed",
+      "canvas.task-changed",
+      "canvas.completion-changed"
+    ],
+    "contributes": {
+      "slots": [
+        {
+          "slot": "canvas.toolbar",
+          "id": "board-probe",
+          "surface": "button",
+          "width": 132,
+          "render": true
+        }
+      ]
+    }
+  }
+}

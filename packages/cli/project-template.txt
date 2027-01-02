@@ -7,9 +7,9 @@ import {
   useStudio,
   type Item,
   type ProjectText,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { Button, Textarea } from '@studio/ui'
-import manifest from './plugin.json'
+import {studio as manifest} from './package.json'
 
 const entry = manifest.portable.entry
 

@@ -1,0 +1,78 @@
+{
+  "name": "@yaocoreai/studio-plugin-resource-contract",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "studio": {
+    "id": "resource-contract",
+    "description": "Define how plugins open and locate resources.",
+    "title": "Resource actions",
+    "apiVersion": 1,
+    "type": "plugin",
+    "permissions": [],
+    "contractNamespace": "resource",
+    "contracts": [
+      {
+        "version": 1,
+        "kind": "action",
+        "effect": "interactive",
+        "input": {
+          "type": "object",
+          "properties": {
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "intent": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "paths"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "permissions": [
+          "read"
+        ],
+        "id": "resource.open",
+        "selection": "single"
+      },
+      {
+        "version": 1,
+        "kind": "action",
+        "effect": "interactive",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        },
+        "output": {
+          "type": "boolean"
+        },
+        "permissions": [
+          "read"
+        ],
+        "id": "resource.reveal",
+        "selection": "single"
+      }
+    ],
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md"
+    ]
+  }
+}

@@ -7,7 +7,7 @@ import {
   type Item,
   type TextPreviewResult,
   ResourceView,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import {
   ResourceLinks,
   CodeEditor,
@@ -20,7 +20,7 @@ import {
   SelectField,
   useLabels,
 } from '@studio/ui'
-import { ArrowLeftRight, Columns2, Link2 } from 'lucide-react'
+import { GlyphArrowLeftRight as ArrowLeftRight, GlyphColumns2 as Columns2, GlyphLink2 as Link2 } from '@studio/ui'
 import { useReadStart } from './file-frame'
 import { pairFor, sameType } from './difference'
 
@@ -102,13 +102,7 @@ export function DifferenceMode() {
 function useSide(item: Item) {
   const s = useStudio()
   const viewer = resolveViewer(s, item).current
-  const editor = s.registry
-    .get('resource.views', { item })
-    .find((row) => row.owner === 'files' && row.id === 'text-editor')
-  const text =
-    !!editor &&
-    viewer?.owner === 'files' &&
-    ['text-editor', 'markdown'].includes(viewer.id)
+  const text = viewer?.viewerCapabilities?.text === true
   const [version, refresh] = useState(0)
   const ready = useReadStart(
     item,

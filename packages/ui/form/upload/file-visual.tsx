@@ -1,15 +1,6 @@
 // Shared presentation for file-valued form controls and storage selectors.
 import { useState } from 'react'
-import {
-  File,
-  FileArchive,
-  FileAudio,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  FileVideo,
-  Folder,
-} from 'lucide-react'
+import { GlyphFile as File, GlyphFileArchive as FileArchive, GlyphFileAudio as FileAudio, GlyphFileImage as FileImage, GlyphFileSpreadsheet as FileSpreadsheet, GlyphFileText as FileText, GlyphFileVideo as FileVideo, GlyphFolder as Folder } from '../../glyphs'
 
 import { cn } from '../../shadcn/cn'
 import { mimeTypeEssence } from '../../advanced-support'

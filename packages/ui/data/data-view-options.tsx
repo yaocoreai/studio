@@ -18,7 +18,7 @@ import {
 } from '@dnd-kit/core'
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
-import { GripVertical, Settings2 } from 'lucide-react'
+import { GlyphGripVertical as GripVertical, GlyphSettings2 as Settings2 } from '../glyphs'
 
 import { Checkbox } from '../shadcn/checkbox'
 import { Button } from '../shadcn/button'

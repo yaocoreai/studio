@@ -6,7 +6,9 @@ import { dirname, isAbsolute, join } from 'node:path'
 import { check } from '../contracts/index.mjs'
 
 const flags = fs.constants
+const disk=fs
 export function transport(files, singleFile) {
+  const fs=new Proxy(disk,{get(_,key){return (files.driver??disk)[key]}})
   // Only watch directories validated by the folder resolver. Cap descriptor
   // use and reconcile periodically for network volumes and dropped events.
   const watchers = new Map()
@@ -92,6 +94,7 @@ export function transport(files, singleFile) {
           watchers.delete(dir)
         }
       // A rule change is not a deletion. Rebuild the baseline and invalidate subscribers.
+      if(!clients.size)return
       if (rules !== files.indexRulesKey()) {
         dirty = true
         return
@@ -340,7 +343,7 @@ export function transport(files, singleFile) {
       const body = Buffer.from(files.filter(slot, file, text))
       check(body.length <= 4194304, "Processed text too large")
       verify()
-      if (expected) atomic(p, body.toString())
+      if (expected) atomic(p, body.toString(),fs)
       else fs.writeFileSync(p, body, { flag: 'wx', mode: 0o600 })
       return reply({
         revision: revision(fs.statSync(p)),

@@ -1,4 +1,4 @@
-import { TriangleAlert } from 'lucide-react'
+import { GlyphTriangleAlert as TriangleAlert } from '@studio/ui'
 import { useEffect, useRef, useState } from 'react'
 import {
   useStudio,
@@ -11,11 +11,14 @@ import {
   shortcutOptions,
   shortcutNextKey,
   useCommand,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import {
+  EmptyState,
   InlineMessage,
   Button,
-  Switch,
+  PreferenceSwitch,
+  PreferenceRow,
+  GlyphKeyboard,
   Input,
   QuickList,
   ShortcutBadge,
@@ -178,7 +181,7 @@ export function KeySettings() {
   }
   function save(id: string, value?: string | number | boolean) {
     panel.current
-      ?.querySelector<HTMLElement>(`button[aria-label="${CSS.escape(id)}"]`)
+      ?.querySelector<HTMLElement>(`button[data-binding="${CSS.escape(id)}"]`)
       ?.focus({ preventScroll: true })
     const { local, next } = editMapping(s.config.keybindings, projectMap, id, value)
     if (local) s.set('keybindings', next)
@@ -193,19 +196,21 @@ export function KeySettings() {
     const risk = /^Mod\+(?:[LPWQTRN]|Shift\+[PTW])$|^F(?:1|5|11|12)$/.test(keys)
     return (
       <div data-recording={record === id || undefined} className="min-w-0 scroll-my-2 space-y-1">
-        <div className={test ? 'flex' : 'flex justify-end'}>
+        <div className="flex justify-end">
           <Button
             className={
-              test
-                ? undefined
+              test || leader
+                ? 'h-auto min-h-8 max-w-full whitespace-normal wrap-anywhere'
                 : 'h-auto min-h-8 w-full justify-end px-0 py-1 text-right whitespace-normal aria-pressed:pr-2 [&_kbd]:max-w-full [&_kbd]:whitespace-normal'
             }
-            variant={test ? 'primary' : 'ghost'}
-            aria-label={id}
+            variant={test || leader ? 'outline' : 'ghost'}
+            data-binding={id}
+            aria-label={test ? (record === id ? l('Stop test') : undefined) : leader ? l('Leader key') : id}
             aria-pressed={record === id}
             onClick={(e) => {
               e.currentTarget.focus()
               stop()
+              if (test && record === id) return
               listen(id)
               report('')
             }}
@@ -247,14 +252,16 @@ export function KeySettings() {
           >
             {record === id ? (
               test && received ? (
-                shortcutLabel(received)
+                <ShortcutBadge keys={received} />
               ) : waiting === id ? (
                 shortcutLabel(options.leader) + ' → …'
               ) : (
                 l('Press shortcut')
               )
             ) : test ? (
-              l('Test key reception')
+              <><GlyphKeyboard aria-hidden />{l('Start test')}</>
+            ) : leader && keys ? (
+              shortcutLabel(keys)
             ) : keys ? (
               <ShortcutBadge keys={keys.replace('Leader ', options.leader + ' → ')} />
             ) : (
@@ -290,38 +297,46 @@ export function KeySettings() {
         placeholder={l('Search shortcuts')}
         onChange={(e) => set(e.target.value)}
       />
-      <div className="space-y-3 rounded-lg border p-3 [&>div]:min-h-8">
+      <PreferenceGroup>
         {(['primary', 'secondary'] as const).map((k) => (
-          <div key={k} className="flex flex-wrap items-center gap-2">
-            <b className="flex-1">
-              {k === 'primary' ? l('Primary shortcut') : l('Secondary shortcut')}
-            </b>
-            <Switch
-              label={k === 'primary' ? l('Primary shortcut') : l('Secondary shortcut')}
-              value={options[k]}
-              onChange={(v) => save('$' + k, v)}
-            />
-          </div>
+          <PreferenceSwitch
+            key={k}
+            label={k === 'primary' ? l('Primary shortcut') : l('Secondary shortcut')}
+            value={options[k]}
+            onChange={(v) => save('$' + k, v)}
+          />
         ))}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {l('Leader key')}
+        <PreferenceRow
+          label={l('Leader key')}
+          description={l('Press this combination before the next key in a sequence.')}
+        >
           {editor('$leader', options.leader)}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 [&>[role=group]]:ml-auto">
-          {l('Timeout')}
+        </PreferenceRow>
+        <PreferenceRow label={l('Sequence timeout')}>
           <SegmentedControl
-            label={l('Timeout')}
+            label={l('Sequence timeout')}
             value={String(options.delay)}
             onChange={(v) => save('$delay', Number(v))}
             options={[1000, 2000, 3000, 5000].map((v) => ({
               value: String(v),
-              label: v / 1000 + 's',
+              label: l('{n}s').replace('{n}', String(v / 1000)),
             }))}
           />
-        </div>
-        <div className="flex flex-wrap justify-between gap-2">{editor('$test', '')}</div>
-      </div>
-      {!visible.length && <p>{l('No matches')}</p>}
+        </PreferenceRow>
+        <PreferenceRow
+          label={l('Shortcut test')}
+          description={
+            <InlineMessage as="span" kind="status" aria-atomic="true">
+              {record !== '$test' ? l('Check which keys are detected without changing your shortcuts.')
+                : received ? l('Detected {keys}. Keep testing or press Esc to exit.').replace('{keys}', shortcutLabel(received))
+                : l('Press a shortcut. Press Esc to exit.')}
+            </InlineMessage>
+          }
+        >
+          {editor('$test', '')}
+        </PreferenceRow>
+      </PreferenceGroup>
+      {!visible.length && <EmptyState compact>{l('No matches')}</EmptyState>}
       {s.plugins.map((p) => {
         const list = visible.filter((b) => b.owner === p.id)
         return list.length ? (

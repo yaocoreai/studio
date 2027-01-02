@@ -1,8 +1,8 @@
 import { useEffect, useState, useMemo, useRef, type CSSProperties } from 'react'
 import { ActionTooltip, IconButton, LoadingState, Shadcn, useLabels } from '@studio/ui'
-import { copyText, useStudio } from '@studio/sdk'
+import { copyText, useStudio } from '@studio/sdk/react'
 import { PreviewControls } from './preview-slots'
-import { Copy } from 'lucide-react'
+import { GlyphCopy as Copy } from '@studio/ui'
 import type { SheetPage as Page } from './sheet.worker'
 import type { WorkSheet, CellAddress } from 'xlsx'
 import { UnsupportedFile } from './file-summary'
@@ -206,12 +206,12 @@ function Grid({
   }
   async function copy() {
     const text = selection()
-    if (text === undefined) return notice(t('Content too large'))
+    if (text === undefined) return notice(t('Content too large'), 'warning')
     try {
       await copyText(text)
       notice(t('Copied'), 'success')
     } catch {
-      notice(t('Copy failed. Check clipboard permissions.'))
+      notice(t('Copy failed. Check clipboard permissions.'), 'error')
     }
   }
   const cells: React.ReactNode[] = []

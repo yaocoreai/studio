@@ -1,0 +1,31 @@
+# Explorer
+
+In Explorer and the canvas project tree, use Cmd/Ctrl-click to toggle items, Shift-click for a range and Cmd/Ctrl+Shift-click to add a range. Cmd/Ctrl+A selects eligible rows in expanded branches. Escape clears the group. Right-click the selection for batch actions. Drop on a folder to move, or hold Option/Ctrl to copy. Drops between trees default to copying. Drop files on a canvas to arrange them. Confirm copying external files into the canvas project first.
+
+After switching tabs, Cmd/Ctrl-click another file and check that the previous tab is excluded. Right-click outside a group to select just that row. Collapse a branch and confirm hidden descendants are excluded. In a project, copy a nested file and choose Paste here from the project header to copy it to the project root.
+
+Verify that cancellation leaves disk unchanged, conflicts never overwrite files and selecting a folder and its descendants processes the folder once. Operations run sequentially. Failures report the completed count and keep completed changes. Project tree requests to Explorer for file operations or favorites accept up to 32 items.
+
+In a large directory, scroll to the last entry in the tree, list and grid. Each view renders a small range around the viewport. Verify that Home, End and the arrow keys reach offscreen tree items, that the last item opens, and that sorting still includes every entry.
+
+- In Settings → General → File rules, add names with Enter, commas or multiline paste, remove individual tags and save. Rules match whole names at every level in the current environment, ignoring case. Read-only folders protect their contents. Deletion protection allows edits but blocks deleting, renaming or moving matches, their descendants and their containing folders. Clear the names and save to remove this protection. Hiding affects the explorer tree and folder view only. Read-only rules start empty. Only the `.git` folder has deletion protection by default. To disable it, remove `.git` from Folders protected from deletion and save. Deleting it can erase local history. Search and automatic indexing have independent exclusions. Both skip folders `.git`, `node_modules`, `.studio-trash` and files `.DS_Store`, `Thumbs.db` by default. Clear a field and save to remove those exclusions. File watching follows indexing rules. Built-in restrictions on credentials and links remain in effect.
+
+Start Studio in the directory you want to work on. Studio loads extensions from the user environment and the current directory. A nested folder with a `.studio` directory stays an ordinary folder. Studio treats the explorer’s own `.studio` directory as read-only in the file browser.
+
+Import files or folders, drag files into the explorer, or use an item’s menu to copy, move, download, rename or open it with another viewer. Favorites appear on the dashboard without changing folder order. **Confirmed deletion removes the item from disk, including the contents of a folder or project. There is no undo.** Deleting a folder also removes hidden entries and credentials such as `.env` and `.explorer.secret` without reading them. Read-only and deletion rules still apply, as do safeguards for managed environments and protected references. Check references before moving a file. Studio cannot update arbitrary paths embedded in documents.
+
+Editable text in tabs and canvas windows saves after 900 ms of inactivity. Press Ctrl+S or Cmd+S to save immediately. Studio checks the version you opened when saving text or a canvas. Further edits during a save remain pending.
+
+When you first open a writable folder in the UI, preview and confirm the workbench guide before Studio writes to `AGENTS.md`. Declining is remembered locally. In Settings → General → Workbench, inspect the managed block and independently toggle the workbench guide and proactive extension skills. Only plugins declaring `proactiveSkill: true` alongside `skill` appear in AI skills. Read guides and subguides in each active extension’s settings. Skills start off. Enabling one adds only a short description and lookup command. Turning all off removes the block and preserves surrounding text. Repair incomplete markers manually. Even without setup, you can query trusted active guides and copy Studio addresses and AI instructions from Explorer.
+
+Plugin details and `studio doctor` check whether tools declared by extensions, such as `ffmpeg`, are executable on the server’s PATH. They do not install tools or check version compatibility.
+
+### Canvas elements
+
+CX opens on the canvas. Maximizing a window hides the project file tree on the right. Restoring the window returns the tree to its previous state. Canvas toolbar buttons and their shortcuts are disabled while a window is maximized and resume with the same permissions when restored.
+
+On the canvas, open **Add element** to insert a note or draw a straight line, right arrow, left arrow or double arrow. Drag from the start to the end. Hold Shift to constrain the angle to 45° increments. A highlighted endpoint snaps to a window or note edge and follows movement, resizing and arrangement. Drag an endpoint away to detach it. Drag the line to move it freely and detach both ends. Press Delete to remove a selected line or Escape to cancel drawing. In CX, connections choose facing edges and round their turns around windows when space permits. Fit all includes the detours. Only the endpoints and line identity and kind are saved.
+
+Explorer stores lines with the canvas layout. Temporary notes and lines connected to them last only for the current page. Canvas projects save lines in `index.json` → `canvas`. Preview and read-only views only display them.
+
+[Architecture](../../../../docs/architecture.mx/en.md)

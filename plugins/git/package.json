@@ -4,7 +4,262 @@
   "private": true,
   "studio": {
     "type": "plugin",
-    "manifest": "plugin.json"
+    "id": "git",
+    "description": "Review file changes, create commits and browse repository history.",
+    "title": "Git",
+    "apiVersion": 1,
+    "server": { "entry": "server.mjs" },
+    "runtime": "server",
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "permissions": [
+      "read",
+      "write",
+      "system.native.run"
+    ],
+    "services": [
+      "resource",
+      "watch"
+    ],
+    "contributes": {
+      "slots": [
+        {
+          "slot": "project.types",
+          "id": "repository",
+          "match": {
+            "dir": true,
+            "extensions": [
+              ""
+            ]
+          },
+          "condition": {
+            "item.name": ".git"
+          },
+          "presentation": "package",
+          "identify": {
+            "allFiles": [
+              "HEAD"
+            ],
+            "allDirectories": [
+              "objects",
+              "refs"
+            ]
+          }
+        },
+        {
+          "slot": "resource.views",
+          "id": "repository",
+          "match": {
+            "dir": true,
+            "extensions": [
+              ""
+            ]
+          },
+          "condition": {
+            "item.name": ".git"
+          },
+          "role": "primary",
+          "order": -20,
+          "projectType": "git:repository",
+          "title": "Git",
+          "render": true
+        }
+      ]
+    },
+    "provides": [
+      {
+        "id": "repository-changed",
+        "runtime": "view",
+        "kind": "event",
+        "command": "repository-stamp",
+        "effect": "read",
+        "permissions": [
+          "read"
+        ],
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      {
+        "id": "inspect",
+        "command": "inspect",
+        "visibility": "private",
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            },
+            "knownList": {
+              "type": "string"
+            },
+            "listPage": {
+              "type": "integer"
+            },
+            "diffPage": {
+              "type": "integer"
+            },
+            "messagePage": {
+              "type": "integer"
+            },
+            "filesPage": {
+              "type": "integer"
+            },
+            "search": {
+              "type": "string"
+            },
+            "page": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "page",
+            "detail"
+          ]
+        },
+        "output": {
+          "type": "string"
+        },
+        "effect": "read"
+      },
+      {
+        "id": "query-progress",
+        "command": "query-progress",
+        "visibility": "private",
+        "effect": "read",
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "operation"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      {
+        "id": "control",
+        "command": "control",
+        "visibility": "private",
+        "effect": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            },
+            "cancel": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "project",
+            "operation",
+            "cancel"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      },
+      {
+        "id": "change",
+        "command": "change",
+        "visibility": "private",
+        "effect": "write",
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            },
+            "all": {
+              "type": "boolean"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "target": {
+              "type": "string"
+            },
+            "action": {
+              "type": "string"
+            },
+            "file": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "version": {
+              "type": "string"
+            },
+            "revision": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "project",
+            "action",
+            "file",
+            "message",
+            "version"
+          ]
+        },
+        "output": {
+          "type": "string"
+        }
+      }
+    ],
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md",
+      "skill/SKILL.zh.md"
+    ]
   },
   "devDependencies": {
     "esbuild": "0.28.2",

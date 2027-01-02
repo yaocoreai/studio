@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto'
 import { parseResourceRange } from '../contracts/uri.mjs'
 import { dirname, resolve } from 'node:path'
 import { check } from '../contracts/index.mjs'
@@ -48,15 +47,12 @@ export function resourceBridge({
   bindings,
   services,
   projectAt,
+  mounted,
   external,
   allowed = () => false,
-  canConfirm = () => false,
   hasDraft = () => false,
 }) {
-  // These reminders cover only file-equivalent operations explicitly selected by a
-  // distribution provider. Never treat confirmation as a grant or identity proof.
-  const reminders=new Map()
-  return async ({ channel, operation, uri, id, payload = {}, project, confirmed }, caller) => {
+  return async ({ channel, operation, uri, id, payload = {}, project }, caller) => {
     const view = channel === 'view'
     if (!view) check(['cli', 'mcp'].includes(channel), 'PERMISSION_DENIED')
     const plugins = snapshot().filter((p) => p.active)
@@ -112,9 +108,18 @@ export function resourceBridge({
     let owner, row
     if (uri !== undefined) {
       check(['stat', 'list', 'read', 'write', 'open'].includes(operation), 'UNSUPPORTED')
+      if(uri.startsWith('studio://resource/')){
+        check(mounted,'PROVIDER_UNAVAILABLE')
+        const result=await mounted.call(uri,operation,payload)
+        if(view && operation==='list')return {items:result.filter(r=>!r.blocked&&!r.guarded).map(r=>({
+          id:r.uri,label:r.name,uri:r.mountUri??r.uri,expandable:r.dir,openable:!r.dir||!!r.projectType&&!r.mountUri,
+        }))}
+        return result
+      }
       ;({ owner, row } = resolveResource(plugins, uri, operation, bindings))
       if (projectOwner) check(owner?.id === projectOwner, 'PROVIDER_INACTIVE')
       if (row.local) {
+        check(payload.encoding === undefined && payload.sync === undefined, 'UNSUPPORTED')
         const path = filePath(uri)
         const range = parseResourceRange(uri)
         if (range) check(['stat','read','write'].includes(operation),'INVALID_URI')
@@ -179,20 +184,9 @@ export function resourceBridge({
       check(typeof payload.project==='string' && payload.project.length>0 &&
         !payload.project.split('/').some(x=>!x || x==='.' || x==='..' || x==='.studio') &&
         !/[\\\x00-\x1f]/.test(payload.project),'INVALID_PROJECT')
-      if(allowed()) return external(owner,row,channel,payload,allowed)
-      check(owner.server && row.confirmOnce===true && row.expose?.includes(channel) &&
-        row.kind==='service' && row.visibility!=='private' && canConfirm(),'PERMISSION_DENIED')
-      check(!readonly || row.effect!=='write','READ_ONLY')
-      const key=createHash('sha256').update(JSON.stringify([channel,id,owner.generation,payload])).digest('hex')
-      if(confirmed!==true){
-        if(reminders.size>=64) reminders.delete(reminders.keys().next().value)
-        reminders.set(key,Date.now()+120000)
-        throw Error('PROJECT_CONFIRMATION_REQUIRED')
-      }
-      const expires=reminders.get(key)
-      reminders.delete(key)
-      check(expires>Date.now(),'CONFIRMATION_EXPIRED')
-      return external(owner,row,channel,payload,canConfirm)
+      check(allowed(), 'PERMISSION_DENIED')
+      check(!readonly || row.effect !== 'write', 'READ_ONLY')
+      return external(owner, row, channel, payload, allowed)
     }
     check(
       (view
@@ -212,7 +206,7 @@ export function resourceBridge({
       check(typeof payload.text === 'string', 'INVALID_INPUT')
       check(files.filter('file.beforeWrite', uri, payload.text) === payload.text, 'FILTER_CHANGED')
     }
-    const result = await services.call({ active: true, consumes: [id] }, id, payload)
+    const result = await services.call({ active: true, consumes: [id] }, id, payload, false, undefined, operation ? channel : undefined)
     if (view) check(snapshot().includes(caller) && caller.active, 'PROVIDER_INACTIVE')
     if (operation === 'list') return treePage(result)
     if (operation === 'read') {
@@ -222,6 +216,16 @@ export function resourceBridge({
         editableText: false,
         revision: result.revision,
       })
+      if (result.encoding === 'base64') {
+        check(!view && !filtered.protectedFields && filtered.text === result.text &&
+          filtered.revision === result.revision, 'FILTER_CHANGED')
+        const bytes = Buffer.from(result.text, 'base64')
+        check(bytes.length && bytes.length <= 8388608 && bytes.toString('base64') === result.text,'INVALID_OUTPUT')
+        const output = files.filter('file.beforeExport',uri,Buffer.from(bytes))
+        check(Buffer.isBuffer(output) && output.equals(bytes),'FILTER_CHANGED')
+        return { text: result.text, revision: result.revision, encoding: 'base64', size: bytes.length,
+          ...(typeof result.state === 'string' ? {state:result.state} : {}) }
+      }
       return { text: filtered.text, revision: filtered.revision }
     }
     return result

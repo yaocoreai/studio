@@ -33,9 +33,10 @@ export function installedFormat(meta, product = false) {
       !metadata ||
       typeof metadata.file !== 'string' ||
       !file.test(metadata.file) ||
-      [entry, ...alternateEntries].includes(metadata.file) ||
-      typeof metadata.entryField !== 'string' ||
-      !field.test(metadata.entryField) ||
+      (metadata.entryField === undefined
+        ? metadata.file !== entry || alternateEntries.length > 0 || entryExtensions.length > 0
+        : [entry, ...alternateEntries].includes(metadata.file) ||
+          typeof metadata.entryField !== 'string' || !field.test(metadata.entryField)) ||
       (metadata.section !== undefined &&
         (typeof metadata.section !== 'string' || !field.test(metadata.section))) ||
       (metadata.idField !== undefined &&
@@ -86,7 +87,7 @@ export function viewAssets(meta) {
 
 // Relative paths are only permitted when explicitly declared in project metadata.
 export function allowsProjectEntry(format, name) {
-  if (typeof name !== 'string' || !name || name.length > 1024 || name === format.metadata?.file)
+  if (typeof name !== 'string' || !name || name.length > 1024 || (name === format.metadata?.file && (format.metadata.entryField !== undefined || name !== format.entry)))
     return false
   if ([format.entry, ...(format.alternateEntries || [])].includes(name)) return true
   return (

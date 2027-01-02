@@ -1,0 +1,114 @@
+# 权限与信任
+
+[架构](../architecture.mx/zh-CN.md)
+
+## 插件授权与加密
+
+项目插件的本机信任记录绑定安装目录、插件 ID、内容摘要、包名、注册源、本地构建标记和授权权限。旧记录不包含完整来源时，自动发现的项目插件需重新确认。授权权限必须是清单声明的子集。预览不能读写正式插件存储。撤销一项授权会同时取消该范围的待确认申请，隐私服务停用或热替换会清除待确认申请和已授予的权限。
+
+编译视图通过注册器调用隐私插件。用 `useAuthorization()` 请求授权，用 `useEncryption()` 加解密本插件的数据，用 `useSecrets()` 保管凭据，用 `usePrivacy()` 调用现有的内置规则检查、脱敏和文件保护窗口。普通存储只保存密文。隐私库独立保管密钥和凭据，更改普通存储目录不会搬迁隐私库。卸载后保留加密数据，删除隐私库会导致密文无法恢复。
+
+```json
+{
+  "services": ["pluginStorage"],
+  "permissions": ["privacy.authorize.run", "privacy.encrypt.run", "privacy.decrypt.run"],
+  "consumes": ["privacy.prepare-grant", "privacy.approve-grant", "privacy.grant-status", "privacy.revoke-grant", "privacy.encrypt", "privacy.decrypt"]
+}
+```
+
+```tsx
+const auth = useAuthorization()
+const encryption = useEncryption()
+const data = pluginStorage(useStudio(), 'data')
+
+async function saveDraft(text: string) {
+  const old = await data.read('draft')
+  if (!await auth.request('encrypt')) return
+  await data.write('draft', await encryption.encrypt(text), old?.revision ?? null)
+}
+
+async function openDraft() {
+  const row = await data.read('draft')
+  if (typeof row?.value === 'string' && await auth.request('decrypt'))
+    return encryption.decrypt(row.value)
+}
+```
+
+从用户操作调用。默认 `once` 授权在两分钟内有效，首次尝试即消费。可传 `{mode:'timed', minutes:5}`（1–60 分钟）或 `{mode:'session'}`（本次解锁）。授权限定当前工作台、安装身份、运行版本和操作范围，同一服务中的该插件视图共享。锁定、超时、停用、替换或重启后失效。取消返回 false，服务不可用、只读、预览、未授权或认证失败时拒绝。不得降级到明文。设置中的隐私页提供撤销、用量和最近 100 条内存记录。解密会把本插件数据交给申请插件，撤销无法收回已经返回的数据。授权不包含文件原文、私有词库、其他插件的数据或隐私库会话。
+
+每个操作都要声明对应的 consumes。加密输入为 JSON 或 Uint8Array，含类型标记最多 1 MiB，密文使用 Base64，普通存储的每项 1 MiB 限额仍生效。文件保护通过 `usePrivacy().openProtection(path)` 请求官方确认，需 `privacy.open-protection`、`privacy.dialogs.run` 和 `read`。
+
+凭据操作分别申请 `secret-has`、`secret-set`、`secret-remove`，消费对应的 `privacy.secret-has` 等服务。检查需 `privacy.secrets.read`，写入和删除需 `privacy.secrets.write`。使用 `inspect(key)` 获取存在标志与版本，新增用 `set(key,value)`，更新用 `set(key,value,revision)`，删除用 `remove(key,revision)`。版本冲突后重新查询。每项最多 64 KiB，每个安装最多 1024 项。接口不返回凭据明文。
+
+自定义操作在 `contributes.authorizations` 声明，例如 `[{"id":"export","title":"导出报表"}]`，并消费 `privacy.consume-grant`。调用 `auth.request('export')` 后在实际执行前调用 `auth.consume('export')`。自定义确认由业务插件接入，不会授予宿主文件权限。不得把 `status()` 的结果当作凭证。
+
+## 安装确认与后台权限
+
+按当前发行版的扩展清单管理启用、停用和卸载。停用前会检查依赖，设置页保留当前布局。移除最后一个布局须在 CLI 明确确认无界面运行。停用保护视图不移除强制文件检查。
+
+连接工作台时，单包安装在图形弹窗中核对来源、权限、摘要与目标环境。离线安装、更新或回退时在本机终端核对。由当前验证器确认身份。CLI 命令默认输出可读英文，预演同样适用。加 `--json` 从标准输出取得单个 JSON 结果；交互授权和后台进度由标准错误输出。指南正文和文件内容保留原有语言，MCP 始终使用 JSON-RPC。密码和验证码输入隐藏。默认使用系统身份验证，授权不依赖隐私库。`--yes` 不能代替验证。运行 `studio --safe-mode` 查询全局验证器状态。在验证器可用且发行组件完好时，可用 `studio --safe-mode restore` 重新验证并恢复已停用或已卸载的全局验证器。
+
+需要运行本机工具时，在插件清单中声明 `runtime: "server"`、`server.entry` 和 `system.native.run`。Git、Sitenera 和第三方插件共用 Server Worker 接口。工作进程以当前系统账户权限访问文件、网络和进程。请只授权可信代码及依赖。只读会话、未关联目录的会话及 Windows 环境禁止执行。校验通过的发行版工作进程继承安装信任，项目 npm 工作进程还需针对目录及构建产物单独授权。
+
+普通视图可通过 `replaces` 指定被替换的提供者 ID，插槽和贡献 ID 保持一致。私有后台服务用 `visibility` 的 `private` 值声明。私有服务不可暴露给 CLI、MCP 或其他扩展。
+
+在 macOS 可执行 `studio distribution app release --output Product.app --public-key public.pem` 生成带运行时的本地签名应用。使用独立的可信公钥。产品可通过 `product.icon` 指定清单同目录下的 icns 文件。发行版验证构建产物后，在独立进程中运行工作进程。公开分发前需自行完成平台签名及公证。
+
+## 工作进程执行权限
+
+可信布局需要 `install.approve`、`manage`、`installReview` 和 `workerTrust`。在「执行权限」中撤销信任会停止当前工作进程并阻止后续调用。其他会话在请求前检查撤销记录并回收运行中的进程。恢复信任需要验证身份，不能替代安装授权或目录信任。决定绑定包、来源、版本、权限、执行模式和构建产物摘要。发行版决定跨目录生效，项目授权还绑定目录和安装范围。
+
+## 工程隐私
+
+在资源管理器中右键支持的工程，选择「隐私」，逐个文件预览和确认。CX 允许对直属 Markdown 和 MDX 文件做字段脱敏，结构文件 index.json 不参与整文件加解密。直属 MX 工程按自身声明处理。MX 的直属 Markdown 和 MDX 文件支持脱敏、加密和解密。加密后的版本在解密前不参与普通阅读。其他资源和子目录保持原样。
+
+在 project.types 上声明可选的 `resourceCapabilities["privacy.resource"]`，设置 version 为 1，规则放在 options 中。省略时不显示工程隐私菜单。版本 1 的每条规则用 names 精确匹配文件名或用 extensions 匹配小写扩展名，二选一。exclude 忽略大小写，只排除当前规则中的文件名。多条命中规则的 operations 取并集，不声明的操作不开放。默认只处理直属文件。children 可指定允许委托的直属工程类型 owner:id，只委托一层，子工程使用自己的规则。每个列表至多 64 项。仅声明 children 时可使用空的 rules 数组。
+
+预览与确认前，隐私插件重新核对当前生效的声明，统一执行文件检查、文本格式校验、人工复核、保险库会话检查、版本检查与写入。契约不会向格式插件回传明文或密钥。声明只定义工程操作，单独打开文件仍使用原有文件命令。声明不授予权限，也不能替代访问控制。
+
+```json
+{
+  "slot": "project.types",
+  "id": "book",
+  "match": {
+    "dir": true,
+    "extensions": [
+      ".book"
+    ]
+  },
+  "resourceCapabilities": {
+    "privacy.resource": {
+      "version": 1,
+      "options": {
+        "rules": [
+          {
+            "names": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact"
+            ]
+          },
+          {
+            "extensions": [
+              ".md",
+              ".mdx"
+            ],
+            "exclude": [
+              "index.mdx"
+            ],
+            "operations": [
+              "redact",
+              "encrypt",
+              "decrypt"
+            ]
+          }
+        ],
+        "children": [
+          "multilingual:mx"
+        ]
+      }
+    }
+  }
+}
+```

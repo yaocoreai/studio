@@ -1,8 +1,8 @@
 import * as React from 'react'
-import { Clock, X } from 'lucide-react'
+import { GlyphClock as Clock, GlyphX as X } from '../glyphs'
 
 import { Button } from './button'
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
 import { cn } from './cn'
 

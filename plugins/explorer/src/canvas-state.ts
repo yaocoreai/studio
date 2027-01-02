@@ -1,4 +1,4 @@
-import type { Bounds, Viewport } from '@studio/sdk'
+import type { Bounds, Viewport } from '@studio/sdk/react'
 
 export const origin = { x: 0, y: 0, z: 1 }
 

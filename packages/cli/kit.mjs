@@ -1,10 +1,10 @@
 import { report as writeReport } from './output.mjs'
-import { lastFolder } from '../services/recent-folders.mjs'
+import {productClient,installation,defaultClient} from './client-catalog.mjs'
 import {stageProvider} from './product-build.mjs'
 import {validateViewGrants} from '../contracts/view-grants.mjs'
 import { sourceFile } from './plugin.mjs'
 import { createPublicKey } from 'node:crypto'
-import { nativeApproval } from './native-approval.mjs'
+import { approveWorkers } from './worker-approval.mjs'
 import { authenticate, signRelease, runtimeFiles } from './distribution-files.mjs'
 import fs from 'node:fs'
 import { join, dirname, basename, resolve } from 'node:path'
@@ -14,7 +14,8 @@ import { compileArtifact, createExtension, verifyArtifact, manifest } from './ar
 import { check, idPattern } from '../contracts/index.mjs'
 import { descriptor } from '../contracts/descriptors.mjs'
 import { contributions } from '../contracts/contributions.mjs'
-import { parseResource, filePath, fileOpener, resolveContract, resolveResource } from '../contracts/resources.mjs'
+import { resolveAll, candidates, definition } from '../contracts/registry.mjs'
+import { parseResource, filePath, fileOpener, resolveResource } from '../contracts/resources.mjs'
 import { atomic, json, hash, exists, inside, userStudioHome } from '../services/files.mjs'
 import { digest, base, version, environment, folderExtensions, productRegistry } from '../services/environment.mjs'
 import { fingerprint } from './plugin-development.mjs'
@@ -37,44 +38,39 @@ function checkComposition(entries, defaults = {}) {
     defaults,
     defaults?.contracts ?? {},
     defaults?.protocols ?? {},
-    defaults?.providers ?? {},
   ])
     check(
       value && typeof value === 'object' && !Array.isArray(value),
       'Invalid distribution defaults',
     )
-  if (defaults.optionalNative !== undefined)
-    check(Array.isArray(defaults.optionalNative) && defaults.optionalNative.every(id =>
-      entries.some(({ meta }) => meta.id === id && meta.runtime === 'native')),
-      'Invalid optional native extension')
+  check(!entries.some(({meta}) => meta.runtime === 'server' && meta.server?.verifier), 'Invalid worker verifier')
   validateViewGrants(defaults.viewGrants ?? {},new Set(entries.filter(e=>e.meta.viewBundle).map(e=>e.meta.id)))
   const plugins = entries.map(({ meta }) => ({ ...meta, active: true }))
-  for (const [role, id] of Object.entries(defaults.providers ?? {}))
-    check(
-      idPattern.test(role) &&
-        idPattern.test(id) &&
-        plugins.some((p) => p.id === id && p.viewBundle && p.provides?.length),
-      'Invalid provider binding',
-    )
   for (const p of plugins) {
     for (const id of p.requires ?? [])
       check(
         plugins.some((x) => x.id === id),
         'Missing dependency: ' + id,
       )
+    for (const row of p.provides ?? []) {
+      if (!row.implements) continue
+      if (!plugins.some(x=>x.contracts?.some(d=>d.id===row.implements && d.version===(row.version??1)))) continue
+      const d = definition(plugins, { contract: row.implements, version: row.version ?? 1 })
+      check(candidates(plugins,d).some(c => c.owner === p && c.row === row), 'Invalid contract implementation')
+    }
     for (const dep of p.consumes ?? []) {
       const contract = typeof dep === 'object'
-      const row = contract
-        ? resolveContract(plugins, dep, defaults.contracts).row
-        : plugins
+      let row
+      if (contract) {
+        try { row=resolveAll(plugins,dep,defaults.contracts).rows[0].row }
+        catch (error) {
+          if (['CONTRACT_NOT_FOUND','SERVICE_NOT_FOUND'].includes(error.message)) continue
+          throw error
+        }
+      } else row = plugins
             .find((o) => o.id === dep.split('.')[0])
             ?.provides?.find((s) => s.id === dep.split('.')[1] && s.visibility !== 'private')
-      check(row, 'Missing service: ' + dep)
-      if (contract)
-        check(
-          row.runtime !== 'view' && (row.kind ?? 'service') === 'service',
-          'Unsupported contract implementation',
-        )
+      if (!row) continue
       check(
         (row.permissions ?? []).every((permission) => p.permissions?.includes(permission)),
         'Missing caller permission for ' + (contract ? dep.contract : dep),
@@ -97,7 +93,7 @@ function checkComposition(entries, defaults = {}) {
   const roots = plugins.flatMap((p) =>
     contributions(p)
       .filter((r) => r.slot === 'shell.root' && r.render)
-      .map((r) => r.id),
+      .map((r) => p.id + ':' + r.id),
   )
   check(new Set(roots).size === roots.length, 'Duplicate root layout')
   for (const [contract, id] of Object.entries(defaults.contracts ?? {})) {
@@ -105,7 +101,8 @@ function checkComposition(entries, defaults = {}) {
       plugins.some(
         (p) =>
           p.id === id &&
-          p.provides?.some((s) => s.implements === contract && s.visibility !== 'private'),
+          plugins.some(q => q.contracts?.some(d => (d.group ?? d.id) === contract &&
+            d.selection === 'single' && candidates(plugins,d).some(r => r.owner === p))),
       ),
       'Invalid contract binding',
     )
@@ -296,7 +293,7 @@ async function startComposition(stage, build, v, launch, source = stage) {
   const home = preview ? join(stage, 'state') : stateDirectory(signer, lock)
   const fileTarget=v.uri && parseResource(v.uri).protocol==='file'
   check(!fileTarget || (!v.cwd && !preview),'Conflicting file target')
-  const location = fileTarget ? filePath(v.uri) : v.cwd ?? (v.desktop && !v.uri ? lastFolder() : undefined)
+  const location = fileTarget ? filePath(v.uri) : v.cwd ?? (v.desktop && !v.uri ? (await productClient())?.lastFolder?.() : undefined)
   const target=preview?join(stage,'sandbox'):location?fs.realpathSync(location):''
   const singleFile=!preview && target && fs.statSync(target).isFile()?basename(target):undefined
   const root=singleFile?dirname(target):target
@@ -309,16 +306,15 @@ async function startComposition(stage, build, v, launch, source = stage) {
       'Invalid folder',
     )
   }
-  const optional = new Set(preview ? [] : lock.defaults.optionalNative)
-  const bundledNative = meta => !preview && meta.runtime === 'native' &&
-    (v.installedProduct || optional.has(meta.id))
-  const nativeHosts = await nativeApproval(
-    entries.filter(({ meta }) => !bundledNative(meta)), source, root, v.readonly)
+  const serverCatalog=Object.fromEntries(entries.filter(({meta})=>lock.servers.includes(meta.id))
+      .map(({meta})=>[meta.id,{...meta,server:{...meta.server,verifier:lock.verifier===meta.id}}]))
+  const workerGrants = preview ? await approveWorkers(entries, meta => join(source, 'extensions', meta.id),
+    root, v.readonly, Object.values(environment({home:userStudioHome()}).productCatalog())
+      .find(meta => meta.server?.verifier)) : undefined
   const opts = {
     viewGrants: signer ? lock.defaults.viewGrants : undefined,
-    serverCatalog:Object.fromEntries(entries.filter(({meta})=>lock.servers.includes(meta.id))
-      .map(({meta})=>[meta.id,{...meta,server:{...meta.server,verifier:lock.verifier===meta.id}}])),
-    nativeHosts,
+    serverCatalog,
+    workerGrants,
     base,
     version,
     home,
@@ -334,13 +330,17 @@ async function startComposition(stage, build, v, launch, source = stage) {
     protocols: lock.defaults.protocols,
     fileOpener: lock.defaults.fileOpener,
     contracts: lock.defaults.contracts,
-    providers: lock.defaults.providers,
   }
-  if (!preview && process.platform === 'darwin' && !v.uri) {
-    opts.desktop = !!(v.desktop || process.send)
-    opts.terminal = !opts.desktop && !opts.detached
-    const product={home,release:v.release,key:fs.realpathSync(v['public-key'])}
-    opts.manageFolders=(context,request)=>import('./mac-app.mjs').then(m=>m.manageFolders(context,request,product))
+  if (!preview && !v.uri && v.desktop) {
+      const integration=await productClient()
+      check(typeof integration?.createClient==='function','Client unavailable')
+      opts.client=await integration.createClient(
+        {home,release:v.release,key:fs.realpathSync(v['public-key'])},
+        await import('../sdk/client.mjs'),
+      )
+      check(opts.client?.id===defaultClient,'Unexpected distribution client')
+      opts.clientId=opts.client.id
+      opts.desktop=true
   }
   const env = environment(opts)
   const installations = (entries, source) =>
@@ -353,9 +353,6 @@ async function startComposition(stage, build, v, launch, source = stage) {
       active: true,
       source: 'npm',
       distribution: !preview,
-      ...(bundledNative(meta) ? {
-        hostDigest: hash(fs.readFileSync(join(source, 'extensions', meta.id, meta.host))),
-      } : {}),
       preview,
       meta,
       hash: artifactHash,
@@ -401,13 +398,8 @@ async function startComposition(stage, build, v, launch, source = stage) {
         fs.mkdirSync(dest, { recursive: true })
         compiled.push(await compileArtifact(dir, dest, spec))
       }
-      for (const { meta } of compiled)
-        if (meta.runtime === 'native')
-          check(
-            nativeHosts.get(meta.id) ===
-              hash(fs.readFileSync(join(target, 'extensions', meta.id, meta.host))),
-            'Restart dev to approve native changes',
-          )
+      for (const { meta, hash } of compiled)
+        if (meta.runtime === 'server') check(workerGrants.get(meta.id) === hash, 'Restart dev to approve worker changes')
       check(policy(compiled) === policy(entries), 'Restart dev after changing the manifest')
       if (closed || dirty.size || next !== stamp()) {
         last = ''
@@ -558,8 +550,8 @@ export async function kit(args, v, launch) {
   const report = (data) => writeReport((single ? 'Extension ' : 'Distribution ') + action, data, v.json)
   if (!single && action === 'app') {
     check(
-      input && v.output?.endsWith('.app') && v['public-key'],
-      'Expected release, --output NAME.app and --public-key',
+      input && v.output && (!installation?.suffix || v.output.endsWith(installation.suffix)) && v['public-key'],
+      'Expected release, --output BUNDLE and --public-key',
     )
     const dest = resolve(v.output)
     const key = fs.realpathSync(v['public-key'])
@@ -570,17 +562,21 @@ export async function kit(args, v, launch) {
     )
     const stage = fs.mkdtempSync(join(parent, '.studio-app-'))
     try {
-      const { productLauncher } = await import('./mac-app.mjs')
+      const { productLauncher } = await productClient() ?? {}
+      check(typeof productLauncher==='function','Client packaging unavailable')
       const verified = inspectRelease(target, key)
-      check(
-        !verified.entries.some((e) => e.meta.runtime === 'native' &&
-          !verified.lock.defaults.optionalNative?.includes(e.meta.id)),
-        'Native extensions require a terminal launch',
-      )
-      productLauncher(
+      // Never import integration code from a release supplied to the packaging command.
+      const preset = json(join(target,'runtime/presets/desktop.json'), {})
+      check(defaultClient && preset.defaultClient === defaultClient &&
+        preset.clients?.includes(defaultClient), 'Distribution client mismatch')
+      const clientPackage = json(join(target,'runtime/clients',defaultClient,'package.json'), {})
+      check(clientPackage.studio?.id === defaultClient, 'Missing distribution client')
+      let prepared = false
+      await productLauncher(
         stage,
         verified.lock.product,
         (resources) => {
+          check(!prepared && inside(stage,fs.realpathSync(resources)), 'Invalid client resources')
           const copy = join(resources, 'release')
           const publisher = join(resources, 'publisher.pem')
           copyRelease(target, copy)
@@ -598,9 +594,11 @@ export async function kit(args, v, launch) {
               JSON.stringify(checked.lock) === JSON.stringify(verified.lock),
             'Release changed',
           )
+          prepared = true
         },
         verified.lock.product?.icon ? join(target, 'runtime/product.icns') : undefined,
       )
+      check(prepared,'Client omitted signed release')
       fs.renameSync(stage, dest)
       return report({ output: dest, product: verified.lock.product })
     } finally {
@@ -660,7 +658,7 @@ export async function kit(args, v, launch) {
     }
   }
   if (single && action === 'verify') {
-    const dir = exists(join(target, 'build', 'plugin.json')) ? join(target, 'build') : target
+    const dir = exists(join(target, 'build', 'package.json')) ? join(target, 'build') : target
     const { meta, hash } = verifyArtifact(dir)
     return report({
       hash,

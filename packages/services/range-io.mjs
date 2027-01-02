@@ -89,7 +89,9 @@ async function* blocks(source, from, to) {
   }
 }
 
+const disk=fs
 export async function rangeIO({
+  driver:fs=disk,
   path,
   uri,
   range,

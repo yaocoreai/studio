@@ -1,3 +1,5 @@
+import {hostRecord,withHosts} from './host-profile.mjs'
+import {packageMeta} from '../contracts/package.mjs'
 import { randomUUID } from 'node:crypto'
 import { authorizeInstall } from './install-trust.mjs'
 import { formatTerminalPlan } from './terminal-plan.mjs'
@@ -17,7 +19,8 @@ import { check, idPattern, valid } from '../contracts/index.mjs'
 import { managedProjectEnvironment, json, mkdir, atomic, exists, hash, inside, userStudioHome } from './files.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
 function checkInstalledView(meta, path) {
-  if(meta.runtime==='native')check(process.platform!=='win32','Managed process groups unavailable')
+  check(meta.runtime!=='host','Select global packages with stu host use')
+  check(meta.runtime!=='server','Use stu install for server workers')
   verifyResources(path,meta)
   installedFormat(meta)
   for (const name of viewAssets(meta))
@@ -26,7 +29,7 @@ function checkInstalledView(meta, path) {
 export const base = fileURLToPath(new URL('../../', import.meta.url))
 export const version = json(join(base, 'package.json')).version
 export const defaults = json(join(base, 'presets/default.json'), [])
-const metadata = (t) => t + '.json'
+const readMeta = dir => packageMeta(json(join(dir,'package.json')))
 const key = (t, id) => t + ':' + id
 import { digest, storePath, verifyStored, publishStored, withStoreRegistration } from './extension-store.mjs'
 export { digest, storePath, verifyStored }
@@ -34,7 +37,7 @@ export function environment(options) {
   const { home, readonly } = options
   // A project lock alone cannot authorize npm code on a different machine or in a copied folder.
   function approval(row) {
-    const trustDir = row.runtime==='native' ? join(dirname(userStudioHome()),'.studio-trust') : options.trustDir
+    const trustDir = options.trustDir
     if (!trustDir || row.source !== 'npm') return
     const fingerprint = hash(
       JSON.stringify([
@@ -42,7 +45,7 @@ export function environment(options) {
         row.id,
         row.hash,
         pluginSource(row),
-        row.permissions, row.runtime, row.hostDigest, row.installation,
+        row.permissions, row.runtime,
       ]),
     )
     return join(trustDir, fingerprint)
@@ -52,7 +55,7 @@ export function environment(options) {
     if (path) atomic(path, 'approved')
   }
   const lock = join(home, 'extensions.lock.json')
-  const productCatalog = () => json(join(base, 'dist/catalog.json'), {})
+  const productCatalog = () => withHosts(json(join(base, 'dist/catalog.json'), {}))
   const protectedPlugin = (type, id) => type === 'plugin' && Object.hasOwn(productCatalog(), id)
   function requireMutable(type, id) {
     check(!protectedPlugin(type, id), "Extension ID reserved by the distribution")
@@ -74,7 +77,7 @@ export function environment(options) {
     return state
   }
   function readInstalled(path, row, catalog) {
-    const meta = valid(json(join(path, metadata(row.type))), row.type)
+    const meta = valid(readMeta(path), row.type)
     check(meta.id === row.id)
     for (const field of ['host', 'view', 'viewScript', 'viewBundle']) {
       if (meta[field])
@@ -85,12 +88,11 @@ export function environment(options) {
       check(
         !Object.hasOwn(catalog, row.id) && pkg.name === row.packageName &&
           pkg.version === row.version && meta.version === row.version &&
-          pkg.studio?.type === 'plugin' && pkg.studio.manifest === 'plugin.json',
+          pkg.studio?.type === 'plugin' && pkg.studio.id === row.id,
         'SOURCE_CONFLICT',
       )
       check(Array.isArray(row.permissions) && matchesGrants(row, meta), 'GRANT_MISMATCH')
       check((meta.runtime??'isolated')===(row.runtime??'isolated'),'GRANT_MISMATCH')
-      if(meta.runtime==='native')check(hash(fs.readFileSync(join(path,meta.host)))===row.hostDigest,'GRANT_MISMATCH')
       checkInstalledView(meta, path)
     }
     return meta
@@ -108,11 +110,11 @@ export function environment(options) {
       if (!accept(row)) return []
       try {
         const manifest = readInstalled(path, row, catalog)
-        if (manifest.runtime === 'native' || meta.runtime === 'native') {
-          check(meta.runtime === manifest.runtime && meta.host === manifest.host &&
+        if (manifest.runtime === 'server' || meta.runtime === 'server') {
+          check(meta.runtime === manifest.runtime && meta.server.entry === manifest.server.entry &&
             JSON.stringify(meta.permissions) === JSON.stringify(manifest.permissions) &&
-            meta.hostDigest === hash(fs.readFileSync(join(path, manifest.host))), 'GRANT_MISMATCH')
-          row.hostDigest = meta.hostDigest
+            meta.workerDigest === digest(path), 'GRANT_MISMATCH')
+          row.hash = meta.workerDigest
         }
         return [{ ...row, meta: manifest, active: row.enabled, changed: false }]
       } catch {
@@ -134,7 +136,7 @@ export function environment(options) {
           if (['SOURCE_CONFLICT', 'GRANT_MISMATCH'].includes(error.message))
             validationIssue = error.message
         }
-        const receipt = (options.inherited || row.runtime==='native') && approval(row)
+        const receipt = options.inherited && approval(row)
         const pending =
           !!receipt &&
           (!exists(receipt) ||
@@ -156,10 +158,13 @@ export function environment(options) {
             !changed &&
             !pending &&
             !row.removed &&
-            !!row.enabled && !(row.runtime==='native' && (readonly)),
+            !!row.enabled,
         }
       })
-    return [...bundled, ...installed]
+    const hosts=Object.values(catalog).filter(hostRecord).map(meta=>({
+      ...hostRecord(meta),type:'plugin',source:'npm',enabled:true,active:true,runtime:'host',permissions:meta.permissions,meta
+    }))
+    return [...bundled,...hosts.filter(accept), ...installed.filter(row=>!hosts.some(h=>h.id===row.id))]
   }
   function verifyBackup(row, catalog) {
     check(row.source === 'npm', 'Snapshot mismatch')
@@ -315,17 +320,16 @@ export function environment(options) {
       const actual = digest(c.from)
       const previous = load().entries[key(c.row.type,c.row.id)]?.hash
       check(!c.reviewedHash || (c.reviewedHash===actual && c.previousHash===previous),'Package changed after preview. Review again.')
-      if (c.row.runtime === 'native') readInstalled(c.from, c.row, productCatalog())
       c.reviewedHash = actual
       c.previousHash = previous
       return {...c.row,hash:c.reviewedHash}
     })
     if(!members.length)return
     const verifier=Object.values(productCatalog()).find(p=>p.server?.verifier)
-    check(!verifier || inspect(r=>r.type==='plugin' && r.id===verifier.id).some(r=>r.active && r.source==='builtin'),'Verifier unavailable')
-    const consume=await authorizeInstall(productCatalog(), {action,home,root:options.root||process.cwd(),members}, options.installReview)
+    check(!verifier || inspect(r=>r.type==='plugin' && r.id===verifier.id).some(r=>r.active && (r.source==='builtin'||hostRecord(r.meta))),'Verifier unavailable')
+    const consume=await authorizeInstall(productCatalog(), {action,scope:home===userStudioHome()?'global':'project',home,root:options.root||process.cwd(),members}, options.installReview)
     if (options.installReview && verifier) {
-      check(inspect(r=>r.type==='plugin' && r.id===verifier.id).some(r=>r.active && r.source==='builtin'),'Verifier unavailable')
+      check(inspect(r=>r.type==='plugin' && r.id===verifier.id).some(r=>r.active && (r.source==='builtin'||hostRecord(r.meta))),'Verifier unavailable')
     }
     consume()
   }
@@ -486,7 +490,7 @@ export function environment(options) {
         })
       }
       for (const item of prepared) {
-        const manifest = json(join(item.from, metadata(item.row.type)))
+        const manifest = readMeta(item.from)
         for (const dependency of manifest.requires || [])
           check(
             members.some((m) => m.id === dependency) ||
@@ -593,11 +597,10 @@ export function environment(options) {
           (r) =>
             r.type === 'plugin' &&
             r.active &&
-            (r.meta.layout ||
-              (r.source === 'builtin'
-                ? productCatalog()[r.id]?.contributions
-                : r.meta.contributes?.slots
-              )?.some((row) => row.slot === 'shell.root' && row.render)),
+            (r.source === 'builtin'
+              ? productCatalog()[r.id]?.contributions
+              : r.meta.contributes?.slots
+            )?.some((row) => row.slot === 'shell.root' && row.render),
         )
         check(roots.length !== 1 || roots[0].id !== id, "Confirm headless mode with --allow-headless")
       }
@@ -670,8 +673,8 @@ export function environment(options) {
       check(!unsafeEntry, 'Extension contains links')
       const src = join(tmp, 'package'),
         pkg = json(join(src, 'package.json'))
-      check(pkg.studio?.type === type && pkg.studio.manifest === metadata(type), "Missing Studio declaration")
-      const m = valid(json(join(src, metadata(type))), type)
+      check(pkg.studio?.type === type && idPattern.test(pkg.studio.id), "Missing Studio declaration")
+      const m = valid(readMeta(src), type)
       if(local && !options.installReview){
         check(typeof pkg.name==='string' && /^(?:@[a-z0-9_.-]+\/)?[a-z0-9][a-z0-9_.-]*$/i.test(pkg.name),'Invalid package name')
         data.name=pkg.name
@@ -707,7 +710,6 @@ export function environment(options) {
         registry,
         integrity: data.integrity,
         ...(flags.localBuild && local ? { localBuild: true } : {}),
-        ...(m.runtime==='native'?{runtime:'native',hostDigest:hash(fs.readFileSync(join(src,m.host))),installation:randomUUID()}:{}),
         permissions: m.permissions || [],
         ...(m.consumes?.length ? { consumes: m.consumes } : {}),
         ...(m.consumesSettings?.length ? { consumesSettings: m.consumesSettings } : {}),
@@ -784,6 +786,7 @@ export function environment(options) {
     toggle,
     rollback,
     productCatalog,
+    isProduct:row=>!!hostRecord(row.meta),
     load,
     // Only a global release may recover its cross-component journal. The callback
     // stays synchronous so the normal writer lock covers the whole transaction.
@@ -799,7 +802,7 @@ export function environment(options) {
 
 // Keep the window's settings and storage fixed while the project lock appears or disappears.
 export function folderExtensions(root, globalEnv, readonly) {
-  const home = join(root, '.studio')
+  const home = join(userStudioHome(),'projects',hash(root))
   if (home === dirname(globalEnv.lock)) return globalEnv
   const local = environment({
     root, home, readonly, inherited: true,

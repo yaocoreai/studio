@@ -1,0 +1,30 @@
+# Files
+
+Press Space on a focused file in Explorer to preview it. Use the arrow keys to step through the folder. Open the tab bar’s three-dot menu to choose **Tab mode** (default), **Difference mode** or **Canvas mode**. Compare two open files using their saved versions, or arrange all open ordinary files on one canvas and edit them there.
+
+In Difference and Canvas modes, the tab bar and file tree show no single selection. The three-dot menu hides actions that depend on a selected tab, including **Close other tabs**. Returning to Tab mode restores the last selected tab. If it has closed, Studio selects the last remaining tab. If no tabs remain, Studio shows the current directory. Closing the last tab in Canvas or Difference mode automatically returns to Tab mode and shows the current directory.
+
+Difference mode requires at least two eligible files. When only one remains, Studio returns to Tab mode and selects that file. Choose distinct open files in the left and right lists or swap sides. Complete text views support synchronized scrolling. Highlighting requires two supported text files with the same extension, no protected fields and at most 512,000 characters each. Canvas mode requires at least one eligible file. When only folders or projects remain, Studio returns to Tab mode and disables Canvas mode in the menu. The canvas shares editors and drafts with tabs. Switching to Canvas mode centers the group of windows at 100%. Reloading the page in Canvas mode restores the saved pan and zoom. Use Fit all files to see the entire group at once. Select a tab to locate its window, or drag a file from the tree to place it. Drag the title or grip to move a window and the lower right corner to resize it. Maximize and restore a window without leaving the canvas. Closing a window closes its tab and checks for unsaved edits. Drag the background to pan, use the wheel or pinch to zoom, or fit and rearrange files. Each explorer remembers the selected mode, the two comparison paths in order, the canvas viewport and manually positioned or resized file windows. Only eligible open tabs are restored. Temporary notes are cleared on reload. Read-only sessions do not write these preferences to disk. Folders, projects and decrypted views are excluded. Project canvases are unaffected.
+
+Copy a source location with one-based line and column numbers and an exclusive end. Format JSON with two spaces. Text and Markdown views remember scroll positions. Compare with the preceding version while the view remains open, or compare a draft with disk. Highlighting requires complete ordinary text up to 512,000 UTF-16 units per side and excludes revealed private content.
+
+New text and Markdown files start empty. New canvas projects use the filename for the title and start in To do. Change details in project settings. New mind maps start with a single topic.
+
+Files includes mind maps. In Explorer, choose New file and then Mind map. Double-click a topic to edit it or drag to reorder or reparent it. Changes save automatically. Preview XMind, FreeMind and OPML directly. For Markdown, choose Mind map in General → Type mappings. Convert XMind, FreeMind or OPML to an editable copy to keep the original unchanged.
+
+Monaco handles code and UTF-8 text. Markdown, HTML and SVG offer source and preview modes. Read-only resources and decrypted originals cannot be edited. Other viewers cover images, browser-supported audio and video, PDFs, archives, fonts and selected design formats.
+
+Word, Excel, PowerPoint and PDF share the top toolbar and bottom status bar. Use the toolbar to zoom, navigate PDF pages or fit the page width. In Excel, switch worksheets and copy selections from the toolbar. The status bar shows the selected range, starting cell value and zoom level.
+
+DOCX uses docx-preview in a script-free frame with headers, footers, tables and page breaks. PPTX supports text, tables and embedded PNG and JPEG images. SheetJS reads XLSX in a worker. Scroll the virtual grid, switch worksheets, resize columns and select a range to copy formatted values. Merged cells and cached formula results are supported. Legacy binary Office files, macros, formula recalculation and exact pagination are unsupported.
+
+### Mermaid diagrams
+
+Use a fenced Mermaid block in Markdown or MDX. Open the diagram to zoom or export SVG.
+
+```mermaid
+flowchart LR
+  A[Receive order] --> B[Brew coffee] --> C[Collect drink]
+```
+
+[Architecture](../../../../docs/architecture.mx/en.md)

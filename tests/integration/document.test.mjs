@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { parseBoard, packBoard, template } from '../../plugins/document/src/model.ts'
+import { parseBoard, packBoard, template } from '../../plugins/canvas/src/model.ts'
 test('Stable column IDs take precedence over conflicting labels and completion flags', () => {
   const ids = ['todo', 'in-progress', 'done']
   const input = {
@@ -45,35 +45,47 @@ test('Fixed board columns preserve attachments and custom metadata', () => {
   assert.equal(parseBoard(board).cards[0].column, 'done')
   assert.throws(() => parseBoard({ ...board, columns: [] }))
   assert.throws(() => parseBoard([{ title: 'Tasks', stage: 2 }]), /invalid board/i)
-  assert.equal(template['index.json'].canvas.nodes[0].component, 'Program')
+  assert.deepEqual(template['index.json'].canvas.nodes, [])
 })
 
-import { documentEntries } from '../../plugins/document/src/document-entry.ts'
-test('MDX resolves exact, primary and default without crossing directory or protection boundaries', async () => {
-  const root = ['index.mdx', 'index-zh.mdx', 'index-zh-CN.mdx', 'index.jsx'].map((name) => ({
-    name,
-  }))
-  const get = async (options = {}, items = root) =>
-    (
-      await documentEntries(items, './index.mdx', { language: 'zh_CN', ...options }, () =>
-        assert.fail(),
-      )
-    ).resolved.entry
-  assert.equal(await get(), 'index-zh-CN.mdx')
-  assert.equal(await get({ language: 'zh-TW' }), 'index-zh.mdx')
-  assert.equal(await get({ language: 'fr' }), 'index.mdx')
-  assert.equal(await get({ followDocumentLanguage: false }), 'index.mdx')
-  assert.equal(await get({ documentEntry: 'index.jsx' }), 'index-zh-CN.mdx')
-  await assert.rejects(documentEntries(root, './index.jsx', {}, () => []))
-  assert.equal(
-    await get({ documentEntry: '../foo.mdx' }, [...root, { name: 'index-zh-cn.mdx' }]),
-    'index-zh.mdx',
-  )
-  assert.equal(
-    await get(
-      {},
-      root.map((f) => ({ ...f, guarded: f.name.includes('-') })),
-    ),
-    'index.mdx',
-  )
+import { mxEntries, isMx } from '../../plugins/multilingual/src/mx-entry.ts'
+import { filesystem } from '../../packages/services/files.mjs'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+test('CX stores only layout and board metadata without an implicit document', () => {
+  assert.deepEqual(Object.keys(template),['index.json'])
+  assert(!('entry' in template['index.json'].project))
+  assert.equal(template['index.json'].project.type,'canvas')
+})
+
+test('MX selects only direct readable language files with stable fallback', () => {
+  const files = ['zh-TW.md','zh-CN.mdx','en-US.md','README.txt'].map(name=>({name}))
+  files.push({name:'de.md',blocked:true},{name:'fr.md',guarded:true},{name:'ja.md',dir:true})
+  const get = (language,choice) => mxEntries(files,language,choice).current.file.name
+  assert.equal(get('zh_HK'),'zh-TW.md')
+  assert.equal(get('zh'),'zh-CN.mdx')
+  assert.equal(get('de'),'en-US.md')
+  assert.equal(get('zh','en-US.md'),'en-US.md')
+  assert.equal(get('zh','fr.md'),'zh-CN.mdx')
+  const locked = mxEntries([{ name: 'fr.md', guarded: true }], 'fr')
+  assert.equal(locked.current, undefined)
+  assert.deepEqual(locked.rows, [])
+  assert.deepEqual(locked.versions.map(row => row.tag.name), ['fr'])
+  assert.equal(mxEntries([], 'zh').current, undefined)
+  assert.equal(isMx({name:'x.mx',dir:false}),false)
+})
+
+test('CX rejects direct, renamed and transferred nested directories without blocking MX or plain files', t => {
+  const root = mkdtempSync(join(tmpdir(),'canvas-'))
+  t.after(()=>rmSync(root,{recursive:true,force:true}))
+  const files = filesystem({root,projectBoundaries:()=>['.cx']})
+  const add = path=>files.save({path,directory:true,text:''})
+  for (const path of ['A.cx','A.cx/docs','A.cx/docs/Notes.mx','dir','dir/B.cx']) add(path)
+  assert.throws(()=>add('A.cx/docs/B.CX'),/Nested/)
+  assert.throws(()=>files.rename({path:'A.cx/docs',name:'new.cx'}),/Nested/)
+  for (const move of [true,false]) assert.throws(()=>files.transfer({path:'dir',target:'A.cx/sub',move}),/Nested/)
+  files.save({path:'A.cx/ordinary.cx',text:'ordinary'})
+  assert.equal(files.read('A.cx/ordinary.cx').text,'ordinary')
 })

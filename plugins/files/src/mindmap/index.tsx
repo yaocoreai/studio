@@ -1,7 +1,7 @@
 import { lazy, Suspense, useContext } from 'react'
 import { Controls, entry, suffix } from './shared'
-import { Boxes } from 'lucide-react'
-import { definePlugin, type Item } from '@studio/sdk'
+import { GlyphBoxes as Boxes } from '@studio/ui'
+import { definePlugin, type Item } from '@studio/sdk/react'
 import { LoadingState } from '@studio/ui'
 
 const Editor = lazy(() => import('./editor'))

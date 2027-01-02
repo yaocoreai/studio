@@ -6,35 +6,38 @@ import { execFileSync } from 'node:child_process'
 export function createProduct(root, cli) {
   const assets = fileURLToPath(new URL('.', import.meta.url))
   cli('extension', 'create', 'shell', '--ui')
-  const path = join(root, 'shell/plugin.json')
-  const meta = JSON.parse(fs.readFileSync(path))
-  const dependency = { contract: 'catalog.lookup', version: 1 }
+  const pkgFile = join(root, 'shell/package.json')
+  const pkg = JSON.parse(fs.readFileSync(pkgFile))
+  const meta = pkg.studio
+  const dependency = { contract: 'backend.lookup', version: 1 }
   const schema = { input: { type: 'object', properties: {} }, output: { type: 'string' } }
   cli('extension', 'create', 'backend', '--ui')
-  const backend = join(root, 'backend/plugin.json')
-  fs.writeFileSync(
-    backend,
-    JSON.stringify({
-      ...JSON.parse(fs.readFileSync(backend)),
-      contributes: { slots: [{ slot: 'resource.views', id: 'reader', render: true }] },
+  const backend = join(root, 'backend/package.json')
+  const reader = JSON.parse(fs.readFileSync(backend))
+  Object.assign(reader.studio, {
+    contributes: { slots: [{ slot: 'resource.views', id: 'reader', render: true }] },
 
-      server: { commands: ['diagnose'] },
-      provides: [
-        { id: 'status', command: 'status', runtime: 'server', ...schema },
-        {
-          id: 'lookup',
-          command: 'lookup',
-          runtime: 'server',
-          implements: dependency.contract,
-          ...schema,
-        },
-      ],
-    }),
-  )
+    server: { commands: ['diagnose'] },
+    contracts: [{
+      id: dependency.contract, version: 1, kind: 'service', selection: 'single',
+      effect: 'pure', permissions: [], ...schema,
+    }],
+    provides: [
+      { id: 'status', command: 'status', runtime: 'server', ...schema },
+      {
+        id: 'lookup',
+        command: 'lookup',
+        runtime: 'server',
+        implements: dependency.contract,
+        ...schema,
+      },
+    ],
+  })
+  fs.writeFileSync(backend, JSON.stringify(reader))
   fs.writeFileSync(
     join(root, 'backend/index.tsx'),
     `
-    import {useCommand,requestProvider} from '@studio/sdk'
+    import {useCommand,requestProvider} from '@studio/sdk/react'
     import {useEffect,useState} from 'react'
     function Reader({item}:{item:{sourceBlob:Blob}}){
       const [value,set]=useState('')
@@ -48,11 +51,10 @@ export function createProduct(root, cli) {
   )
   fs.copyFileSync(join(assets, 'server.mjs'), join(root, 'backend/server.mjs'))
   cli('extension', 'create', 'welcome', '--standalone')
-  const welcome = join(root, 'welcome/plugin.json')
-  fs.writeFileSync(
-    welcome,
-    JSON.stringify({ ...JSON.parse(fs.readFileSync(welcome)), view: 'welcome.html' }),
-  )
+  const welcome = join(root, 'welcome/package.json')
+  const page = JSON.parse(fs.readFileSync(welcome))
+  page.studio.view = 'welcome.html'
+  fs.writeFileSync(welcome, JSON.stringify(page))
   fs.writeFileSync(join(root, 'welcome/welcome.html'), '<h1>Welcome</h1>')
   meta.contributes.keybindings = [
     { id: 'shell.help', title: 'Keyboard help', keys: 'F4', scope: 'global' },
@@ -67,15 +69,12 @@ export function createProduct(root, cli) {
     join(root, 'shell/skill/SKILL.md'),
     'Read [model guide](./model.md) for 3D previews.',
   )
-  fs.writeFileSync(join(root, 'shell/skill/model.md'), 'Open Model.ax/index.mdx')
+  fs.writeFileSync(join(root, 'shell/skill/model.md'), 'Open Model.cx/index.mdx')
   meta.assets = { 'preview.js': { entry: 'preview.ts' } }
   fs.writeFileSync(join(root, 'shell/preview.ts'), 'export {}')
-  const pkgFile = join(root, 'shell/package.json')
-  const pkg = JSON.parse(fs.readFileSync(pkgFile))
   delete pkg.devDependencies.esbuild
   pkg.dependencies = { esbuild: '0.28.2', '@mdx-js/mdx': '^3.1.1' }
   pkg.studio.serverFiles = ['compiler.mjs']
-  fs.writeFileSync(pkgFile, JSON.stringify(pkg))
   fs.writeFileSync(join(root, 'shell/server.mjs'), "export {activate} from './compiler.mjs'")
   fs.copyFileSync(join(assets, 'compiler.mjs'), join(root, 'shell/compiler.mjs'))
   meta.host = 'host.mjs'
@@ -83,7 +82,7 @@ export function createProduct(root, cli) {
   meta.provides = [{ id: 'summary', command: 'summary', expose: ['cli'], ...schema }]
   fs.writeFileSync(
     join(root, 'shell/host.mjs'),
-    "export async function execute(req,ctx){return ctx.services.call({contract:'catalog.lookup',version:1},{})}",
+    "export async function execute(req,ctx){return ctx.services.call({contract:'backend.lookup',version:1},{})}",
   )
   meta.permissions = ['read', 'write']
   meta.services = ['resource']
@@ -95,7 +94,7 @@ export function createProduct(root, cli) {
     render: true,
     condition: { 'item.guarded': true },
   })
-  fs.writeFileSync(path, JSON.stringify(meta))
+  fs.writeFileSync(pkgFile, JSON.stringify(pkg))
   fs.copyFileSync(join(assets, 'index.tsx'), join(root, 'shell/index.tsx'))
   fs.writeFileSync(
     join(root, 'distribution.json'),

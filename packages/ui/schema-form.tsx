@@ -9,7 +9,7 @@ import {
   Button,
   Switch,
 } from './index'
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 import { fieldState, formValues } from '../contracts/forms.mjs'
 import type { ReactNode } from 'react'
 type Values = Record<string, any>

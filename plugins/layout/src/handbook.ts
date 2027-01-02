@@ -10,6 +10,16 @@ export function handbook(l: (key: string, fallback?: string) => string) {
         'studio -w ./demo\nstudio doctor -w ./demo',
       ],
       [
+        l('Browser and desktop clients'),
+        l('Open a directory in the browser with stu . or start the selected desktop client with stu client start. Launcher remembers its own folders. Use project scripts or a project CLI to launch tools.'),
+        'stu client list\nstu client start',
+      ],
+      [
+        l('Contracts and providers'),
+        l('Inspect the contract and its active providers before binding an implementation. A contract package can publish definitions without implementing them. A binding still requires permission.'),
+        'stu .  # 1\n# 2 (same directory)\nstu status --all\nstu contract info resource.open\nstu contract providers resource.open',
+      ],
+      [
         l('Environments and extensions'),
         l(
           'Default startup merges personal and root project extensions. A local ID shadows the global copy even when disabled or pending approval. Select only one explicit environment. Extensions can include AI guides.',
@@ -28,25 +38,19 @@ export function handbook(l: (key: string, fallback?: string) => string) {
         l(
           'Set separate defaults for files and folders with the same extension. Select a project type under New file to initialize a template. Open as folder only browses the contents.',
         ),
-        'const kind = resourceKind(useStudio(), item)\n\n{"match":{"dir":false,"extensions":[".ax"]}}\n{"match":{"dir":true,"extensions":[".ax"]}}',
+        'const kind = resourceKind(useStudio(), item)\n\n{"match":{"dir":false,"extensions":[".cx"]}}\n{"match":{"dir":true,"extensions":[".cx"]}}',
       ],
       [
         l('Multilingual documents'),
-        l(
-          'The Interactive Documents plugin uses index.mdx as the English default. Add index-zh.mdx beside it. Follow interface language is on by default in plugin settings. The plugin tries the full locale, then the language, then the default entry. Edits go to the displayed file.',
-        ),
-        l(
-          'Turn off language matching to use the base entry. The canvas waits for pending edits to save before switching. Explicitly opened files keep their paths.',
-        ),
-        'studio docs service document.list-document-languages --json',
-        'studio docs service document.resolve-document-entry --json',
+        l('CX restores the canvas position and zoom and includes a task board. CX can contain MX directories but cannot contain another CX. Store one Markdown or MDX file per language in MX.'),
+        'Manual.mx/ → en.md · zh-CN.md · ja.mdx\nstudio extension resolve Manual.mx --json',
       ],
       [
-        l('Project and task status'),
+        l('Board tasks'),
         l(
-          'New file, project settings and cards share the project.status field in index.json. The board has three fixed columns. New tasks start in To do. Moving a task to In progress or Done leaves the project status unchanged.',
+          'CX shows open tasks on the dashboard. Select the canvas name to open the canvas, the title to locate a card, or the status to move it. Completed tasks leave the list.',
         ),
-        'studio docs service document.get-project-status --json',
+        'studio docs service canvas.get-board --json',
       ],
       [
         l('Resource creation and conversion'),
@@ -160,7 +164,7 @@ export function handbook(l: (key: string, fallback?: string) => string) {
       [
         l('Create a project plugin'),
         l(
-          'Use Node.js 24+. Edit plugin.json and index.tsx in a separate source folder. The template creates and opens directory projects through project.types, project.templates and resource.views. Match manifest order in definePlugin.',
+          'Use Node.js 24+. Edit the studio field in package.json and index.tsx in a separate source folder. The template creates and opens directory projects through project.types, project.templates and resource.views. Match manifest order in definePlugin.',
         ),
         'studio extension create outline --project\ncd outline\nnpm install\nnpm run typecheck\nstudio extension build .',
       ],
@@ -188,26 +192,26 @@ export function handbook(l: (key: string, fallback?: string) => string) {
       [
         l('Plugin authorization'),
         l('Ask for separate grants to encrypt and decrypt plugin data. Locking revokes access.'),
-        '{"permissions":["privacy.authorize.run","privacy.encrypt.run"],"consumes":["privacy.prepare-grant","privacy.approve-grant","privacy.encrypt"]}\nconst auth = useAuthorization()\nconst encryption = useEncryption()\nconst protect = async () => {\n  if (await auth.request("encrypt")) return encryption.encrypt({ draft: true })\n}',
+        '{"permissions":["privacy.authorize.run","privacy.encrypt.run"],"consumes":[{"contract":"privacy.prepare-grant","version":1},{"contract":"privacy.approve-grant","version":1},{"contract":"privacy.encrypt","version":1}]}\nconst auth = useAuthorization()\nconst encryption = useEncryption()\nconst protect = async () => {\n  if (await auth.request("encrypt")) return encryption.encrypt({ draft: true })\n}',
       ],
       [
         l('Private plugin storage'),
         l('Access private plugin settings, disposable cache or durable data without filesystem paths.'),
-        '{"services":["pluginStorage"],"permissions":["plugin.storage.read","plugin.storage.write"]}\nconst prefs = pluginStorage(useStudio(), "config")\nconst save = async () => {\n  const old = await prefs.read("theme")\n  await prefs.write("theme", "dark", old?.revision ?? null)\n}',
+        '{"services":["pluginStorage"]}\nconst prefs = pluginStorage(useStudio(), "config")\nconst save = async () => {\n  const old = await prefs.read("theme")\n  await prefs.write("theme", "dark", old?.revision ?? null)\n}',
       ],
       [
         l('Preview and local deployment'),
         l(
           'Run in the target explorer. Use --global for personal deployment or --local for a project. Failed builds keep the last good version. Dirty edits defer reload. Review changed grants. Uninstall retains separate sources.',
         ),
-        'studio extension dev ./outline --global --dry-run\nstudio extension dev ./outline --global --yes\nstudio extension deploy ./outline --local --dry-run\nstudio extension deploy ./outline --local --yes\nstudio extension rollback outline --local --dry-run',
+        'cd ..\nstudio extension dev ./outline --global --dry-run\nstudio extension deploy ./outline --local --dry-run\nstudio extension rollback outline --local --dry-run',
       ],
       [
         l('Pack, publish and roll back'),
         l(
-          'Check the package name, manifest versions and files. Test the archive in isolation before publishing to a confirmed registry. Review plans before updating or removing.',
+          'Check the package name, package version and files. Test the archive in isolation before publishing to a confirmed registry. Review plans before updating or removing.',
         ),
-        'studio extension verify .\nstudio extension pack .\nstudio extension install ./outline-1.0.0.tgz --global\nnpm publish --access public\nstudio extension update outline --global --dry-run\nstudio extension uninstall outline --global --dry-run',
+        'cd outline\nstudio extension verify .\nstudio extension pack .\nstudio extension install ./outline-1.0.0.tgz --global --dry-run\nnpm publish ./outline-1.0.0.tgz --access public --dry-run\nstudio extension update outline --global --dry-run\nstudio extension uninstall outline --global --dry-run',
       ],
     ],
     [

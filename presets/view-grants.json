@@ -1,33 +1,25 @@
 {
   "layout": [
-    "native.approve",
     "install.approve",
     "state.read",
     "state.write",
     "commands.send",
     "commands.receive",
-    "activity.send",
-    "resource.links",
-    "clipboard.write",
-    "shortcuts.hints"
+    "activity.send"
   ],
   "dashboard": [
     "state.read",
     "state.write",
     "commands.send",
     "commands.receive",
-    "activity.send",
-    "resource.links",
-    "clipboard.write"
+    "activity.send"
   ],
   "explorer": [
     "state.read",
     "state.write",
     "commands.send",
     "commands.receive",
-    "activity.send",
-    "resource.links",
-    "clipboard.write"
+    "activity.send"
   ],
   "privacy": [
     "state.read",
@@ -35,9 +27,6 @@
     "commands.send",
     "commands.receive",
     "activity.send",
-    "resource.links",
-    "clipboard.write",
-    "activity.receive",
     "protection.filter"
   ],
   "files": [
@@ -46,27 +35,27 @@
     "commands.send",
     "commands.receive",
     "activity.send",
-    "resource.links",
-    "clipboard.write",
     "protection.viewer"
   ],
-  "git": ["clipboard.write"],
-  "ux": [
+  "canvas": [
     "state.read",
     "state.write",
     "commands.send",
     "commands.receive",
-    "activity.send",
-    "resource.links",
-    "clipboard.write"
+    "activity.send"
   ],
-  "document": [
+  "mdx": [
     "state.read",
     "state.write",
     "commands.send",
     "commands.receive",
-    "activity.send",
-    "resource.links",
-    "clipboard.write"
+    "activity.send"
+  ],
+  "multilingual": [
+    "state.read",
+    "state.write",
+    "commands.send",
+    "commands.receive",
+    "activity.send"
   ]
 }

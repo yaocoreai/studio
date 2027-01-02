@@ -1,0 +1,489 @@
+# Studio 使用与开发指南
+
+桌面安装包内置 Node.js，无需另装 Node.js 或 npm。macOS 打开 DMG，将 Studio Desktop 拖到「应用程序」。Windows 运行 EXE 后从开始菜单启动。Debian 或 Ubuntu 用软件安装器打开 DEB，从应用菜单启动。卸载独立版请用系统应用管理工具，macOS 可移除应用。
+
+已有 CLI 时，按需用 `studio launcher install` 安装个人快捷方式，使用 `studio launcher status --json` 检查，使用 `studio launcher uninstall` 移除。Windows 使用开始菜单，Linux 使用 XDG 应用菜单。窗口模式在 Windows 上查找 Edge 或 Chrome，在 Linux 上查找 Chromium、Chrome 或 Edge，找不到时使用默认浏览器。可用 `--browser` 指定默认浏览器。Linux 需要 xdg-utils 和 Zenity 或 KDialog。系统协议注册仅支持 macOS。
+
+[架构与入口](../architecture.mx/zh-CN.md)
+
+在桌面启动器中，一个项目对应一个本地目录。点击资源管理器侧栏顶部的项目名或下拉箭头，可以切换项目或添加已有目录。项目超过六个时显示搜索框。「管理项目」直接打开设置中的「桌面启动器」。修改显示名和移除列表记录都不会改动磁盘目录。右键点击文件树空白处可对根目录执行文件操作。
+
+CX 目录打开后直接进入无限画布，可切换任务看板。首次适配节点范围，再次打开恢复上次位置和缩放。禁止在 CX 内嵌套 CX，包括隔着普通子目录的情况。画布布局和任务共用一份。用 File 节点加载 MX，将 `props.src` 指向 `./Manual.mx`。
+
+在 `Manual.mx/` 中按语言保存普通文件，如 `zh-CN.md`、`en.mdx`。直接编辑文件，使用相对链接，无需配置文件或指定资源目录。优先使用本地手动选择，其次匹配界面语言、同语言同书写体系，最后按文件名选择首个可读的语言文档。CX 和 MX 只识别目录。
+
+[返回 Studio](../../README-zh.md) · [English](en.mdx) · [插件开发手册](../plugin-development.mx/zh-CN.mdx)
+
+
+在资源树中右键选择「复制地址」或「属性」。按住 ⌘ 或 Ctrl 点选多个资源，再选择「复制 AI 操作指令」。剪贴板每行一个 Studio 地址，末尾只附一次 `studio extension skill studio`。已保存的文本可复制选区地址，例如 `studio://file/dev/game/main.ts#L25-L48`。文档工程的扩展 ID 为 `document`，使用 `studio extension skill canvas` 查询指南。
+
+本地文件优先按范围读取。`#L25` 表示单行，`#L25-L48` 包含首尾两行，`#L25C5-L48C12` 使用从 1 开始的 UTF-16 列号，结束位置不包含在内。执行 `studio file read URI --json`，先核对选区。仅在用户要求修改时，将替换内容通过标准输入传给 `studio file write URI --revision TOKEN`，保留完全相同的带引号 URI 和读取返回的版本。空输入删除选区，精确替换用 printf 避免多余换行。冲突后重新读取，拒绝时不得去掉片段改写全文件。其他扩展自行解释片段。
+
+## 快速开始
+
+用 `stu .` 浏览当前目录，用 `stu client start` 启动所选个人客户端。用 `stu client list` 查看客户端，用 `stu client use ID` 选择。官方 Launcher 单独保存目录。用 `stu launcher list` 查已保存目录，用 `stu status --all --json` 查运行中的会话。用 `stu run NAME` 执行项目脚本。 用 `stu .` 打开目录，在同目录运行 `stu proxy list`。用 `npm run dev` 单独启动服务。预览优先使用项目依赖，不自动安装。
+
+项目包在 package.json 的 studio.plugins 中声明，用 `stu list --json` 核对。部署项目扩展时运行 `stu extension create ID --local --json`，按返回的 source 路径编辑。部署状态由 CLI 保存在用户目录。原生客户端只能按用户范围注册。执行前审核原生代码，客户端授权用 `stu client revoke ID` 撤销，目录信任用 `stu trust revoke .` 撤销。
+
+在 macOS、Windows 和 Linux 的 x64、arm64 平台上，npm 随 Studio 安装预编译的加密数据库驱动，无需另装数据库、Python 或编译器。媒体复核使用浏览器编解码能力。可选的 AI 复核与翻译需要用户指定的模型服务。远程访问建议使用 HTTPS，发送前请核对目标地址。
+
+需要 Node.js 24 或更高版本。在终端中安装并打开项目，将示例路径换成实际目录。
+
+```sh
+npm install -g @yaocoreai/studio
+cd "/路径/我的项目"
+studio .
+```
+
+Studio 会打印目录、环境路径和本地访问地址，并自动打开浏览器。用 `Ctrl+C` 停止当前终端启动的服务。
+
+首次可写启动时，如果项目没有托管环境，Studio 会在用户目录初始化 `~/.studio/`。普通启动不会在项目中创建 `.studio/`、`.agents/` 或 `AGENTS.md`，也不会改写 `package.json`。
+
+<table>
+  <thead>
+    <tr><th>想做什么</th><th>命令</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>打开另一个已有目录</td><td>`studio -w "/路径/另一个项目"`</td></tr>
+    <tr><td>只读浏览</td><td>`studio . --readonly`</td></tr>
+    <tr><td>指定端口，手动打开浏览器</td><td>`studio . -p 5287 --no-open`</td></tr>
+    <tr><td>查看当前目录、环境和扩展</td><td>`studio doctor`</td></tr>
+    <tr><td>查看版本和命令帮助</td><td>`studio --version`、`studio --help`</td></tr>
+  </tbody>
+</table>
+
+团队也可以在已有 npm 项目中执行 `npm install -D @yaocoreai/studio`，然后用 `npx studio .` 启动。项目依赖决定程序版本，目录和扩展环境仍按下述规则选择。
+
+### 界面语言
+
+Studio 默认跟随系统语言，支持英语、简体中文、日语、韩语和德语，未匹配时回退到英语。打开 **Settings → Appearance → Language**（设置 → 外观 → 语言）即可切换，无需另装语言包。
+
+语言偏好保存在用户目录 `~/.studio/config.json` 的 `language` 字段中。重启、切换目录或使用局部环境时沿用同一选择。只读模式或没有用户配置写入权限时，语言切换仅在当前服务运行期间有效。语言切换不会改写文档内容、文件名或项目数据。
+
+## 工作台与扩展
+
+项目切换菜单可跨越侧栏边界。多层弹窗中按 Esc 先关闭最上层可取消的窗口。
+
+在 **设置 → 外观 → 轻提示位置** 中选择顶部居中（默认）、右上角或右下角。普通消息显示 3.5 秒，错误消息显示 6.5 秒，也可以点关闭按钮提前收起。重复出现的相同提示不会重新计时。
+
+默认组合包含 `layout`、`dashboard`、`explorer`、`authorization`、`privacy-contract`、`resource-contract`、`privacy`、`files`、`web-contract`、`service-contract`、`proxy`、`web-preview`、`canvas`、`multilingual`、`mdx`、`git`、`sitenera`、`local-fs`、`language-de`、`language-en`、`language-ja`、`language-ko`、`language-zh-cn`、`theme-zinc`。Core 提供文件服务、快捷键派发、权限校验和根插槽 `shell.root`。布局挂载界面，资源管理器展示目录树。移除布局后仍可使用后台服务和 CLI。官方与第三方扩展共用公开契约，实际权限取决于声明、授权和发行配置。
+
+在项目的 `package.json` 中用 `studio.plugins` 声明来源。运行 `studio install` 安装已声明的依赖，用 `studio list --json` 核对当前目录可用的插件。全局来源保存在 `~/.studio/package.json`，项目声明优先。
+
+构建和开发日志默认使用英文。运行 `npm run dev` 或 `studio .`，在资源管理器中打开 `.git`。在可写文件夹中，内置「Git 版本控制」插件直接可用。可在「设置 → Git 版本控制」中撤销或恢复工作进程的执行权限。
+
+工作区和暂存区各有全选框。未勾选时可全部暂存或全部取消暂存，勾选后只处理所选文件。按住 Shift 点击复选框可连续选择。暂存没有单文件大小上限，支持普通二进制文件和删除记录。大文件分块校验。文件被保护或版本失效时，整批不更新索引。
+
+暂存和取消暂存没有固定超时。进度显示当前阶段、文件数和大文件校验字节数。写入索引前可取消整批操作，保留原有暂存内容。写入开始后请等待完成。
+
+拉取、获取、推送和首次发布没有工作台超时限制。传输时可取消，进度按 Git 报告显示阶段、对象数、传输量和速度。拉取进入工作区写入阶段后请等待完成。取消不会撤销已更新的远程跟踪引用或远端提交，推送中断后请先获取并核对。
+
+提交、切换分支、合并和分支或标签管理操作也没有固定超时。进度显示当前阶段，Git 报告文件计数时会显示已处理数量。可在检查或准备阶段取消，提交信息和对话框输入会保留。开始写入索引、引用或工作区后，请等待 Git 完成。
+
+自动刷新、提交历史、提交详情、差异预览、分支与标签及储藏查询没有固定超时。较慢的查询显示当前阶段和已完成的步骤数。取消后保留已加载的结果并暂停自动刷新。点击“刷新”或切换视图即可恢复。
+
+更改、提交历史、分支与标签、储藏、长提交说明、提交文件和差异随滚动自动加载。列表和差异只渲染视口附近的行，回滚时复用已加载的数据。历史与引用搜索覆盖未加载的结果。组复选框选择已加载的文件，滚动时保留勾选状态。没有勾选时，全部暂存和全部取消暂存处理整个组。差异先对完整文本进行过滤，再按行和文本长度分页，超长行会分段显示。大文件比较仍需足够的本地内存。
+
+Git 版本控制插件在深浅主题下使用图标和文字区分进行中、成功、警告、失败、取消和暂停。历史中的上下箭头表示当前分支相对上游待推送和待拉取的提交。
+
+资源管理器按需打开标签。普通标签保留视图和缓存直到关闭。切换标签不会按数量或时间淘汰视图。变更或权限调整使相关缓存失效，受保护内容不参与复用。
+
+首次进入 `.git` 时读取仓库。macOS 和 Windows 上，保留的本地视图通过系统目录通知标记缓存失效。隐藏期间不执行 Git 查询，返回时未收到变更的列表页直接复用缓存。监听不可用、中断或视图被回收后重新读取。可见时按变更和 Git 操作自动刷新，也可手动刷新。资源管理器不显示变更标记。
+
+在提交详情中复制提交号，或从该提交创建分支和轻量标签。分支与标签页可复制名称、重命名本地分支，以及确认后删除已合并的非当前本地分支或本地标签。不会修改远程引用。
+
+`npm run dev` 在终端输出本地地址，默认不打开浏览器。按 Ctrl+C 停止服务。关闭浏览器标签页会保留终端开发服务。npm 意外退出时，启动器会停止本次构建和服务子进程。源码变更通过文件系统通知检测，每 30 秒补查一次。通知不可用时回退到轮询。
+
+在「设置 → 扩展 → 布局 → 导航」选择启动页面。各扩展设置底部的「开发者」分组先列「开发者接口」，再列「AI 操作指南」。只有已启用且附带指南的扩展显示第二项。查看指南不会修改项目。到「设置 → 通用 → 工作台」预览和选择写入 `AGENTS.md` 的内容。
+
+CLI 命令默认输出可读英文。程序化解析命令结果时（含预演）添加 `--json`。指南正文和文件内容保留原有语言，MCP 使用 JSON-RPC。
+
+用 `studio extension list --json` 发现扩展，用 `studio extension resolve TARGET --json` 查询资源归属，用 `studio extension skill ID` 阅读指南。独立扩展用 `studio extension create vendor --ui` 创建，安装依赖后用 `studio extension build vendor` 构建。环境内的源码预览和部署使用 `studio extension dev` 和 `studio extension deploy`，发行组合使用 `studio distribution build`。
+
+## 目录与环境
+
+Studio 直接使用操作系统文件系统。运行 `studio` 查看帮助，`studio .` 打开当前目录，`studio ./report.md` 打开文件。绝对路径与对应的 `studio://file` 地址指向同一对象。当前目录只用于解析相对路径，允许访问目录外的绝对路径。单文件以父目录为解析基准，不加载父目录的项目环境。空窗口没有相对路径基准。权限、隐私过滤、只读和版本检查对所有路径生效。
+
+**环境**保存扩展、配置与目录状态。下表中的 `./` 指所选启动目录。
+
+启动目录和部署环境分别选择。普通可写启动会从当前目录及用户包的 `studio.plugins` 加载来源。仅声明项目包不会创建部署环境。只读、单文件、预览、签名产品和显式指定环境目录的启动会跳过该项目包加载流程。
+
+- `stu .` 默认选择用户环境。规范化目录对应的受管部署锁存在时，CLI 选择 `~/.studio/projects/<hash>/`，局部部署缺少的扩展由全局补充。已禁用或待审核的局部条目仍会遮蔽同名全局条目。
+- `stu . --global` 仅使用用户环境。`stu . --home PATH` 选择指定环境。`--local` 用于扩展管理和开发。三种范围选项互斥。
+- 开发源码位于所选环境的 `plugins/` 目录。CLI 维护 `extensions.lock.json` 和内容存储。npm 依赖使用 `package-lock.json`。浏览器状态按目录保存，客户端状态进一步按客户端 ID 和 profile 隔离。
+- 可选的发现指引写入项目的 `AGENTS.md`，写入前需确认。不要将本机信任记录、客户端偏好或隐私库密钥提交到项目。
+
+**隐私库独立于环境选择。** 同一系统用户只使用 `~/.studio/privacy/vault/`，新库密钥由服务端在 `~/.studio/keys/` 管理。每个窗口的解锁会话独立。用户解锁不会将解密权限授予 AI、技能或第三方插件。详见[文件与隐私说明](../features.mx/zh-CN.mdx#隐私)。
+
+## 在运行中的工作台展示文件
+
+在启动目录执行 `studio status --json`，再执行 `studio open --json "文档/报告.md" "图片/"`。可用 `-w 目录` 指定根目录，多个实例用 `-p 端口` 选择。缺少服务或浏览器时，open 会尝试自动启动。最后一个有效目标成为当前标签。回执确认标签状态，无法保证预览已渲染。升级后请重启服务，加载新命令和[工作台操作技能](../../packages/cli/guides/workbench.zh.md).
+
+重复执行 `studio .` 或 `npm run dev` 会复用兼容的工作目录服务，输出地址后退出。开发服务和普通启动相互独立。用 `studio status --all --json` 列出实例，用 `-p PORT` 选择实例，或用 `-w DIR` 指定工作目录。只读模式、显式环境和端口会限制复用。单文件启动保持独立。
+
+用 Codex 调试时，执行 `studio open "docs/report.md" --no-open --json`，在内置浏览器打开 `resources[0].url` 并检查实际渲染。顶层 `url` 是工作目录地址。命令可自动启动缺失的服务，不唤起系统浏览器，也不切换已有标签页。链接就绪只说明路径通过校验。链接仅在当前本机实例有效，重启或缓存淘汰后需重新获取，访问时会重新检查权限。省略 `--no-open` 可在工作台中打开或聚焦文件。
+
+## AI 自动发现
+
+交互式运行 `studio .` 时，终端预览工作台指引。输入 Y 追加，输入 N 后在本机记住该目录的拒绝选择。已有 AI 会话需要重新加载项目指令。脚本、预览、只读、空窗口和单文件跳过终端询问。终端和工作台设置共享选择。主动提示可选。用 `studio extension list --skills --json` 查询技能摘要，用 `studio extension resolve TARGET --json` 解析文件地址或路径。即使返回了所属工程，也要保留原始选区。
+
+先用 `studio extension list --sources --json` 查找已有项目插件。`studio extension create inspector`、`studio extension dev inspector` 和 `studio extension deploy inspector` 默认指向当前项目。个人插件加 `--global`，独立包的 create 和 dev 加 `--standalone`。修改生成的 skill/SKILL.md，在返回的源码目录内审核并安装依赖。团队共享源码和依赖锁文件，审查后用 `npm ci` 安装。预览和部署可先用 `--dry-run` 查看计划，再交互确认。自动化需审核后显式使用 `--yes`。停止预览后部署，已打开的目录会加载更新。用 `studio extension info inspector --local --json` 和 `studio extension skill inspector` 验证。
+
+首次以可写方式在界面打开目录时，Studio 询问是否添加工作台指南。预览后确认才会写入当前目录的 `AGENTS.md`。拒绝只记录在本机。在「设置 → 通用 → 工作台」查看实际注入内容，独立开关工作台指南与各扩展主动技能。只有同时声明 `skill` 和 `proactiveSkill: true` 的插件才会出现在「AI 技能」中。各启用扩展的设置仍提供操作指南和子指南。主动技能默认关闭，开启后只加入用途摘要和查询命令。关闭全部会移除托管区，保留区外原文。请手动修复残缺标记。未接入也能查询受信任且启用的扩展指南，或在资源管理器复制 Studio 地址和 AI 操作指令。
+
+```sh
+studio extension list --json
+studio extension skill studio
+studio extension skill studio/development.md
+studio extension skill studio/skill.md
+studio extension skill canvas
+studio extension skill canvas/references/views.md
+```
+
+## 快捷键与命令面板
+
+主、备用快捷键默认同时生效。按下并松开 `Alt+J`（macOS 为 `⌥J`），再按 `F` 查找文件、`P` 打开命令面板、`S` 打开设置。前缀提示只列出当前可用的后续按键。按 Esc、切换焦点或超时（默认 2 秒）取消。默认前缀在文本输入时让给编辑器。
+
+可独立开关两列，在任一列录制单键组合或连续按键，修改前缀与等待时间，或测试宿主是否向 Studio 传递按键。前缀优先于同键单次操作。插件清单用 `primary` 或 `keys` 声明主键，`secondary` 声明备用键。连续按键写成 `Leader` 加空格和后续按键，处理函数只注册一次。
+
+在工作台按 `Mod+P` 快速打开文件，输入文件名或路径，用方向键选择、Enter 打开、Escape 取消。空输入显示最近访问。`Mod+Shift+F` 也搜索目录。两者都只匹配名称和路径，不搜索正文。`Mod+Shift+P` 或 `Mod+K` 打开命令面板，可搜索当前已挂载的全局命令和来源视图命令。`Mod` 在 macOS 上通常是 ⌘，在其他平台上是 Ctrl。浏览器和系统可能保留部分快捷键。
+
+进入「设置 → 快捷键」搜索插件、命令或组合键。点击键位即可录制。修改默认保存到当前环境，若该键已有项目覆盖，则仅修改该项目的覆盖。录制时按退格键清除绑定，按 Shift+退格键移除当前层级的覆盖，按 Esc 取消。项目覆盖优先于环境设置，然后使用清单默认值。当前视图优先，同作用域按覆盖层级、官方优先、ID 排序，冲突只执行一个。只读环境的改动不持久化。
+
+插件在 `package.json` 的 `contributes` 下添加以下字段。全局处理器挂在常驻的 `layout.overlay` 视图，局部处理器挂在对应视图。ID 使用自己的插件前缀。
+
+```json
+{"keybindings":[{"id":"notes.find","title":"Find notes","primary":"Mod+Shift+J","secondary":"Leader J","scope":"global"}]}
+```
+
+```tsx
+import { useKeybinding, useShortcutLabel } from '@studio/sdk/react'
+
+function useNotesShortcut(open: () => void) {
+  useKeybinding('notes.find', open)
+  return useShortcutLabel('notes.find')
+}
+```
+
+```sh
+studio docs keybindings --json
+studio docs keybindings explorer --json
+studio docs sdk useKeybinding --json
+studio docs ui QuickList --json
+```
+
+## 帮助与开发者接口
+
+在「设置 → 通用 → 帮助文档」离线浏览指引、框架、插件和 AI 操作指南。可跨章节搜索、复制代码。在插件设置底部展开「开发者接口」，查看声明、来源和状态。构建时从发布的类型声明生成 SDK 与 UI 索引，安装插件后按清单自动汇总接口。
+
+```sh
+studio docs sdk usePluginSettings --json
+studio docs ui Button --json
+studio docs slots
+studio docs interfaces explorer --json
+studio docs services files
+studio docs commands explorer
+studio docs settings outline
+```
+
+上例最后一条需要安装示例插件 outline。提供方通过 `exposes.slots` 说明扩展点，在视图中渲染 `Slot`。使用方在 `contributes.slots` 注册贡献。`services` 申请宿主操作，`provides` 提供跨插件服务。下面是调用方的清单片段和 Hook。实际调用前检查提供方状态，处理未授权、停用和参数错误。
+
+```json
+{
+  "consumes": ["explorer.validate-name"],
+  "consumesSettings": ["outline.showTitle:read"]
+}
+```
+
+```tsx
+import { useExtensionCatalog, useExtensionServices, usePluginSettings } from '@studio/sdk/react'
+
+function useOutlineTools() {
+  const catalog = useExtensionCatalog()
+  const services = useExtensionServices()
+  const prefs = usePluginSettings('outline')
+  return {
+    available: catalog.plugin('outline')?.active,
+    checkName: (name: string) => services.call('explorer.validate-name', name),
+    readTitleFlag: () => prefs.get('showTitle')
+  }
+}
+```
+
+公开设置按环境保存。模板中 `showTitle` 控制标题，跨插件写入需要另行声明 `outline.showTitle:write`。禁止公开密钥、原文或临时授权。详见[公开契约](../runtime.mx/zh-CN.mdx#公开接口目录)。
+
+### 跨 iframe 全局弹窗
+
+普通插件直接使用 SDK，无需手动传递消息。跨层菜单、独立应用接入和权限示例见[跨视图弹出层](../plugin-development.mx/zh-CN.mdx#跨视图弹出层)。Web Preview 允许轻提示、选项和锚点提示。Sitenera 只为本地主题预览开放选项和锚点提示。两者均不开放确认或文件访问。
+
+将以下字段合并到 `package.json`。在深层视图中，从 `@studio/ui` 导入 `GlobalPrompt`，点击后挂载，在 `onConfirm`、`onCancel` 和 `onError` 中卸载。布局显示宿主核实的插件 ID。
+
+```json
+{
+  "studio": { "consumes": ["layout.show-prompt"] }
+}
+```
+
+示例使用默认布局。替换布局时，在 `studio.consumes` 声明实际操作 ID 或带版本的操作契约，再传给 `GlobalPrompt.action` 或 `ViewerSwitcher.settingsAction`。提供方用带插件前缀的命令名挂载 `PromptHost`。
+
+```tsx
+import { useState } from 'react'
+import { Button, GlobalPrompt } from '@studio/ui'
+
+export function RenamePreview() {
+  const [open, setOpen] = useState(false)
+  const [name, setName] = useState('Draft')
+  const [error, setError] = useState('')
+  return <>
+    <Button onClick={() => { setError(''); setOpen(true) }}>{name}</Button>
+    {error && <p role="alert">{error}</p>}
+    {open && <GlobalPrompt title="Rename draft" confirm="Apply"
+      input={{ label: 'Name', placeholder: 'Draft name', value: name }}
+      onConfirm={({ value }) => { setOpen(false); setName(value) }}
+      onCancel={() => setOpen(false)}
+      onError={e => { setOpen(false); setError(e.message) }} />}
+  </>
+}
+```
+
+也可用 `@studio/sdk/react` 的 `useExtensionActions().run` 调用 `layout.show-prompt`。在组件顶层取得 actions，点击后调用 run。结果包含 `confirmed`、`value` 和 `choice`。取消时 confirmed 为 false，未声明依赖时宿主拒绝请求。确认不授予写入权限。每个插件同时只能有一个请求，默认 60 秒超时。不要传递密码、令牌或受保护原文。用 `studio docs action layout.show-prompt --json` 查看契约。
+
+### 深层视图中的复杂表单
+
+条件字段、联动校验和多步骤编辑使用插件自己的 `layout.overlay`。在清单里给浮层贡献设置 `surface: "overlay"` 和 `render: true`。在 `provides` 声明 `kind: "action"`、`runtime: "view"`、`visibility: "private"`，让 `id` 和 `command` 同名，并声明对象类型的 `input`、`output`。
+
+深层视图通过 `useOverlayLauncher` 发起请求。浮层视图以同一完整 ID 调用 `useOverlayForm`，有请求时渲染 `@studio/ui` 的 `Modal` 与 `DialogActions`。校验失败保留草稿，成功后调用 `request.submit(result)`。取消或关闭时调用 `request.cancel()`，发起方收到 `null`。异步任务监听 `request.signal`。
+
+**保存自定义表单**
+
+- **插件配置**。在 `exposes.settings` 声明 `profile` 为 `string`、`readwrite`，默认空串。用 `const prefs = usePluginSettings('probe')` 和 `await prefs.snapshot('profile')` 读取值和版本。将原始 `revision` 随表单输入传给浮层，用 `await prefs.set('profile', JSON.stringify(value), revision)` 一次保存所有字段。配置按启动路径隔离，属于公开设置，其他插件需声明相应的 `consumesSettings` 才能访问。只存小型非敏感数据。
+- **目录文件**。示例声明 `services` 中的 `list`、`read`、`save` 和 `permissions` 中的 `read`、`write`。通过 `fileSystem(useStudio())` 获取文件接口。新建用 `files.write(path, text)`，更新传入打开时 `files.read(path)` 返回的版本作为第三个参数。保存后重新读取过滤后的文件，校验版本和字段。读取失败时不要当作空文件覆盖。
+
+每次打开都重新读取。保存期间禁用重复提交，确认成功后再调用 `request.submit(result)`。只读、拒绝或版本冲突时保留草稿并提示用户，避免自动覆盖。超时不会撤销已落盘的写入。
+
+同插件私有操作无需 `consumes`。其他插件即使声明消费也会被拒绝。默认超时 60 秒，按表单需要传入 `{ timeout: 300000 }`。处理 `VIEW_BUSY`、`VIEW_UNAVAILABLE`、`TIMEOUT` 和 `ABORTED`。提交只回传数据，写入仍需单独授权及版本检查。禁止传递受保护原文和凭据。
+
+[可运行的双插件示例](../../examples/plugins/overlay-form)包含[表单清单](../../examples/plugins/overlay-form/probe/package.json)和[调用及回传代码](../../examples/plugins/overlay-form/probe/index.tsx)。
+
+### 组合默认插件的能力
+
+在「通用 → 帮助文档」搜索完整 ID，或在插件设置末尾展开「开发者接口」。服务、操作、事件、上下文和配置均来自实际清单。CLI 查询不需要启动浏览器。
+
+~~~sh
+studio docs service canvas.list-tasks --json
+studio docs action explorer.pick-file --json
+studio docs event canvas.board-changed --json
+studio docs context layout.theme --json
+studio docs settings files --json
+studio docs types --output studio.generated.d.ts
+~~~
+
+脚手架已包含官方类型。为已有插件生成类型时，在插件目录指定尚不存在的 .d.ts 文件，确保编译器包含它。把下面两个字段合入 package.json，即可申请读取当前目录的工程任务，无需通用文件权限。
+
+~~~json
+{
+  "permissions": ["project.tasks.read"],
+  "consumes": ["canvas.list-tasks", "canvas.board-changed"]
+}
+~~~
+
+~~~tsx
+import { useData, useExtensionEvent, useExtensionServices } from '@studio/sdk/react'
+import { useState } from 'react'
+
+function useTasks(project: string) {
+  const services = useExtensionServices()
+  const [version, refresh] = useState(0)
+  useExtensionEvent('canvas.board-changed', () => refresh(v => v + 1),
+    () => refresh(v => v + 1), { project })
+  return useData(async signal => {
+    if (!await services.canCall('canvas.list-tasks', 1)) return []
+    const result = await services.call('canvas.list-tasks',
+      { project, completed: false }, { signal, version: 1 })
+    return result.tasks
+  }, [project, version])
+}
+~~~
+
+[Project Pulse 示例](../../examples/plugins/project-pulse)通过空间发现工程，从画布工程获取完成情况，调用隐私内置遮盖规则与文件大纲解析，在欢迎页显示卡片并通过布局发送通知。内置规则不能保证发现全部敏感内容。
+
+写入前先读取对应对象的 revision，提交 expectedRevision。冲突后重新读取并核对，禁止自动重放。删除任务与节点、应用补丁和工程交换需要用户在官方界面确认。详见[运行时契约](../runtime.mx/zh-CN.mdx#公开能力调用)。
+
+## 插件开发、发布与安装
+
+[个人与项目插件](#个人插件与项目插件) · [打包分发](#构建和打包) · [发布到 npm](#发布到-npm)
+
+下面用 `outline` 演示如何从零开发一个能打开和保存 `.outline` 工程的插件。只想安装插件的用户可直接跳到[从 npm 安装](#从-npm-安装)。团队内部也可以直接分发 `.tgz`，按[本地试装](#本地试装)操作，无需发布到 npm。
+
+### 个人插件与项目插件
+
+自己使用的插件可以直接在本机预览和部署，无需 npm 账号或公开发布。先按[快速开始](#快速开始)安装 Studio CLI。选择下列一种方式，在要打开的启动目录执行。首次创建会初始化选定的 Studio 环境，已有源码目录不会被覆盖。
+
+```sh
+studio extension create journal --global
+studio extension list --sources --global --json
+studio extension dev journal --global --dry-run
+```
+
+核对源码、依赖、目标环境和读写权限后启动预览。编辑 `index.tsx`，完成后按 `Ctrl+C` 停止预览。检查部署预演结果后再执行带 `--yes` 的部署命令。
+
+```sh
+studio extension dev journal --global --yes
+# Ctrl+C
+studio extension deploy journal --global --dry-run
+studio extension deploy journal --global --yes
+studio . --global
+```
+
+```sh
+studio extension create outline --local
+studio extension list --sources --local --json
+studio extension dev outline --local --dry-run
+```
+
+确认信任源码和构建依赖后启动预览。预览使用真实的目录和所授权的文件权限，建议先用测试文件。
+
+```sh
+studio extension dev outline --local --yes
+```
+
+在「资源管理器 → 新建文件」选择 `outline`。修改源码中的按钮文字并保存，预览会自动重新构建。按 `Ctrl+C` 退出后，在启动目录检查类型和部署计划。
+
+```sh
+studio extension deploy outline --local --dry-run
+```
+
+确认后部署，打开普通工作台验证。
+
+```sh
+studio extension deploy outline --local --yes
+studio extension info outline --local
+studio .
+```
+
+**开发与部署的区别**
+
+- `dev` 默认使用独立端口，只有该预览实例加载开发版。编译失败保留上一版。工作台报告未保存编辑时暂缓切换，保存或放弃后继续。视图重载会重置组件内存状态。权限或服务声明变化时，停止预览并重新审阅授权。
+- `deploy` 将编译产物写入 `~/.studio/store/<digest>/`，并更新选定环境的锁文件。更新时再次部署，无需提升版本号。用 `studio extension rollback outline --local --dry-run` 查看回退计划，确认后去掉 `--dry-run`。卸载正式版保留开发源码。
+- 预演会检查清单、必需插件和入口路径，不会执行构建。请保留独立源码目录，不要在已安装的副本中开发。已有独立源码时，可把 `dev` 和 `deploy` 的 ID 换成显式路径，如 `studio extension dev ./my-plugin --local --dry-run`。普通启动不会执行开发源码。默认启动下，项目同 ID 插件优先，即使停用也不会回退到个人副本。
+
+用 `studio extension store list` 查看各产物的字节数、安装引用、回滚引用和可释放空间。用 `studio extension store prune --dry-run` 预览后，再用 `studio extension store prune` 手动清理无引用产物。三个命令都支持 `--json`。没有自动清理。停用的插件和可回滚快照都会保留产物，卸载后也可能有快照引用。
+
+Studio 在发布产物前将环境登记到 `~/.studio/store-index.json`。清理时会获取共享写锁，重新读取全局环境、已登记的锁文件和回滚快照。未纳入索引管理的产物会保留。索引损坏、存储卷无法核实或产物校验失败时停止清理。移动或复制项目后，请先以可写模式打开新位置再清理，Studio 无法发现未打开过的副本。
+
+### 创建和开发
+
+准备 Node.js 24 或更高版本，并按[快速开始](#快速开始)安装 Studio CLI。在开发目录中运行以下命令，无需克隆 Studio 仓库。
+
+```sh
+studio extension create outline --project
+cd outline
+npm install
+```
+
+- 在 `index.tsx` 中用 `@studio/sdk/react` 调用宿主能力，用 `@studio/ui` 构建界面。
+- 在 `package.json` 中声明插件 ID、插槽、服务和权限。模板通过 `project.templates`、`project.types` 和 `resource.views` 接入「新建文件」和打开工程的流程。只保留实际需要的权限。
+- 新增可选查看器时，使用独立贡献 ID 和 `alternative` 角色。参阅[独占插槽与类型映射](../runtime.mx/zh-CN.mdx#独占插槽与类型映射)，运行 `studio docs ui ViewerSwitcher --json` 查看组件示例。
+- 在 `package.json` 中设置 npm 包名和 `files`。示例包名为 `studio-plugin-outline`，插件 ID 为 `outline`。对外发布前选用你有权发布的唯一包名，并相应替换后续命令中的包名和文件名。Studio 按插件 ID 和包版本命名压缩包。
+
+详见[工程 SDK、文件读写和插槽说明](../runtime.mx/zh-CN.mdx#独立开发工程插件)。
+
+### 构建和打包
+
+在插件目录执行以下命令。`npm run build` 调用 `studio extension build .` 生成 `view.js`。
+
+```sh
+npm run typecheck
+npm run build
+studio extension verify .
+studio extension pack .
+```
+
+检查预演清单，确保包含 `package.json`、`view.js` 和所有声明的资源，排除密钥、测试数据和本地配置。示例生成 `outline-1.0.0.tgz`。
+
+### 本地试装
+
+从插件目录进入一个新的测试目录，先预览安装计划。收到别人提供的安装包时，将路径换成实际的 `.tgz` 路径。
+
+```sh
+mkdir ../demo
+cd ../demo
+studio extension install ../outline/outline-1.0.0.tgz --local --dry-run
+```
+
+确认来源、版本和读写权限后再使用 `--yes`。
+
+```sh
+studio extension install ../outline/outline-1.0.0.tgz --local --yes
+studio extension list --local
+studio .
+```
+
+在「资源管理器 → 新建文件」选择 `outline`，输入名称，编辑并保存内容，重新打开检查结果。修改代码后重新构建、打包并试装。按 `Ctrl+C` 停止测试服务。
+
+### 发布到 npm
+
+以下步骤会将插件公开。使用有发布权限的 npm 账号登录，先检查账号和发布预演结果。
+
+```sh
+cd ../outline
+npm whoami
+npm publish ./outline-1.0.0.tgz --access public --dry-run
+```
+
+确认目标仓库、包名、版本和文件列表后，发布刚才验证过的同一个安装包。
+
+```sh
+npm publish ./outline-1.0.0.tgz --access public
+```
+
+发布更新时，递增 `package.json` 的 `version`，重新构建、试装并发布新版本。
+
+### 从 npm 安装
+
+进入目标目录，将示例包名和版本替换为发布者提供的值。先执行第一行，核对安装计划后再继续。
+
+```sh
+studio extension install studio-plugin-outline@1.0.0 --local --dry-run
+studio extension install studio-plugin-outline@1.0.0 --local --yes
+studio extension info outline --local
+studio .
+```
+
+安装时使用 npm 包名，查询、启停和卸载时使用插件 ID。若要供多个目录使用，将 `--local` 换成 `--global`。更新、回退及卸载命令见[管理扩展](#管理扩展)。
+
+## 管理扩展
+
+「设置」分为通用、扩展两组。扩展通过 CLI 安装。先用 `studio doctor` 核对环境，管理命令可用 `--global`、`--local` 或 `--home` 明确指定操作范围。
+
+```sh
+studio extension list --global
+```
+
+以下示例使用虚构的第三方包名和插件 ID。实际使用时替换为已核对的包名、版本和 ID。
+
+```sh
+studio extension install @example/studio-plugin-markdown@1.2.0 --global --dry-run
+studio extension install @example/studio-plugin-markdown@1.2.0 --global --yes
+studio extension disable markdown --global
+studio extension enable markdown --global
+studio extension update markdown --global --dry-run
+studio extension rollback markdown --global --dry-run
+studio extension uninstall markdown --global --dry-run
+```
+
+
+## 更新与卸载
+
+随包扩展与程序一同更新，升级后请重启运行实例。
+
+```sh
+studio update --dry-run
+studio update
+studio doctor --global
+```
+
+- 使用项目依赖时，执行 `npm update @yaocoreai/studio`，再用 `npx studio doctor` 检查目标环境。
+- `npm uninstall -g @yaocoreai/studio` 移除全局程序。项目依赖使用 `npm uninstall @yaocoreai/studio`。卸载程序会保留环境和用户文件。
+
+[框架思想](../philosophy.mx/zh-CN.mdx) · [运行时](../runtime.mx/zh-CN.mdx) · [安全](../security.mx/zh-CN.mdx) · [命令](../cli.mx/zh-CN.mdx) · [发行版](../distribution.mx/zh-CN.mdx) · [测试](../testing.mx/zh-CN.md)

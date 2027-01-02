@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { useStudio } from '@studio/sdk'
+import { useStudio } from '@studio/sdk/react'
 import { useLabels } from '@studio/ui'
 
 export function useSaveFeedback() {

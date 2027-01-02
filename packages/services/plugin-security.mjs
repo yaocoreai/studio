@@ -1,4 +1,4 @@
-import {validDependency} from '../contracts/resources.mjs'
+import {validConsumption} from '../contracts/resources.mjs'
 import { allowsViewReplacement } from '../contracts/slot-policy.mjs'
 import { contributions } from '../contracts/contributions.mjs'
 import { grantedHostServices } from '../contracts/descriptors.mjs'
@@ -30,12 +30,12 @@ export function validGrantRecord(row) {
   return grantFields.every(
     (field) =>
       row[field] === undefined ||
-      (Array.isArray(row[field]) && row[field].every((v) => field === 'consumes' ? validDependency(v) : typeof v === 'string')),
+      (Array.isArray(row[field]) && row[field].every((v) => field === 'consumes' ? validConsumption(v) : typeof v === 'string')),
   )
 }
 
 function sameGrant(a,b){
-  return a===b || (a && b && typeof a==='object' && typeof b==='object' && validDependency(a) && validDependency(b) && a.contract===b.contract && a.version===b.version)
+  return a===b || (a && b && typeof a==='object' && typeof b==='object' && validConsumption(a) && validConsumption(b) && a.contract===b.contract && a.version===b.version)
 }
 export function matchesGrants(row, meta) {
   return grantFields.every((field) => {

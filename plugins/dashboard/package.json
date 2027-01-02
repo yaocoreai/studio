@@ -5,10 +5,46 @@
   "private": true,
   "studio": {
     "type": "plugin",
-    "manifest": "plugin.json",
     "registration": true,
     "serverServices": "server/capabilities.mjs",
-    "styles": "src"
+    "styles": "src",
+    "contributes": {
+      "keybindings": [
+        {
+          "id": "dashboard.home",
+          "publicLauncher": true,
+          "title": "Go to Welcome",
+          "titleEn": "Go to Welcome",
+          "keys": "Mod+Shift+H",
+          "secondary": "Leader H",
+          "scope": "global"
+        }
+      ]
+    },
+    "id": "dashboard",
+    "title": "Welcome",
+    "exposes": {
+      "slots": [
+        {
+          "id": "dashboard.widgets",
+          "title": "Dashboard cards",
+          "titleEn": "Dashboard cards",
+          "multiple": true
+        }
+      ]
+    },
+    "apiVersion": 1,
+    "entry": "src/index.tsx",
+    "services": [],
+    "description": "Choose and arrange widgets on the welcome page.",
+    "viewBundle": "view.js",
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md",
+      "skill/SKILL.zh.md"
+    ]
   },
   "devDependencies": {
     "typescript": "5.9.3",

@@ -8,7 +8,7 @@ const protectedSlots = new Set([
 ])
 
 const scoped = new Set([
-  'ui.themes', 'ui.icons', 'ui.fonts',
+  'ui.themes', 'ui.icons', 'ui.fonts', 'ui.languages', 'shell.root',
   'resource.converters',
   'resource.types',
   'project.types',

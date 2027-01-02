@@ -1,0 +1,35 @@
+# Privacy
+
+The optional Privacy provider can authorize public HTTPS transfers separately from bearer access. Review the base address before allowing JSON POST and file PUT. The transfer grant lasts 15 minutes and sends no Agent Key or cookies. Bearer access permits JSON reads, writes and deletes under the approved base.
+
+Create a vault under **Settings → Extensions → Privacy**. npm installs the prebuilt SQLCipher driver with Studio. If it cannot load, creation and unlock are unavailable and existing data stays unchanged. The vault lives in `~/.studio/privacy/vault/` and keys for new vaults are managed under `~/.studio/keys/`. Back up the complete vault and protect recovery credentials separately. Each explorer has its own unlock session. The default idle timeout is 30 minutes. Setting it to zero disables idle locking only.
+
+**Creating a vault leaves existing plaintext intact.** Choose field redaction to replace selected values with random references. Keep the references and the vault together for recovery. Temporarily revealing a value is read-only. Ordinary reads, downloads and AI tools continue to receive redacted text. Software that can see your screen or access your operating system account may still see information you reveal.
+
+Select saved text in the editor. Use **Redact selection** to review matches or **Encrypt selected text** to replace the entire range with one reference. Enter a label or search recent and rule labels. Labels are public, so keep sensitive information out of them. After a successful save the vault remembers up to ten distinct labels and defaults to the latest. Select a recent label and use the remove button to forget it without changing rules or references.
+
+After unlocking, review automatic rules for imports and saves. Enter one keyword or regular expression per line in the form `label::pattern`. Review the result before sharing. Confirming redaction and saving changes the source file. Editing a separate copy leaves the original intact.
+
+Whole-file encryption replaces the original only after confirmation, ciphertext verification and a source version check. Downloads of the encrypted file return ciphertext even while unlocked. Restore plaintext to an unused path. Earlier revisions, external copies and restored plaintext remain outside this protection.
+
+A `.studio-ref` file can point to a vault record. Its filename, identifier and any published preview are visible to explorer readers. Publishing a redacted preview requires confirmation and an unused path. Publishing a new reference without a preview does not retract a previous preview.
+
+### Review with a model
+
+Configure a trusted local or remote Ollama or OpenAI-compatible endpoint in privacy settings. Verify the actual model, prompt, destination and scope for each request. The document-specific settings can inherit the text settings. Studio applies local rules before sending up to 24 KB of text per confirmed request. Review suggested matches before applying them. Check Office images, comments, metadata and formulas separately.
+
+Text and document review share an optional API key. Vision has its own key. Studio encrypts saved keys in the vault. Leave a key blank to keep it, or replace or remove it when changing providers or URLs. Test connection uses the current form and sends fixed text plus a blank image for vision. It does not send explorer content, save settings or enable AI.
+
+Visual review requires separate confirmation to send a JPEG thumbnail up to 640 pixels on its longest side to Ollama. Review each suggested region. Media tools can mask images, mute audio intervals and cover video regions. Video output is muted throughout. Tracking supports up to eight regions and may fail during cuts or fast movement. Inspect the entire export before sharing. The privacy operation limit is 64 MiB per file.
+
+### Offline rotation
+
+Stop all services using the vault. Back up the vault and verify recovery credentials first. Run the command locally using your own paths. The new vault must be directly under `~/.studio/privacy/`. The destination and both output key paths must be unused and outside projects.
+
+```sh
+studio extension run privacy rotate ~/.studio/privacy/new-vault ../offline/old.studio-key ../daily/new.studio-key ../offline/new.studio-key
+```
+
+Rotation preserves the original vault, checks database tables and verifies re-encrypted files. A one-time recovery code is consumed when used. Ordinary documents require separate migration.
+
+[Architecture](../../../../docs/architecture.mx/en.md)

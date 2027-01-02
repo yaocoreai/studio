@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Layers3 } from 'lucide-react'
+import { GlyphLayers3 as Layers3 } from './glyphs'
 
 export function ProjectCover({ src, className }: { src?: string; className?: string }) {
   const [failed, setFailed] = useState<string>()

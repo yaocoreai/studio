@@ -182,14 +182,12 @@ export default function ({ service, action, event, context }) {
     "Markdown source",
     { path: 'string' },
     'request-edit',
-    'files.editor.run',
   )
   action(
     'reveal-heading',
     "Reveal heading",
     { path: 'string', index: 'integer' },
     'reveal-heading',
-    'files.editor.run',
   )
   action(
     'preview-patch',

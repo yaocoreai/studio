@@ -105,8 +105,7 @@ test('Default extensions support removal and preserve user edits', async (t) => 
     'privacy',
     'files',
     'explorer',
-    'document',
-    'ux',
+    'canvas',
   ]) {
     e.toggle('plugin',id,false)
     assert(!e.inspect().find(r=>r.id===id)?.active)
@@ -178,8 +177,8 @@ test('Host isolation, timeout cleanup and crash recovery', async (t) => {
 test('Overview counts accessible explorer files only', async (t) => {
   const opts = fixture(t)
   const files = filesystem(opts)
-  files.save({ path: 'demo.ax', directory: true, text: '' })
-  files.save({ path: 'demo.ax/test.txt', text: 'abc' })
+  files.save({ path: 'demo.cx', directory: true, text: '' })
+  files.save({ path: 'demo.cx/test.txt', text: 'abc' })
   fs.writeFileSync(join(opts.root, '.env'), 'fixture')
   fs.symlinkSync(opts.home, join(opts.root, 'outside'), 'dir')
   const result = await files.overview()
@@ -187,7 +186,7 @@ test('Overview counts accessible explorer files only', async (t) => {
   assert.equal(result.bytes, 3)
   assert.deepEqual(
     result.folders.map((f) => f.path),
-    ['demo.ax'],
+    ['demo.cx'],
   )
 })
 test('Runtime uses current distribution manifests and enables Files', (t) => {
@@ -226,7 +225,7 @@ test('Search respects paths, types, suffixes and exact ranking', async (t) => {
 test('Project templates leave no partial output on failure', (t) => {
   const files = filesystem(fixture(t))
   const create = (template) =>
-    files.save({ path: 'Project.ax', directory: true, text: '', template })
+    files.save({ path: 'Project.cx', directory: true, text: '', template })
   assert.throws(() => create({ 'index.jsx': 'demo', '../bad': 'bad' }))
   assert.equal(files.list().length, 0)
   create({
@@ -234,15 +233,15 @@ test('Project templates leave no partial output on failure', (t) => {
     'index.json': { project: {title: '$title', id: '$id'} },
   })
   assert.throws(() => create({ 'index.jsx': 'oops' }))
-  assert.equal(files.read('Project.ax/index.jsx').text, 'demo')
-  assert.equal(JSON.parse(files.read('Project.ax/index.json').text).project.title, 'Project')
+  assert.equal(files.read('Project.cx/index.jsx').text, 'demo')
+  assert.equal(JSON.parse(files.read('Project.cx/index.json').text).project.title, 'Project')
 })
 test('Permanent deletion protects roots and restricted paths', (t) => {
   const opts = fixture(t)
   const files = filesystem(opts)
-  const project = { path: 'Example.ax', directory: true }
-  fs.mkdirSync(join(opts.root, 'Example.ax/sub'), { recursive: true })
-  fs.writeFileSync(join(opts.root, 'Example.ax/sub/a.txt'), 'example')
+  const project = { path: 'Example.cx', directory: true }
+  fs.mkdirSync(join(opts.root, 'Example.cx/sub'), { recursive: true })
+  fs.writeFileSync(join(opts.root, 'Example.cx/sub/a.txt'), 'example')
   assert.throws(() => files.remove({ path: '', directory: true }))
   assert.throws(() => files.remove({ path: '../', directory: true }))
   assert.throws(() => filesystem({ ...opts, readonly: true }).remove(project))
@@ -380,7 +379,7 @@ test('Root environment stays read-only without restricting nested markers', asyn
     files = filesystem(opts)
   fs.mkdirSync(join(opts.root, 'sub/.studio'), { recursive: true })
   fs.writeFileSync(join(opts.root, 'sub/demo.txt'), 'child')
-  const project = 'sub/deeper/Demo.ax'
+  const project = 'sub/deeper/Demo.cx'
   fs.mkdirSync(join(opts.root, project, '.studio'), { recursive: true })
   for (const name of [
     'studio.host.json',
@@ -445,8 +444,8 @@ test('Root environment stays read-only without restricting nested markers', asyn
     assert.throws(() => f.remove({ path: '.studio', directory: true }))
     assert.throws(() => f.save({ path: '.studio/new.txt', text: 'bad' }))
   }
-  fs.mkdirSync(join(opts.root, 'sub/Demo.ax'))
-  const task = { path: 'sub/Demo.ax/tasks.json', text: '[]' }
+  fs.mkdirSync(join(opts.root, 'sub/Demo.cx'))
+  const task = { path: 'sub/Demo.cx/tasks.json', text: '[]' }
   assert.throws(() => locked.save(task))
   files.save(task)
   assert.throws(() => files.save(task))
@@ -484,57 +483,59 @@ test('Project exchange preserves assets and rejects damaged packages and collisi
   const { exchange } = await import('../../packages/services/projects.mjs')
   const opts = fixture(t),
     files = filesystem(opts)
-  const { template } = await import('../../plugins/document/src/model.ts')
-  const format = JSON.parse(fs.readFileSync('plugins/document/plugin.json')).portable
-  fs.mkdirSync(join(opts.root, 'Localized.ax/docs'), { recursive: true })
-  const manifest = join(opts.root, 'Localized.ax/index.json')
+  const { template } = await import('../../plugins/canvas/src/model.ts')
+  const canvasFormat = JSON.parse(fs.readFileSync('plugins/canvas/package.json')).studio.portable
+  // A third-party portable format can still require a separate document entry.
+  const format = {...canvasFormat,entry:'index.mdx',entryExtensions:['.mdx'],metadata:{...canvasFormat.metadata,entryField:'entry'}}
+  fs.mkdirSync(join(opts.root, 'Localized.cx/docs'), { recursive: true })
+  const manifest = join(opts.root, 'Localized.cx/index.json')
   const declare = (entry) => fs.writeFileSync(manifest, JSON.stringify({version:1,project:{entry}}))
   declare('./docs/home.mdx')
   for (const name of ['home.mdx', 'home-en.mdx', 'home-zh.mdx'])
-    fs.writeFileSync(join(opts.root, 'Localized.ax/docs', name), name)
-  const archive = Buffer.from(exchange(files, 'Localized.ax', format))
-  exchange(files, 'Languages.ax', format, archive, [
+    fs.writeFileSync(join(opts.root, 'Localized.cx/docs', name), name)
+  const archive = Buffer.from(exchange(files, 'Localized.cx', format))
+  exchange(files, 'Languages.cx', format, archive, [
     { identify: { anyFiles: ['index.mdx'] } },
   ])
-  assert.equal(files.read('Languages.ax/docs/home-zh.mdx').text, 'home-zh.mdx')
-  assert.equal(JSON.parse(files.read('Languages.ax/index.json').text).project.entry, './docs/home.mdx')
+  assert.equal(files.read('Languages.cx/docs/home-zh.mdx').text, 'home-zh.mdx')
+  assert.equal(JSON.parse(files.read('Languages.cx/index.json').text).project.entry, './docs/home.mdx')
   assert.throws(() =>
-    exchange(files, 'Other.ax', format, archive, [{ identify: { anyFiles: ['other.txt'] } }]),
+    exchange(files, 'Other.cx', format, archive, [{ identify: { anyFiles: ['other.txt'] } }]),
   )
   declare('../docs/home.mdx')
-  assert.throws(() => exchange(files, 'Localized.ax', format))
+  assert.throws(() => exchange(files, 'Localized.cx', format))
   const jsx = {
     'index.json': { version: 1, project:{entry:'./index.jsx'} },
     'index.jsx': 'export default () => null',
   }
-  files.save({ path: 'React.ax', directory: true, text: '', template: jsx })
-  assert.throws(() => exchange(files, 'React.ax', format))
-  fs.writeFileSync(join(opts.root, 'React.ax/index.json'), JSON.stringify({version:1,project:{entry:'./index.mdx'}}))
-  fs.writeFileSync(join(opts.root, 'React.ax/index.mdx'), "import Example from './index.jsx'\n\n<Example />")
-  const react = Buffer.from(exchange(files, 'React.ax', format))
-  exchange(files, 'ReactCopy.ax', format, react)
-  exchange(files, 'Upper.AX', format, react)
-  assert(exchange(files, 'Upper.AX', format).length > 0)
-  assert.equal(files.read('ReactCopy.ax/index.jsx').text, jsx['index.jsx'])
-  files.save({ path: 'Demo.ax', directory: true, text: '', template })
-  fs.mkdirSync(join(opts.root, 'Demo.ax/empty'))
-  fs.writeFileSync(join(opts.root, 'Demo.ax/.env'), 'private')
-  const bytes = Buffer.from(exchange(files, 'Demo.ax', format))
+  files.save({ path: 'React.cx', directory: true, text: '', template: jsx })
+  assert.throws(() => exchange(files, 'React.cx', format))
+  fs.writeFileSync(join(opts.root, 'React.cx/index.json'), JSON.stringify({version:1,project:{entry:'./index.mdx'}}))
+  fs.writeFileSync(join(opts.root, 'React.cx/index.mdx'), "import Example from './index.jsx'\n\n<Example />")
+  const react = Buffer.from(exchange(files, 'React.cx', format))
+  exchange(files, 'ReactCopy.cx', format, react)
+  exchange(files, 'Upper.CX', format, react)
+  assert(exchange(files, 'Upper.CX', format).length > 0)
+  assert.equal(files.read('ReactCopy.cx/index.jsx').text, jsx['index.jsx'])
+  files.save({ path: 'Demo.cx', directory: true, text: '', template })
+  fs.mkdirSync(join(opts.root, 'Demo.cx/empty'))
+  fs.writeFileSync(join(opts.root, 'Demo.cx/.env'), 'private')
+  const bytes = Buffer.from(exchange(files, 'Demo.cx', canvasFormat))
   fs.mkdirSync(join(opts.root, 'target'))
-  exchange(files, 'target/Copy.ax', format, bytes)
-  assert(fs.existsSync(join(opts.root, 'target/Copy.ax/index.mdx')))
-  assert(!fs.existsSync(join(opts.root, 'Copy.ax')))
-  exchange(files, 'Copy.ax', format, bytes)
-  assert(!fs.existsSync(join(opts.root, 'Copy.ax/.env')))
-  assert(fs.existsSync(join(opts.root, 'Copy.ax/empty')))
+  exchange(files, 'target/Copy.cx', canvasFormat, bytes)
+  assert(fs.existsSync(join(opts.root, 'target/Copy.cx/index.json')))
+  assert(!fs.existsSync(join(opts.root, 'Copy.cx')))
+  exchange(files, 'Copy.cx', canvasFormat, bytes)
+  assert(!fs.existsSync(join(opts.root, 'Copy.cx/.env')))
+  assert(fs.existsSync(join(opts.root, 'Copy.cx/empty')))
   assert.notEqual(
-    JSON.parse(files.read('Demo.ax/index.json').text).project.id,
-    JSON.parse(files.read('Copy.ax/index.json').text).project.id,
+    JSON.parse(files.read('Demo.cx/index.json').text).project.id,
+    JSON.parse(files.read('Copy.cx/index.json').text).project.id,
   )
-  assert.throws(() => exchange(files, 'Copy.ax', format, bytes))
+  assert.throws(() => exchange(files, 'Copy.cx', canvasFormat, bytes))
   bytes[70] ^= 1
-  assert.throws(() => exchange(files, 'Broken.ax', format, bytes))
-  assert(!fs.existsSync(join(opts.root, 'Broken.ax')))
+  assert.throws(() => exchange(files, 'Broken.cx', canvasFormat, bytes))
+  assert(!fs.existsSync(join(opts.root, 'Broken.cx')))
 })
 test('CLI enforces single explorer selection and checks tools', async (t) => {
   const { root } = fixture(t)
@@ -654,7 +655,7 @@ test('Project discovery requires valid root markers and preserve existing text',
   }
   const connected = async () => (await call('bootstrap')).value.discoveryConnected
   assert.equal(await connected(), false)
-  assert.match((await call('skillText', { id: 'document' })).value, /index.mdx/)
+  assert.match((await call('skillText', { id: 'canvas' })).value, /index.json/)
   assert.equal((await call('bootstrap')).value.skills, undefined)
   assert(
     (
@@ -671,8 +672,10 @@ test('Project discovery requires valid root markers and preserve existing text',
   assert.equal((await call('bootstrap')).value.askDiscovery, true)
   const catalog = (await discovery({ action: 'inspect' })).value
   assert(catalog.guides.every(g => !g.enabled))
-  assert(catalog.guides.find(g => g.id === 'document').paths.includes('references/views.md'))
-  const change = { id:'document', enabled:true }
+  assert.deepEqual(catalog.guides.map(g => g.id).sort(), ['canvas', 'sitenera', 'studio'])
+  assert((await discovery({action:'preview', id:'layout', enabled:true})).error)
+  assert(catalog.guides.find(g => g.id === 'canvas').paths.includes('references/views.md'))
+  const change = { id:'canvas', enabled:true }
   const preview = (await discovery({ action:'preview', ...change })).value
   assert(!preview.text.includes('studio extension resolve'))
   assert(!fs.existsSync(file))
@@ -702,7 +705,7 @@ test('Project discovery requires valid root markers and preserve existing text',
   assert.equal(await connected(), false)
   assert((await connect()).value)
   assert.equal(await connected(), true)
-  assert.match((await call('skillText', { id: 'document' })).value, /index.mdx/)
+  assert.match((await call('skillText', { id: 'canvas' })).value, /index.json/)
   const body = fs.readFileSync(file, 'utf8')
   assert(body.startsWith('Project rules\r\n'))
   await connect()
@@ -956,7 +959,7 @@ test('Development reads compiled defaults without replacing user links', t => {
 })
 
 test('Third party guide summaries are opt-in, versioned, independent and pruned on disable', async t => {
-  const {guideCatalog} = await import('../../packages/cli/extension-query.mjs')
+  const {guideCatalog, proactiveCatalog} = await import('../../packages/cli/extension-query.mjs')
   const {connectDiscovery, discoveryState} = await import('../../packages/services/skill-guide.mjs')
   const opts = fixture(t)
   const files = filesystem(opts)
@@ -965,10 +968,16 @@ test('Third party guide summaries are opt-in, versioned, independent and pruned 
   fs.mkdirSync(join(vendor,'skill/docs/deep'), {recursive:true})
   const row = {id:'vendor',type:'plugin',active:true,path:vendor,
     meta:{skill:'skill/SKILL.md',resources:['skill/docs/deep/topic.md','skill/docs/deep/topic.zh.md']}}
-  const catalog = () => guideCatalog([row],'en')
+  const catalog = () => proactiveCatalog([row],'en')
   const entry = description => fs.writeFileSync(join(vendor,row.meta.skill),
     '---\ndescription: ' + description + '\n---\n\n# Do not inject the guide body')
   entry('Edit store themes')
+  assert.equal(guideCatalog([row], 'en')[1].id, 'vendor')
+  assert.equal(catalog().length, 1)
+  const { resources } = await import('../../packages/services/extension-resources.mjs')
+  assert.throws(() => resources({ proactiveSkill:true }), /Invalid proactive skill/)
+  assert.throws(() => resources({ ...row.meta, proactiveSkill:'true' }), /Invalid proactive skill/)
+  row.meta.proactiveSkill = true
   fs.writeFileSync(path,'Existing instructions\r\n')
   const change = {id:'vendor',enabled:true}
   const preview = connectDiscovery(files,opts.root,{...change,catalog:catalog(),preview:true})
@@ -985,40 +994,51 @@ test('Third party guide summaries are opt-in, versioned, independent and pruned 
   assert.deepEqual(state.guides[1].paths,['docs/deep/topic.md'])
   assert.match(state.actual,/Edit store themes/)
   assert.doesNotMatch(state.actual,/Do not inject|studio extension resolve/)
-  row.active=false
+  row.active = false
+  assert.equal(catalog().length, 1)
+  row.active = true
+  row.meta.proactiveSkill = false
+  assert.equal(catalog().length, 1)
   connectDiscovery(files,opts.root,{connect:false,catalog:catalog()})
   assert.equal(fs.readFileSync(path,'utf8'),'Existing instructions\r\n')
 })
 
-test('Caller-controlled native writes survive the former snapshot deadline and stop on disconnect', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
-  const hosts = pool({ native: () => true })
-  t.after(() => hosts.close())
-  const started = Promise.withResolvers()
-  const controller = new AbortController()
-  const code = `async function execute(request, ctx) {
-    try {
-      await ctx.resources.savedBytes(['sample'], {signal: ctx.signal})
-    } catch {
-      return ctx.signal.aborted
-    }
-  }`
-  const result = hosts.run(
-    'sample',
-    code,
-    {},
-    false,
-    ({ signal }) => {
-      started.resolve()
-      return new Promise((_, reject) =>
-        signal.addEventListener('abort', () => reject(Error('ABORTED')), { once: true }),
-      )
+test('A failed catalog refresh cannot cache an empty workbench', async t => {
+  const opts = fixture(t)
+  const env = environment(opts)
+  let generation = 0
+  let failure = ''
+  const service = {
+    ...env,
+    load: () => ({ ...env.load(), generation }),
+    productCatalog() {
+      const catalog = env.productCatalog()
+      if (failure === 'missing') return {}
+      if (failure === 'view') catalog.layout.view = 'missing-refresh-fixture.html'
+      return catalog
     },
-    undefined,
-    controller.signal,
-  )
-  await started.promise
-  t.mock.timers.tick(3600000)
-  controller.abort()
-  assert.equal(await result, true)
+  }
+  const app = await serve(opts, service, 0, true)
+  t.after(() => { app.server.closeAllConnections(); app.server.close() })
+  const html = await (await fetch(app.url)).text()
+  const token = html.match(/name="studio" content="([^"]+)"/)[1]
+  async function bootstrap() {
+    const response = await fetch(app.url + '/api', {
+      method: 'POST', headers: { origin: app.url, 'x-studio': token },
+      body: JSON.stringify({ op: 'bootstrap' }),
+    })
+    return response.json()
+  }
+  const first = (await bootstrap()).value
+  assert(first.plugins.some(p => p.id === 'layout' && p.active))
+  for (const fault of ['view', 'missing']) {
+    generation++
+    failure = fault
+    const broken = await bootstrap()
+    failure = ''
+    const recovered = (await bootstrap()).value
+    assert.deepEqual(recovered.plugins.map(p => p.id), first.plugins.map(p => p.id))
+    assert(broken.error)
+    assert(recovered.plugins.some(p => p.id === 'layout' && p.active))
+  }
 })

@@ -2,11 +2,21 @@
   "name": "studio-plugin-hello",
   "version": "1.0.0",
   "files": [
-    "plugin.json",
     "host.js"
   ],
   "studio": {
     "type": "plugin",
-    "manifest": "plugin.json"
+    "id": "hello",
+    "title": "Greeting",
+    "apiVersion": 1,
+    "host": "host.js",
+    "commands": [
+      {
+        "id": "hello",
+        "slot": "file.menu",
+        "title": "Show greeting",
+        "ext": ".txt"
+      }
+    ]
   }
 }

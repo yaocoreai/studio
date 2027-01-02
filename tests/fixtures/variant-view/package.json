@@ -1,0 +1,19 @@
+{
+  "name": "variant-view",
+  "version": "1.0.0",
+  "studio": {
+    "id": "variant-view",
+    "title": "Variant reader",
+    "type": "plugin",
+    "apiVersion": 1,
+    "registration": true,
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "permissions": [
+      "read"
+    ],
+    "services": [
+      "list"
+    ]
+  }
+}

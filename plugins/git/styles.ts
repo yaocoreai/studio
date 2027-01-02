@@ -45,7 +45,6 @@ export const styles = `
 .git-workspace .git-compose { padding: 12px 16px; border-top: var(--rule); flex-wrap: wrap }
 .git-workspace .git-compose input { flex: 1 1 155px }
 .git-workspace .git-compose .btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px }
-.git-workspace .git-notice { padding: 16px; color: var(--sub); text-align: center }
 .git-workspace .history-grid { display: grid; grid-template-columns: clamp(248px, 37%, 406px) minmax(0,1fr); grid-template-rows: minmax(0,1fr); flex: 1 }
 .git-workspace .git-pane { display: flex; flex-direction: column; overflow: hidden }
 .git-workspace .git-log { border-right: var(--rule) }

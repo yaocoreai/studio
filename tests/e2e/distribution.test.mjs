@@ -44,7 +44,7 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
       else if (fs.existsSync(join(modules, dep))) stage(dep)
     }
   }
-  for (const name of ['esbuild', '@mdx-js/mdx']) stage(name)
+  for (const name of ['esbuild', '@mdx-js/mdx', 'react', 'react-dom']) stage(name)
   const cli = (...args) =>
     execFileSync(process.execPath, [join(kit, 'packages/cli/index.mjs'), ...args], {
       cwd: root,
@@ -106,9 +106,9 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
   fs.mkdirSync(explorer)
   for (const name of ['react', 'react-dom', 'scheduler', 'three'])
     fs.cpSync(join(modules, name), join(explorer, 'node_modules', name), { recursive: true })
-  fs.mkdirSync(join(explorer, 'Model.ax'))
+  fs.mkdirSync(join(explorer, 'Model.cx'))
   for (const file of ['index.mdx', 'Scene.tsx'])
-    fs.copyFileSync(resolve('examples/independent', file), join(explorer, 'Model.ax', file))
+    fs.copyFileSync(resolve('examples/independent', file), join(explorer, 'Model.cx', file))
   fs.writeFileSync(join(explorer, 'doc.txt'), 'test data')
   fs.writeFileSync(join(explorer, 'task.md'), '- [ ] Review')
   fs.writeFileSync(join(explorer, 'secret.private'), 'fictional-hidden')
@@ -183,7 +183,7 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
         assert.match(cli('extension','skill','studio','-p',port), /studio open/)
         assert.equal(
           cli('extension', 'skill', 'shell/model.md', '-p', port),
-          'Open Model.ax/index.mdx',
+          'Open Model.cx/index.mdx',
         )
         assert.equal(state.root, args.length ? explorer : '')
         assert(!JSON.stringify(state).includes(uri))
@@ -255,7 +255,7 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
           const shell = page.frameLocator('[data-plugin="shell"]')
           await shell.getByLabel('Folder URI').fill('studio://file' + explorer)
           await shell.getByText('Browse', { exact: true }).click()
-          await shell.getByText('Model.ax', { exact: true }).click()
+          await shell.getByText('Model.cx', { exact: true }).click()
           await shell.getByText('index.mdx', { exact: true }).click()
           const model = shell.frameLocator('iframe[title="Model preview"]')
           const pixel = () =>

@@ -1,3 +1,4 @@
+import {hash} from '../../packages/services/files.mjs'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
@@ -16,7 +17,7 @@ for (const dev of [false, true])
     isolateStorage(t)
     const root = join(home, 'folder')
     fs.mkdirSync(root)
-    const local = join(root, '.studio')
+    const local = join(home,'.studio','projects',hash(root))
     let app, browser
     try {
       app = await main([root, '--no-open', '-p', '0'], dev, '', (opts, env) =>
@@ -48,7 +49,7 @@ for (const dev of [false, true])
           )
             return false
           const { value } = await response.json()
-          return matches(value.plugins.find((p) => p.id === (dev ? 'example' : 'document')))
+          return matches(value.plugins.find((p) => p.id === (dev ? 'example' : 'canvas')))
         })
         write()
         await updated
@@ -58,26 +59,17 @@ for (const dev of [false, true])
         const dir = join(local, 'plugins', 'example')
         const write = (title) =>
           fs.writeFileSync(
-            join(dir, 'plugin.json'),
+            join(dir,'package.json'),
             JSON.stringify({
-              id: 'example',
+              name:'example',version:'1.0.0',studio:{id: 'example',
               type: 'plugin',
               apiVersion: 1,
-              version: '1.0.0',
-              title,
+              title,},
             }),
           )
         await change(
           () => {
             fs.mkdirSync(dir, { recursive: true })
-            fs.writeFileSync(
-              join(dir, 'package.json'),
-              JSON.stringify({
-                name: 'example',
-                version: '1.0.0',
-                studio: { type: 'plugin', manifest: 'plugin.json' },
-              }),
-            )
             write('First')
           },
           (p) => p?.active && p.title === 'First',
@@ -96,7 +88,7 @@ for (const dev of [false, true])
         const write = (productState) =>
           fs.writeFileSync(lock, JSON.stringify({ format: 1, entries: {}, productState }))
         await change(
-          () => write({ document: 'disabled' }),
+          () => write({ canvas: 'disabled' }),
           (p) => p && !p.active,
         )
         await change(
@@ -104,7 +96,7 @@ for (const dev of [false, true])
           (p) => p?.active && p.installationScope === 'global',
         )
         await change(
-          () => write({ document: 'disabled' }),
+          () => write({ canvas: 'disabled' }),
           (p) => p && !p.active,
         )
         await change(

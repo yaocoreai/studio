@@ -4,16 +4,11 @@ import { WebDocument } from './web'
 import { Slider } from '@studio/ui'
 import { FileDetails, FileSummary, PreviewFallback, UnsupportedFile } from './file-summary'
 import { Archive } from './archive'
-import { EditSourceButton, FileFrame, SourceView } from './file-frame'
+import { sourceEditor, EditSourceButton, FileFrame, SourceView } from './file-frame'
 import { PreviewControls, PreviewSlots } from './preview-slots'
-import {
-  Camera,
-  Repeat,
-  Gauge,
-  Download,
-} from 'lucide-react'
+import { GlyphCamera as Camera, GlyphRepeat as Repeat, GlyphGauge as Gauge, GlyphDownload as Download } from '@studio/ui'
 import { useEffect, useRef, useState } from 'react'
-import { readStream, useStudio, useData, Slot, type Item } from '@studio/sdk'
+import { readStream, useStudio, useData, Slot, type Item } from '@studio/sdk/react'
 import {
   Button,
   IconButton,
@@ -190,10 +185,11 @@ function PSD({ bytes }: { bytes: Uint8Array }) {
         <>
           <img src={data?.src} alt="PSD" />
           {data?.layers?.map((layer, i) => (
-            <div className="setting" key={i}>
-              <b>{layer.name}</b>
+            <div className="setting flex-wrap gap-2" key={i}>
+              <b className="min-w-0 wrap-anywhere">{layer.name}</b>
               {layer.canvas && (
                 <Button
+                  variant="outline" wrap
                   onClick={() => {
                     downloadFile(layer.canvas!.toDataURL(), (layer.name || 'layer') + '.png')
                   }}
@@ -274,12 +270,14 @@ function Preview({ item, kind }: { item: Item; kind: string }) {
   const sourceFormat = kind === 'web' || ['.svg', '.obj', '.ply', '.stl', '.dxf'].includes(item.ext)
   const hasText =
     data?.editable || (sourceFormat && bytes && bytes.length <= 4194304 && !bytes.includes(0))
+  const editor = sourceEditor(s,item)
   if (!code && data === null)
-    return sourceFormat ? (
+    return sourceFormat && editor ? (
       <Slot
         name="resource.views"
-        select="text-editor"
-        item={{ ...item, viewer: 'text-editor', viewerOwner: 'files' }}
+        select={editor.id}
+        selectOwner={editor.owner}
+        item={{ ...item, viewer: editor.id, viewerOwner: editor.owner }}
       />
     ) : (
       <EmptyState>Preview is disabled for this format</EmptyState>

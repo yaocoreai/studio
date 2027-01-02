@@ -8,7 +8,7 @@ import {
   useKeybinding,
   useResources,
   type ResourceNode,
-} from '@studio/sdk'
+} from '@studio/sdk/react'
 import { Button, Input, Textarea } from '@studio/ui'
 import { useEffect, useState } from 'react'
 

@@ -1,4 +1,4 @@
-import { useStudio, type Item } from '@studio/sdk'
+import { useStudio, type Item } from '@studio/sdk/react'
 import { EmptyState } from '@studio/ui'
 import { FileSummary } from './file-summary'
 

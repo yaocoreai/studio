@@ -6,12 +6,13 @@ From an empty development directory with Studio installed, create the SDK types 
 
 ~~~sh
 studio extension create project-pulse --project
-cp "$SAMPLE"/{index.tsx,package.json,plugin.json} project-pulse/
+cp "$SAMPLE/index.tsx" "$SAMPLE/package.json" project-pulse/
 cd project-pulse
 npm install
 npm run typecheck
 npm run build
-studio extension dev . --global --yes
+cd ..
+studio extension dev ./project-pulse --local --dry-run
 ~~~
 
-Use a disposable explorer with a valid document for testing. Open Dashboard. Change a task in the document and verify that the count updates. The first subscription establishes a revision. The host coalesces rapid changes and pushes a marker to the visible widget. Queries reuse unchanged results within the view. Run studio extension deploy . --local --dry-run to review the target and permissions before deployment.
+Use a disposable folder containing an CX project for testing. Review the plan, then run `studio extension dev ./project-pulse --local --yes` in a local terminal. Open Dashboard. Change a task in the document and verify that the count updates. The first subscription establishes a revision. The host coalesces rapid changes and pushes a marker to the visible widget. Queries reuse unchanged results within the view. Run studio extension deploy ./project-pulse --local --dry-run to review the target and permissions before deployment.

@@ -1,0 +1,221 @@
+{
+  "name": "@yaocoreai/studio-plugin-canvas",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@mdx-js/mdx": "^3.1.1",
+    "remark-gfm": "^4.0.1"
+  },
+  "studio": {
+    "type": "plugin",
+    "registration": true,
+    "serverServices": "server/capabilities.mjs",
+    "styles": "src",
+    "consumes": [
+      "layout.show-prompt",
+      "explorer.open-resource",
+      "explorer.request-file-operation",
+      "explorer.add-favorites",
+      "explorer.remove-favorite"
+    ],
+    "permissions": [
+      "explorer.favorites.write",
+      "read",
+      "write"
+    ],
+    "contributes": {
+      "keybindings": [
+        {
+          "id": "canvas.selectAll",
+          "title": "Select All",
+          "titleEn": "Select All",
+          "keys": "Mod+A",
+          "secondary": "Leader I",
+          "scope": "view",
+          "when": "tree"
+        },
+        {
+          "id": "canvas.copy",
+          "title": "Copy",
+          "titleEn": "Copy",
+          "keys": "Mod+C",
+          "secondary": "Leader Y",
+          "scope": "view",
+          "when": "tree"
+        },
+        {
+          "id": "canvas.cut",
+          "title": "Cut",
+          "titleEn": "Cut",
+          "keys": "Mod+X",
+          "secondary": "Leader X",
+          "scope": "view",
+          "when": "tree"
+        },
+        {
+          "id": "canvas.paste",
+          "title": "Paste",
+          "titleEn": "Paste",
+          "keys": "Mod+V",
+          "secondary": "Leader U",
+          "scope": "view",
+          "when": "tree"
+        },
+        {
+          "id": "canvas.delete",
+          "title": "Delete",
+          "titleEn": "Delete",
+          "keys": "Delete",
+          "secondary": "Leader Backspace",
+          "scope": "view",
+          "when": "tree"
+        },
+        {
+          "id": "canvas.fit",
+          "title": "Fit canvas",
+          "titleEn": "Fit canvas",
+          "keys": "Mod+0",
+          "secondary": "Leader 0",
+          "scope": "view"
+        },
+        {
+          "id": "canvas.save",
+          "title": "Save canvas",
+          "titleEn": "Save canvas",
+          "keys": "Mod+S",
+          "secondary": "Leader W",
+          "scope": "view"
+        },
+        {
+          "id": "canvas.zoomIn",
+          "title": "Zoom in",
+          "titleEn": "Zoom in",
+          "keys": "Mod+=",
+          "secondary": "Leader =",
+          "scope": "view"
+        },
+        {
+          "id": "canvas.zoomOut",
+          "title": "Zoom out",
+          "titleEn": "Zoom out",
+          "keys": "Mod+-",
+          "secondary": "Leader -",
+          "scope": "view"
+        }
+      ]
+    },
+    "id": "canvas",
+    "title": "Infinite canvas",
+    "exposes": {
+      "slots": [
+        {
+          "id": "canvas.content",
+          "title": "Document view",
+          "titleEn": "Document view",
+          "multiple": false,
+          "context": {
+            "item": "Item"
+          }
+        },
+        {
+          "id": "canvas.sidebar",
+          "title": "Document sidebar",
+          "titleEn": "Document sidebar",
+          "multiple": false,
+          "context": {
+            "item": "Item"
+          }
+        },
+        {
+          "id": "canvas.toolbar",
+          "title": "Document toolbar",
+          "titleEn": "Document toolbar",
+          "multiple": true,
+          "context": {
+            "item": "Item"
+          }
+        },
+        {
+          "id": "canvas.nodes",
+          "title": "Canvas nodes",
+          "titleEn": "Canvas nodes",
+          "multiple": true,
+          "context": {
+            "item": "Item"
+          }
+        },
+        {
+          "id": "board.taskActions",
+          "title": "Board task actions",
+          "titleEn": "Board task actions",
+          "multiple": true,
+          "context": {
+            "task": "Task"
+          }
+        },
+        {
+          "id": "canvas.program",
+          "title": "MDX",
+          "multiple": false,
+          "context": {
+            "item": "Item"
+          }
+        }
+      ]
+    },
+    "apiVersion": 1,
+    "entry": "src/index.tsx",
+    "portable": {
+      "metadata": {
+        "file": "index.json",
+        "section": "project",
+        "idField": "id",
+        "required": {
+          "version": 1
+        }
+      },
+      "extension": ".cx",
+      "entry": "index.json",
+      "plugin": "canvas"
+    },
+    "services": [
+      "upload",
+      "rename",
+      "resource",
+      "pack",
+      "unpack",
+      "overview",
+      "list",
+      "watch",
+      "read",
+      "save"
+    ],
+    "description": "Organize resources on an infinite canvas and track tasks on a board.",
+    "viewBundle": "view.js",
+    "proactiveSkill": true,
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md",
+      "skill/SKILL.zh.md",
+      "skill/references/views.md",
+      "skill/references/views.zh.md"
+    ],
+    "server": {
+      "commands": []
+    }
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "4.3.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
+    "lucide-react": "0.561.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  }
+}

@@ -1,6 +1,6 @@
 import {granted} from '../contracts/view-grants.mjs'
 import {applyAppearance} from './appearance'
-import { interfaceLanguage } from '../contracts/configuration.mjs'
+import { interfaceLanguage, layers, mergeLayers, selectProvider } from '../contracts/configuration.mjs'
 import {
   allowedInInput,
   passwordTarget,
@@ -12,7 +12,7 @@ import {
 } from '../contracts/keybindings.mjs'
 import { matches } from '../contracts/matches.mjs'
 import { actionTarget } from './action-target'
-import { currentText, setCurrentLanguage } from '@studio/sdk'
+import { currentText, setCurrentLanguage } from '@studio/sdk/react'
 import { prepare, register, send, embedded, shell, useOverlay, type Model } from './frames'
 import { Guest } from './guest'
 import { observeView, probeView } from './view-probe'
@@ -27,11 +27,7 @@ import {
   type Contribution,
   type Meta,
   useStudio,
-} from '@studio/sdk'
-import chinese from '../../languages/zh-CN/messages.json'
-import japanese from '../../languages/ja/plugin.json'
-import korean from '../../languages/ko/plugin.json'
-import german from '../../languages/de/plugin.json'
+} from '@studio/sdk/react'
 import { Registry } from '../core'
 import { TranslationContext } from '../sdk/translation-context'
 import { translate } from '../sdk/i18n'
@@ -39,20 +35,19 @@ import { translate } from '../sdk/i18n'
 const productTitle = document.title
 const token = document.querySelector<HTMLMetaElement>('meta[name=studio]')!.content
 async function api(op: string, args?: unknown, signal?: AbortSignal) {
-  if (embedded && op === 'manageFolders') {
-    const action = (args as { action?: string })?.action
-    const watching = action === 'watch'
+  if (embedded && op === 'clientRequest') {
+    const watching = (args as { watch?: boolean })?.watch === true
     signal?.throwIfAborted()
     const requestId = crypto.randomUUID()
     return new Promise((resolve, reject) => {
       let acknowledged = false
       const timer = watching ? undefined : setTimeout(() => {
         cleanup()
-        reject(Error(acknowledged ? 'Folder service timed out' : 'Studio window did not respond'))
-      }, action === 'list' ? 5000 : 120000)
+        reject(Error(acknowledged ? 'Client request timed out' : 'Studio window did not respond'))
+      }, 120000)
       function cancel() {
         cleanup()
-        if (watching) send('stopFolderWatch', { requestId })
+        if (watching) send('stopClientWatch', { requestId })
         reject(new DOMException('Cancelled', 'AbortError'))
       }
       function cleanup() {
@@ -64,7 +59,7 @@ async function api(op: string, args?: unknown, signal?: AbortSignal) {
       function receive(event: MessageEvent) {
         if (event.source !== window.top || event.origin !== shell) return
         const reply = event.data
-        if (reply?.type !== 'spaceReply' || reply.requestId !== requestId) return
+        if (reply?.type !== 'clientReply' || reply.requestId !== requestId) return
         if (reply.pending) {
           acknowledged = true
           return
@@ -77,7 +72,7 @@ async function api(op: string, args?: unknown, signal?: AbortSignal) {
       signal?.addEventListener('abort', cancel, { once: true })
       window.addEventListener('pagehide', cancel)
       try {
-        send('manageFolders', { requestId, request: args })
+        send('clientRequest', { requestId, request: args })
       } catch (error) {
         cleanup()
         reject(error)
@@ -156,11 +151,11 @@ export function start(own = '', local: Contribution[] = []) {
     Window,
     {
       origin: string
+      connectionId?: string
       commands: Set<string>
       resourcePath?: string
       activity?: boolean
-      folderWatch?: { requestId: string; controller: AbortController }
-      nativeRevision?: number
+      clientWatch?: { requestId: string; controller: AbortController }
       acceptsStateUpdates?: boolean
     }
   >()
@@ -192,14 +187,6 @@ export function start(own = '', local: Contribution[] = []) {
     const page = hash || initial.config.startPage || initial.state.route
     const registry = useMemo(() => {
       const reg = new Registry()
-      reg.add({
-        slot: 'ui.languages',
-        id: 'zh-CN',
-        title: chinese['Simplified Chinese'],
-        messages: chinese,
-      })
-      for (const catalog of [japanese, korean, german])
-        for (const row of catalog.contributes.slots) reg.add(row)
       for (const p of data.catalog ?? [])
         if (p.active) for (const slot of p.exposedSlots) reg.define(slot)
       register(reg, data, own, local)
@@ -214,12 +201,17 @@ export function start(own = '', local: Contribution[] = []) {
       const fresh = prepare(await api('bootstrap'))
       update((old) => ({ ...fresh, state: { ...fresh.state, ...old.state } }))
     }, [])
-    const { language, messages, translator } = useMemo(() => {
-      const packs = registry.get('ui.languages').filter(row => row.id === data.config.language)
-      const language = interfaceLanguage(data.config.language, packs)
-      const messages = Object.assign({}, ...packs.map(row => row.messages || {}))
-      return { language, messages, translator: (text: string) => translate(language, text, messages) }
-    }, [registry, data.config.language])
+    const { language, messages, translator, trustedText } = useMemo(() => {
+      const available = registry.get('ui.languages')
+      const language = interfaceLanguage(data.config.language, available)
+      const packs = available.filter(row => row.id === language)
+      const order = data.config.languageProviders?.[language]
+      const trusted = mergeLayers(packs.filter(row =>
+        data.plugins.some(p => p.id === row.owner && p.trustedCatalog)), 'messages')
+      const secure = granted(data.plugins.find(p => p.id === own), 'protection.filter')
+      const messages = secure ? trusted : mergeLayers(layers(packs, data.plugins, order), 'messages')
+      return { language, messages, trustedText: (text: string) => translate(language, text, trusted), translator: (text: string) => translate(language, text, messages) }
+    }, [registry, data.config.language, data.config.languageProviders])
     setCurrentLanguage(language, messages)
     const editorKeys = JSON.stringify(
       Object.keys(data.state).filter((k) => k.startsWith('dirty:') && data.state[k]),
@@ -244,7 +236,7 @@ export function start(own = '', local: Contribution[] = []) {
         return
       }
       // Keep the current permissions visible until the server confirms the new rules.
-      const confirmed = kind === 'config' && (key === 'slotAssociations' || key === 'fileRules')
+      const confirmed = kind === 'config' && (key === 'slotAssociations' || key === 'fileRules' || key === 'contractBindings')
       if (!confirmed)
         update((prev) => ({
           ...prev,
@@ -276,6 +268,7 @@ export function start(own = '', local: Contribution[] = []) {
                 ...prev,
                 config: { ...prev.config, [key]: result },
               }))
+            if (kind === 'config' && key === 'contractBindings') void reload()
             if (kind === 'config' && key === 'language' && result?.temporary) {
               configFailed.current = true
               notice(
@@ -476,7 +469,7 @@ export function start(own = '', local: Contribution[] = []) {
                 ([key]) =>
                   [
                     'keybindings',
-                    'language',
+                    'language', 'languageProviders', 'layout',
                     'theme', 'themeId','iconId','sansFont','monoFont',
                     'fontSize',
                     'compact',
@@ -510,7 +503,7 @@ export function start(own = '', local: Contribution[] = []) {
       lastSnapshot.current = snapshot
       for (const [win, c] of connections) {
         if (win.closed || !data.plugins.some((p) => p.active && p.origin === c.origin)) {
-          c.folderWatch?.controller.abort()
+          c.clientWatch?.controller.abort()
           connections.delete(win)
         } else sync(win, c.origin, stateOnly && c.acceptsStateUpdates)
       }
@@ -529,9 +522,6 @@ export function start(own = '', local: Contribution[] = []) {
           )
             change(m.props)
           if (e.source !== window.top || e.origin !== shell) return
-          if (m.type === 'nativeReview' && window.parent === window.top &&
-              current.current.data.plugins.some(p => p.id === own && granted(p,'native.approve')))
-            window.dispatchEvent(new Event('studio-native-review'))
           if (m.type === 'reviewPending' && window.parent === window.top &&
               current.current.data.plugins.some(p => p.id === own && granted(p,'install.approve')))
             window.dispatchEvent(new Event('studio-install-review'))
@@ -603,6 +593,9 @@ export function start(own = '', local: Contribution[] = []) {
             current.current.run('@key/' + m.id, {
               viewCommands: m.viewCommands,
             })
+          if (m.type === 'anchor-port' && e.ports[0] && typeof m.id === 'string' &&
+              m.id.startsWith('@anchor/') && current.current.registry.commands.has(m.id))
+            current.current.registry.run(m.id, e.ports[0])
           if (m.type === 'invoke' && !String(m.id).startsWith('@'))
             current.current.run(m.id, m.payload)
           return
@@ -613,53 +606,66 @@ export function start(own = '', local: Contribution[] = []) {
         )
         if (!p) return
         if (m.type === 'connect') {
-          connections.get(win)?.folderWatch?.controller.abort()
-          connections.set(win, { origin: e.origin, commands: new Set() })
+          // Already packaged views can announce their commands without a document ID.
+          if (m.connectionId !== undefined && typeof m.connectionId !== 'string') return
+          connections.get(win)?.clientWatch?.controller.abort()
+          connections.set(win, { origin: e.origin, connectionId: m.connectionId, commands: new Set() })
           sync(win, e.origin)
           return
         }
         const conn = connections.get(win)
         if (!conn || conn.origin !== e.origin) return
         switch (m.type) {
+          // A private UI channel between mounted views of this exact plugin.
+          // It cannot invoke an action, bridge origins or acquire command grants.
+          case 'anchor-port': {
+            const port = e.ports[0]
+            if (!port || typeof m.id !== 'string' || !m.id.startsWith('@anchor/') || m.id.length > 160) break
+            const destination = [...connections].find(([target, other]) =>
+              !target.closed && other.origin === conn.origin && other.commands.has(m.id))
+            if (destination) destination[0].postMessage({type:'anchor-port',id:m.id},conn.origin,[port])
+            else { port.postMessage('unavailable'); port.close() }
+            break
+          }
           case 'state-ready':
             conn.acceptsStateUpdates = true
             break
-          case 'stopFolderWatch':
-            if (conn.folderWatch?.requestId === m.requestId) conn.folderWatch?.controller.abort()
+          case 'stopClientWatch':
+            if (conn.clientWatch?.requestId === m.requestId) conn.clientWatch?.controller.abort()
             break
-          case 'manageFolders': {
+          case 'clientRequest': {
             const { requestId } = m
             if (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/.test(requestId)) break
             const reply = (result: object) => {
               if (connections.get(win) === conn && !win.closed)
-                win.postMessage({ type: 'spaceReply', requestId, ...result }, conn.origin)
+                win.postMessage({ type: 'clientReply', requestId, ...result }, conn.origin)
             }
-            if (!p.services?.includes('manageFolders')) {
+            if (!p.services?.includes('clientRequest')) {
               reply({ error: 'Access denied' })
               break
             }
             reply({pending:true})
             const request = m.request
-            const changing = ['switch', 'choose', 'child'].includes(request?.action)
+            const changing = request?.navigate === true
             const handle = async () => {
               if (!desktop) return { url: location.origin }
               if (changing && (unsaved.current || pending || switching))
-                throw Error('Save changes before switching folders.')
+                throw Error('Save changes before switching sessions.')
               if (changing) switching = true
               try {
-                if (request?.action === 'watch') {
-                  conn.folderWatch?.controller.abort()
+                if (request?.watch === true) {
+                  conn.clientWatch?.controller.abort()
                   const controller = new AbortController()
-                  conn.folderWatch = { requestId, controller }
+                  conn.clientWatch = { requestId, controller }
                   try {
-                    return await api('appFolders', {
+                    return await api('clientMessage', {
                       session, tab, mode: appMode, origin: e.origin, request,
                     }, controller.signal)
                   } finally {
-                    if (conn.folderWatch?.requestId === requestId) conn.folderWatch = undefined
+                    if (conn.clientWatch?.requestId === requestId) conn.clientWatch = undefined
                   }
                 }
-                const result = await api('appFolders', {
+                const result = await api('clientMessage', {
                   session,
                   tab,
                   mode: appMode,
@@ -669,7 +675,7 @@ export function start(own = '', local: Contribution[] = []) {
                 if (!connections.has(win)) throw Error('Studio app unavailable')
                 if (!result.destination) return { ...result, url: location.origin }
                 if (!changing || unsaved.current || pending)
-                  throw Error('Save changes before switching folders.')
+                  throw Error('Save changes before switching sessions.')
                 const { destination, ticket } = result
                 if (
                   !Number.isInteger(destination) ||
@@ -699,7 +705,7 @@ export function start(own = '', local: Contribution[] = []) {
             if (granted(p,'activity.send')) {
               for (const [target, receiver] of connections) {
                 if (target.closed) {
-                  receiver.folderWatch?.controller.abort()
+                  receiver.clientWatch?.controller.abort()
                   connections.delete(target)
                 } else if (
                   receiver.activity &&
@@ -758,12 +764,16 @@ export function start(own = '', local: Contribution[] = []) {
             deliver()
             break
           case 'disconnect':
-            conn.folderWatch?.controller.abort()
+            // WebKit can attribute a removed child's pagehide message to its live parent.
+            if (conn.connectionId !== m.connectionId) break
+            conn.clientWatch?.controller.abort()
             connections.delete(win)
             publishBindings()
             break
           case 'persist':
             if (typeof m.key !== 'string') break
+            if (m.key === 'contractBindings' && (!granted(p, 'state.write') ||
+                !p.contributions?.some(row => row.slot === 'shell.root'))) break
             if (m.key==='keybindings') {
               if(!p.permissions?.includes('keybindings.settings.write') || !validShortcutSettings(m.value)) break
             } else if (
@@ -832,7 +842,9 @@ export function start(own = '', local: Contribution[] = []) {
         })
       registry.changed = emit
       emit()
-      const disconnect = () => send('disconnect')
+      const disconnect = (event: PageTransitionEvent) => {
+        if (!event.persisted) send('disconnect', { connectionId: tab })
+      }
       window.addEventListener('pagehide', disconnect)
       return () => window.removeEventListener('pagehide', disconnect)
     }, [registry, props?.item?.path])
@@ -1036,15 +1048,6 @@ export function start(own = '', local: Contribution[] = []) {
             focused: document.hasFocus(),
           })
           if (!live) return
-          if (v.nativeRevision && !document.hidden) {
-            const owner = data.plugins.find(p => granted(p, 'native.approve') && p.services?.includes('nativeTrust'))
-            if (owner?.origin) for (const [win, c] of connections) {
-              if (c.acceptsStateUpdates && !win.closed && c.origin === owner.origin && c.nativeRevision !== v.nativeRevision) {
-                win.postMessage({ type: 'nativeReview' }, c.origin)
-                c.nativeRevision = v.nativeRevision
-              }
-            }
-          }
           if (v.reviewPending && !document.hidden) {
             const owner = data.plugins.find(p=>granted(p,'install.approve'))
             if (owner?.origin) for (const [win,c] of connections) {
@@ -1063,7 +1066,7 @@ export function start(own = '', local: Contribution[] = []) {
           }
           if (v.config && !pending)
             update((old) =>
-              JSON.stringify(old.config) === current ? { ...old, config: v.config } : old,
+              JSON.stringify(old.config) === current ? { ...old, config: v.config, contractCatalog: v.contractCatalog } : old,
             )
           if (!dirty) {
             if (v.build !== data.build) location.reload()
@@ -1119,7 +1122,7 @@ export function start(own = '', local: Contribution[] = []) {
       const html = document.documentElement
       html.lang = language
 
-      html.style.fontSize = (data.config.fontSize || 16) + 'px'
+      if (data.config.fontSize) html.style.fontSize = data.config.fontSize + 'px'
       html.dataset.motion = data.config.reduceMotion ? 'reduced' : 'normal'
       html.dataset.density = data.config.compact === true ? 'compact' : 'regular'
       const label = currentText(data.plugins.find((p) => p.id === own)?.title || '') || data.name
@@ -1127,11 +1130,16 @@ export function start(own = '', local: Contribution[] = []) {
         (mode === 'window' && dirty ? '● ' : '') +
         (label && label !== productTitle ? label + ' · ' : '') + productTitle
     }, [data.config, language, registry, dirty])
-    useEffect(()=>applyAppearance(registry,data.config),[registry,data.config.themeId,data.config.theme,data.config.sansFont,data.config.monoFont])
+    useEffect(()=>applyAppearance(registry,data.config),[registry,data.config.themeId,data.config.theme,data.config.fontSize,data.config.sansFont,data.config.monoFont])
+    const roots = registry.get('shell.root')
+    const selected = selectProvider(roots, data.config.layout)
     const value = {
       ...data,
+      trustedText,
+      iconPaths: useMemo(() => mergeLayers(layers(registry.get('ui.icons'), data.plugins,
+        [data.config.iconId]), 'paths'), [registry, data.config.iconId]),
+      shellOwner: selected?.owner,
       invokeBinding,
-      commandBridge: granted(data.plugins.find(p=>p.id===own),'commands.send'),
       resourceLinks: granted(data.plugins.find(p=>p.id===own),'resource.links'),
       config: language === data.config.language ? data.config : { ...data.config, language },
       registry,
@@ -1162,13 +1170,11 @@ export function start(own = '', local: Contribution[] = []) {
         </TranslationContext.Provider>
       )
     }
-    const roots = registry.get('shell.root')
-    if (!roots.length) return null
-    const selected = roots.find((r) => r.id === data.config.layout) || roots[0]
+    if (!selected) return null
     return (
       <TranslationContext.Provider value={translator}>
         <ContextAPI.Provider value={value}>
-          <Slot name="shell.root" first select={selected.id} event={event} />
+          <Slot name="shell.root" first select={selected.id} selectOwner={selected.owner} event={event} />
         </ContextAPI.Provider>
       </TranslationContext.Provider>
     )
@@ -1176,11 +1182,24 @@ export function start(own = '', local: Contribution[] = []) {
   const mount = (initial: Model) =>
     createRoot(document.getElementById('root')!).render(<Runtime initial={initial} />)
   if (!embedded) {
-    connectApp()
-      .catch(() => {})
-      .then(() => api('bootstrap'))
-      .then((data) => prepare(data))
-      .then(mount)
+    async function start() {
+      await connectApp().catch(() => {})
+      // Allow a local upgrade to finish without reconnecting the app session.
+      for (const delay of [0, 250, 750, 1500, 3000]) {
+        if (delay) await new Promise(resolve => setTimeout(resolve, delay))
+        try {
+          const snapshot = await api('bootstrap')
+          mount(prepare(snapshot))
+          return
+        } catch (error) {
+          if (delay === 3000) {
+            document.getElementById('root')!.textContent = String(error)
+            console.error(error)
+          }
+        }
+      }
+    }
+    void start()
     return
   }
   let first: Model | undefined,
@@ -1206,5 +1225,5 @@ export function start(own = '', local: Contribution[] = []) {
     }
   }
   window.addEventListener('message', ready)
-  send('connect')
+  send('connect', { connectionId: tab })
 }

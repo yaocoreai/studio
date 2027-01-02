@@ -1,7 +1,7 @@
 import { EmptyState } from './empty-state'
 import * as UI from './shadcn'
 import React, { useState } from 'react'
-import { useStudio, useTranslation } from '@studio/sdk'
+import { useStudio, useTranslation } from '@studio/sdk/react'
 import { Button, Input, Modal, Splitter, type Action } from './index'
 export function useLabels() {
   const translate = useTranslation()

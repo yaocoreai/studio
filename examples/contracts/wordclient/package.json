@@ -1,0 +1,34 @@
+{
+  "name": "example-wordclient",
+  "version": "1.0.0",
+  "private": true,
+  "studio": {
+    "type": "plugin",
+    "id": "wordclient",
+    "apiVersion": 1,
+    "title": "wordclient",
+    "host": "host.js",
+    "consumes": [
+      {
+        "contract": "wordkit.clean",
+        "version": 1
+      }
+    ],
+    "provides": [
+      {
+        "id": "run",
+        "command": "run",
+        "input": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "permissions": [],
+        "effect": "pure",
+        "version": 1,
+        "kind": "service"
+      }
+    ]
+  }
+}

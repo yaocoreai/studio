@@ -1,6 +1,6 @@
-import { useTranslation } from '@studio/sdk'
+import { useTranslation } from '@studio/sdk/react'
 import * as React from 'react'
-import { ChevronRight, MoreHorizontal } from 'lucide-react'
+import { GlyphChevronRight as ChevronRight, GlyphMoreHorizontal as MoreHorizontal } from '../glyphs'
 import { Slot } from 'radix-ui'
 
 import { cn } from './cn'

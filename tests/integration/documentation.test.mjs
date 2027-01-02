@@ -1,3 +1,5 @@
+import sourcePaths from '../../presets/sources.json' with { type: 'json' }
+import { handbook } from '../../plugins/layout/src/handbook.ts'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { commands as registry, commandIndex } from '../../packages/cli/commands.mjs'
@@ -7,50 +9,27 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { compile } from '@mdx-js/mdx'
-import { documentEntries } from '../../plugins/document/src/document-entry.ts'
+import { mxEntries } from '../../plugins/multilingual/src/mx-entry.ts'
 
 test('Documentation projects have renderable entries and valid local links', async () => {
-  const ids = new Set()
   const read = (file) => fs.readFileSync(file, 'utf8')
-  const projects = fs.readdirSync('docs').filter((name) => !name.startsWith('.'))
+  const projects = [...fs.globSync('docs/*.mx'), ...fs.globSync('plugins/*/docs/*.mx')]
   assert(projects.length)
   for (const project of projects) {
-    if (project.endsWith('.md')) {
-      const text = read(resolve('docs', project))
-      assert.match(text, /^# /)
-      for (const [, target] of text.replace(/```[\s\S]*?```/g, '').matchAll(/\]\(([^)]+)\)/g)) {
-        if (target.startsWith('#')) assert(text.includes('id="' + target.slice(1) + '"'), target)
-        else if (!/^[a-z]+:/i.test(target)) assert(fs.existsSync(resolve('docs', target.split('#')[0])), target)
-      }
-      continue
+    assert(project.endsWith('.mx'),project)
+    const root=resolve(project)
+    const files=fs.readdirSync(root).map(name=>({name}))
+    const ext=files.some(f=>f.name==='en.md')?'.md':'.mdx'
+    assert.deepEqual(files.map(f=>f.name).sort(),['en'+ext,'zh-CN'+ext])
+    assert.doesNotMatch(read(resolve(root,'en'+ext)), /\p{Script=Han}/u)
+    assert.match(read(resolve(root,'zh-CN'+ext)), /\p{Script=Han}/u)
+    for (const language of ['zh','zh-CN','de','en']) {
+      const {current} = mxEntries(files,language)
+      assert.equal(current.file.name, (language.startsWith('zh') ? 'zh-CN':'en')+ext)
     }
-    assert(project.endsWith('.ax'), project)
-    const root = resolve('docs', project)
-    const {project: meta, canvas} = JSON.parse(read(resolve(root, 'index.json')))
-    assert(meta.id && !ids.has(meta.id))
-    ids.add(meta.id)
-    assert(canvas.nodes.some((n) => n.component === 'Program' && !n.props?.src))
-    for (const node of canvas.nodes) {
-      const src = node.props?.src
-      if (src) assert(fs.existsSync(resolve(root, src)), project + ' missing ' + src)
-    }
-    const files = fs.readdirSync(root).map((name) => ({ name }))
-    const { resolved, variants } = await documentEntries(
-      files,
-      meta.entry,
-      { language: 'en' },
-      () => assert.fail(),
-    )
-    assert.equal(resolved.base, 'index.mdx')
-    assert.doesNotMatch(read(resolve(root, resolved.base)), /\p{Script=Han}/u)
-    assert.match(read(resolve(root, 'index-zh.mdx')), /\p{Script=Han}/u)
-    assert.equal(resolved.entry, 'index.mdx')
-    for (const language of ['zh', 'zh-CN', 'de']) {
-      const localized = await documentEntries(files, meta.entry, { language }, () => assert.fail())
-      assert.equal(localized.resolved.entry, language === 'de' ? 'index.mdx' : 'index-zh.mdx')
-    }
-    for (const name of [resolved.base, ...variants.map((v) => v.entry)]) {
-      const path = resolve(root, name)
+    for (const {name} of files) {
+      const path = resolve(root,name)
+      if (ext === '.md') continue
       await compile(
         { path, value: read(path) },
         {
@@ -81,7 +60,7 @@ test('Readmes, handbook and skills point to current documents and headings', () 
     'AGENTS.md',
     'plugins/layout/src/handbook.ts',
     ...fs.globSync('packages/cli/guides/**/*.md'), ...fs.globSync('plugins/*/skill/**/*.md'),
-    ...fs.globSync('docs/*.ax/*.mdx'),
+    ...fs.globSync('docs/*.mx/*.md*'), ...fs.globSync('plugins/*/docs/*.mx/*.md*'), ...fs.globSync('tools/maintenance/*.md'),
   ]
   for (const path of paths) {
     const source = fs.readFileSync(path, 'utf8')
@@ -90,7 +69,7 @@ test('Readmes, handbook and skills point to current documents and headings', () 
       /docs\/(?:features|runtime|privacy-acceptance|EXTENSIONS)(?:\.en)?\.md\b/,
       path,
     )
-    for (const [, url] of source.matchAll(/\]\(([^\s)]+)\)/g)) {
+    for (const [, url] of source.replace(/`[^`\n]+`/g, '').matchAll(/\]\(([^\s)]+)\)/g)) {
       if (/^[a-z]+:/i.test(url)) continue
       const [name, fragment] = url.split('#')
       const target = name ? resolve(dirname(path), name) : path
@@ -111,7 +90,7 @@ test('Readmes, handbook and skills point to current documents and headings', () 
 })
 
 const readText = file => fs.readFileSync(file, 'utf8')
-const manuals = ['README.md', 'README-zh.md', ...fs.globSync('docs/*.ax/*.mdx'), 'AGENTS.md']
+const manuals = ['README.md', 'README-zh.md', ...fs.globSync('docs/*.mx/*.md*'), ...fs.globSync('plugins/*/docs/*.mx/*.md*'), 'AGENTS.md']
 
 test('Published examples use current CLI commands and folder launch semantics', t => {
   const home = fs.mkdtempSync(resolve(tmpdir(), 'studio-docs-'))
@@ -119,6 +98,10 @@ test('Published examples use current CLI commands and folder launch semantics', 
   const help = execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), '--help'], {
     cwd: home, env: { HOME: home, LANG: 'en_US.UTF-8' }, encoding: 'utf8',
   })
+  const { scripts } = JSON.parse(readText('package.json'))
+  for (const file of fs.globSync('docs/testing.mx/*.md'))
+    for (const [, script] of readText(file).matchAll(/\bnpm run ([\w:-]+)/g))
+      assert(Object.hasOwn(scripts, script), file + ' ' + script)
   const commands = new Set(Object.keys(registry).map(name => name + ' --help'))
   for (const [group, lines] of Object.entries(registry)) {
     assert(help.includes(group))
@@ -127,38 +110,91 @@ test('Published examples use current CLI commands and folder launch semantics', 
   const { text } = connectDiscovery({}, home, { preview: true })
   for (const file of [...manuals, ...fs.globSync('packages/cli/guides/**/*.md'), 'packages/cli/kit.md', 'plugins/layout/src/handbook.ts']) {
     const source = readText(file)
-    if (/^## (Command reference|\u547d\u4ee4\u5165\u53e3)$/m.test(source) && !file.includes('guide.ax') && !file.endsWith('kit.md'))
+    if (/^## (Command reference|\u547d\u4ee4\u5165\u53e3)$/m.test(source) && !file.includes('guide.mx') && !file.endsWith('kit.md'))
       assert(source.includes(commandIndex()), file + ' run node tools/command-docs.mjs')
-    for (const [, command] of source.matchAll(/\bstudio ((?:docs|distribution|extension|file|app) [a-z-]+)/g))
+    for (const [, command] of source.matchAll(/\bstudio ((?:docs|distribution|extension|file|app|plugin) [a-z-]+)/g))
       assert(commands.has(command), file + ' ' + command)
-    assert.doesNotMatch(source, /\bcd [^\n]+\nstudio\s*\n|studio (?:plugin|skill|toolkit|init|sync|rollback|rotate)\b|\.studio\/skills\/|extension-system-plan-zh\.md/, file)
+    assert.doesNotMatch(source, /\bcd [^\n]+\nstudio\s*\n|studio (?:plugin(?! search\b)|skill|toolkit|init|sync|rollback|rotate)\b|\.studio\/skills\/|extension-system-plan-zh\.md/, file)
     if (file.startsWith('README')) assert(source.includes(text), file + ' discovery block')
   }
 })
 
-test('Default extension list, layout and guide visibility match the documented architecture', () => {
-  const preset = JSON.parse(readText('presets/default.json'))
-  for (const id of preset) assert.equal(JSON.parse(readText('plugins/' + id + '/plugin.json')).id, id)
-  const settings = readText('plugins/layout/src/settings.tsx')
-  assert.match(settings, /category: ['"]layout['"],\s*id: ['"]startPage['"]/)
-  assert.match(settings, /<DeveloperInterfaces\b[\s\S]*?meta\.active && current\.meta\.hasGuide[\s\S]*?AI guide[\s\S]*?<\/DeveloperInterfaces>/)
-  assert.match(readText('plugins/layout/src/help.tsx'), /Developer interfaces[\s\S]*?\{children\}/)
+test('Generated references match the command registry and canonical chapters', () => {
+  execFileSync(process.execPath, ['tools/command-docs.mjs', '--check'])
+  for (const lang of ['en','zh-CN']) assert(readText('docs/cli.mx/'+lang+'.mdx').includes(commandIndex()))
   const obsolete = readText('tests/integration/obsolete-documentation.txt').trim().split(/\r?\n/)
-  const zh = JSON.parse(readText('languages/zh-CN/messages.json'))
   for (const file of manuals) {
     const source = readText(file)
     for (const phrase of obsolete) assert(!source.includes(phrase), file + ' ' + phrase)
-    if (file.includes('privacy-acceptance')) continue
-    const labels = file.includes('-zh.') ? zh : {}
-    const interfaces = labels['Developer interfaces'] ?? 'Developer interfaces'
-    const guide = labels['AI guide'] ?? 'AI guide'
-    assert(source.split('\n').some(line => line.includes(interfaces) && line.includes(guide, line.indexOf(interfaces))), file)
-    if (file.includes('features.ax') || file === 'AGENTS.md') continue
-    assert(source.includes('.studio/extensions.lock.json'), file)
-    const intro = source.split('\n').find(line => line.includes('shell.root') && line.includes('`layout`'))
-    assert(intro, file)
-    const names = [...intro.split('Core')[0].matchAll(/`([a-z-]+)`/g)].map(m => m[1])
-    assert.deepEqual(names, preset, file)
-    assert(intro.includes('shell.root'), file)
+  }
+})
+
+test('Published architecture tables track the distribution and localized client guides', () => {
+  const read = file => fs.readFileSync(file, 'utf8')
+  const preset = JSON.parse(read('presets/default.json'))
+  const desktop = JSON.parse(read('presets/desktop.json'))
+  assert.deepEqual(JSON.parse(read('presets/minimal.json')), [])
+  assert.deepEqual(desktop.plugins, preset)
+  assert(desktop.clients.includes(desktop.defaultClient))
+  for (const id of preset) assert.equal(JSON.parse(read((sourcePaths[id] ?? 'plugins/' + id) + '/package.json')).studio.id, id)
+  for (const lang of ['en','zh-CN']) {
+    const file = 'docs/architecture.mx/'+lang+'.md'
+    const rows = [...read(file).matchAll(/^\| `([a-z0-9-]+)` \|/gm)]
+    assert.deepEqual(rows.map(m=>m[1]).filter(name=>preset.includes(name)),preset,file)
+  }
+  for (const suffix of ['', '.de', '.ja', '.ko', '.zh']) {
+    for (const guide of ['workbench','development']) {
+      const file='packages/cli/guides/'+guide+suffix+'.md'
+      const body=read(file)
+      for(const command of ['stu client list','stu client use ID','stu client start','stu proxy list'])
+        assert(body.includes(command),file+' missing '+command)
+      assert.doesNotMatch(body,/studio\.manifest\b|\bstu(?:dio)? desktop\b|\.studio\/plugins\//)
+    }
+  }
+})
+
+test('Authoring guides use one manifest and contain no empty command examples', () => {
+  const files = [...manuals, 'packages/cli/kit.md', 'plugins/layout/src/handbook.ts',
+    ...fs.globSync('packages/cli/guides/**/*.md'), ...fs.globSync('examples/plugins/**/README*.md'),
+    ...fs.globSync('plugins/*/skill/**/*.md')]
+  for (const file of files) {
+    const source = readText(file)
+    assert.doesNotMatch(source, /^(?:```|~~~)(?:sh|bash|shell)\s*^(?:```|~~~)\s*$/m, file)
+    assert.doesNotMatch(source, /package\.json`?\s*(?:,|and|\u548c)\s*`?package\.json\b|(?:two|both) manifests|\u4e24\u4efd\u6e05\u5355/i, file)
+  }
+})
+
+test('All localized help catalogs cover the current handbook', () => {
+  const keys = new Set()
+  handbook(key => {
+    keys.add(key)
+    return key
+  })
+  assert(keys.size > 0)
+  for (const locale of ['en', 'zh-CN', 'de', 'ja', 'ko']) {
+    const catalog = JSON.parse(readText(`languages/${locale}/package.json`))
+    const messages = catalog.studio.contributes.slots[0].messages
+    for (const key of keys) {
+      assert(messages[key]?.trim(), locale + ' lacks ' + key)
+      assert.doesNotMatch(messages[key], /plugin\.json|folder\.list-converters/, locale + ' ' + key)
+    }
+  }
+})
+
+test('Plugin guides and localized development skills point to the running UI patterns', () => {
+  const names = ['SettingsExample', 'ResultsExample', 'ActionsExample']
+  const controls = ['PreferenceGroup', 'PreferenceRow', 'PreferenceSwitch', 'ViewState',
+    'InlineMessage', 'EmptyState', 'ErrorState', 'LoadingState', 'ConfirmDialog']
+  const example = readText('plugins/layout/src/components/settings-example.tsx').trim()
+  const files = ['', '.zh', '.de', '.ja', '.ko'].map(s => 'packages/cli/guides/development' + s + '.md')
+  for (const language of ['en', 'zh-CN']) {
+    const file = 'docs/plugin-development.mx/' + language + '.mdx'
+    assert(readText(file).includes(example), file + ' must match the gallery source')
+    files.push(file)
+  }
+  for (const file of files) {
+    const text = readText(file)
+    for (const term of [...names, ...controls, 'primary', 'outline', 'ghost', 'studio.description'])
+      assert(text.includes(term), file + ' missing ' + term)
   }
 })

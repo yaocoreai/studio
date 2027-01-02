@@ -3,7 +3,30 @@
   "version": "1.0.0",
   "studio": {
     "type": "plugin",
-    "manifest": "plugin.json"
+    "id": "bridge",
+    "title": "bridge",
+    "apiVersion": 1,
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "contributes": {
+      "slots": [
+        {
+          "slot": "dashboard.widgets",
+          "id": "bridge",
+          "render": true,
+          "title": "bridge",
+          "span": 12
+        }
+      ]
+    },
+    "exposes": {
+      "slots": [
+        {
+          "id": "bridge.actions",
+          "multiple": true
+        }
+      ]
+    }
   },
   "private": true,
   "scripts": {

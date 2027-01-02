@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { PDFDocumentProxy, PDFPageProxy, TextLayer } from 'pdfjs-dist'
-import { ChevronLeft, ChevronRight, ZoomIn, ZoomOut, MoveHorizontal } from 'lucide-react'
+import { GlyphChevronLeft as ChevronLeft, GlyphChevronRight as ChevronRight, GlyphZoomIn as ZoomIn, GlyphZoomOut as ZoomOut, GlyphMoveHorizontal as MoveHorizontal } from '@studio/ui'
 import { IconButton, Input, LoadingState } from '@studio/ui'
 import { UnsupportedFile } from './file-summary'
 import { PreviewControls } from './preview-slots'

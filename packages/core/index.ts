@@ -72,7 +72,7 @@ export class Registry {
     if (isProtectedSlot(row.slot) && (!row[protectedOwner] || row[protectedOwner] !== row.owner)) return () => {}
     if (row.replaces && (!row.view || !allowsViewReplacement(row.slot))) return () => {}
     const existing = this.items.find(x=>x.id===row.id && x.slot===row.slot && x.owner===row.owner)
-    if (existing && row.slot!=='ui.languages' && (row.owner || !row.view))
+    if (existing && (row.owner || !row.view))
       throw Error('Duplicate contribution ' + row.id)
     this.items.push(row)
     return () => { this.items = this.items.filter(x=>x!==row) }
@@ -97,6 +97,10 @@ export class Registry {
         (x.match && (item?.dir !== x.match.dir || !x.match.extensions.includes(item.ext)))
       )
         return false
+      if (x.excludesResourceContract &&
+          item?.resourceCapabilities?.[x.excludesResourceContract.contract]?.version === x.excludesResourceContract.version) return false
+      if (x.requiresResourceContract &&
+          item?.resourceCapabilities?.[x.requiresResourceContract.contract]?.version !== x.requiresResourceContract.version) return false
       if (!item) return true
       if (!item.dir) return !x.projectType && slot !== 'project.types' && slot !== 'project.icon'
       if (!item.projectState) return true

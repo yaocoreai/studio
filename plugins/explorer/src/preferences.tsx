@@ -1,4 +1,4 @@
-import { useStudio, useTranslation } from '@studio/sdk'
+import { useStudio, useTranslation } from '@studio/sdk/react'
 import { PreferenceGroup, PreferenceRow, SegmentedControl } from '@studio/ui'
 
 export default function Preferences() {

@@ -80,6 +80,12 @@ export function matchContext(condition, context) {
 
 // The catalog and registry must agree on the project identity before offering a viewer.
 export function matchesResourceViewer(row, context, types) {
+  const intent=context.item?.intent
+  if(intent && intent!=='open'){
+    if(intent==='edit'&&context.item.readOnly)return false
+    if(intent==='browse'&&!context.item.dir)return false
+    if(row.intents?!row.intents.includes(intent):intent==='browse'?!row.condition?.['item.dir']:!row.viewerCapabilities?.[intent])return false
+  }
   const { item } = context
   if (!matchContext(row.condition, context)) return false
   if (row.match && (item?.dir !== row.match.dir || !row.match.extensions.includes(item.ext)))

@@ -1,4 +1,5 @@
-import { resolveContract } from '../contracts/resources.mjs'
+import { resolveAll } from '../contracts/registry.mjs'
+import { resolveContract, validDependency } from '../contracts/resources.mjs'
 import { interfaceLanguage } from '../contracts/configuration.mjs'
 import { check } from '../contracts/index.mjs'
 import { matches } from '../contracts/descriptors.mjs'
@@ -21,18 +22,19 @@ export function publicAPI({
   modules = new Map(),
 }) {
   const external = new WeakMap()
-  function resolve(caller, { id, version, payload = {}, kind = 'service' }, probe = false) {
+  function resolve(caller, { id, version, expectedProvider, payload = {}, kind = 'service' }, probe = false, provider) {
     const { plugins } = snapshot()
     const delegated=external.get(caller)
     check(caller?.active && (delegated || plugins.includes(caller)), 'PROVIDER_INACTIVE')
     const contract = typeof id === 'object' && id
     if (contract) {
-      const target = resolveContract(plugins, id, bindings)
       check(
         caller.consumes?.some((d) => d?.contract === id.contract && d.version === id.version),
         'PERMISSION_DENIED',
       )
-      check((target.row.kind ?? 'service') === kind && target.row.runtime !== 'view', 'UNSUPPORTED')
+      const target = resolveContract(plugins, id, bindings, provider)
+      check((target.row.kind ?? 'service') === kind && (target.row.runtime !== 'view' || kind === 'action'), 'UNSUPPORTED')
+      check(!expectedProvider || target.owner.id === expectedProvider, 'PROVIDER_CHANGED')
       version = id.version
       id = target.owner.id + '.' + target.row.id
     } else {
@@ -78,13 +80,31 @@ export function publicAPI({
       external.set(caller,{owner,row,allowed})
       return this.call(caller,{id,payload},undefined,true)
     },
-    call: async function call(caller, args, host, nested = false) {
-      const { owner, row } = resolve(caller, args)
+    call: async function call(caller, args, host, nested = false, resourceChannel, provider) {
+      if (!provider && args.id && typeof args.id === 'object') {
+        check(validDependency(args.id), 'INVALID_INPUT')
+        check(caller?.active && caller.consumes?.some(d => d.contract === args.id.contract &&
+          d.version === args.id.version), 'PERMISSION_DENIED')
+        const { definition, rows } = resolveAll(snapshot().plugins, args.id, bindings)
+        check(definition.kind === 'service', 'UNSUPPORTED')
+        if (definition.selection !== 'single') {
+          for (const target of rows) resolve(caller, args, false, target.owner)
+          const results = []
+          let payload = args.payload
+          for (const target of rows) {
+            const value = await call(caller, { ...args, payload }, host, nested, resourceChannel, target.owner)
+            if (definition.selection === 'pipeline') payload = value
+            else results.push({ provider: target.owner.id, value })
+          }
+          return definition.selection === 'pipeline' ? payload : results
+        }
+      }
+      const { owner, row } = resolve(caller, args, false, provider)
       // View event commands are declarative. No action or host runs to read a marker.
       if (row.kind === 'event' && row.runtime === 'view')
         return hash(JSON.stringify([owner.generation, eventStamp?.(args)]))
       if (row.runtime === 'view') throw Error('VIEW_UNAVAILABLE')
-      if (row.runtime !== 'server') return host.call(caller, args.id, args.payload)
+      if (row.runtime !== 'server') return host.call(caller, args.id, args.payload === undefined ? {} : args.payload, nested, undefined, resourceChannel, provider)
       const module = modules.get(owner.id)
       check(typeof module.execute === 'function', 'UNAVAILABLE')
       const { plugins, state, config, name } = snapshot()
@@ -109,10 +129,13 @@ export function publicAPI({
         isProject,
         projectAt,
         caller: caller.id,
-        invoke() {
-          resolve(caller, args)
-          check(invoke && !nested, 'UNAVAILABLE')
-          return invoke(owner, caller, row, args.payload ?? {})
+        invoke(options) {
+          resolve(caller, args, false, provider)
+          const resource = options?.resource === true && ['cli', 'mcp', 'view'].includes(resourceChannel)
+          // A scoped worker may invoke a declared service, but cannot delegate another hop.
+          const scoped = nested === 'worker' && caller.runtime === 'server' && !external.has(caller)
+          check(invoke && (!nested || scoped || (resource && !readonly && !external.has(caller))), 'UNAVAILABLE')
+          return invoke(owner, caller, row, args.payload === undefined ? {} : args.payload)
         },
         delegate(provider, command, payload) {
           check(!nested && provider !== owner.id && row.effect === 'write', 'PERMISSION_DENIED')
@@ -145,7 +168,7 @@ export function publicAPI({
               row.effect === 'write' && row.permissions?.includes('write') && !readonly,
               'PERMISSION_DENIED',
             )
-            resolve(caller, args)
+            resolve(caller, args, false, provider)
             const bytes = files.filter('file.beforeExport', path, Buffer.from(body))
             check(Buffer.isBuffer(bytes) && bytes.length <= 8388608, 'INVALID_INPUT')
             if (!binary)
@@ -164,14 +187,14 @@ export function publicAPI({
           stamp: files.stamp,
           save: (data) => {
             check(row.effect === 'write' && !readonly, 'PERMISSION_DENIED')
-            resolve(caller, args)
+            resolve(caller, args, false, provider)
             return files.save(data, { requireUnchangedText: true })
           },
         },
       }
       let result
       try {
-        result = await module.execute(row.command, args.payload ?? {}, context)
+        result = await module.execute(row.command, args.payload === undefined ? {} : args.payload, context)
       } catch (e) {
         if (e instanceof FilteredWriteError) throw Error('PROTECTED_RESOURCE')
         if (

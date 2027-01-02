@@ -1,0 +1,99 @@
+{
+  "name": "@yaocoreai/studio-plugin-web-preview",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "studio": {
+    "id": "web-preview",
+    "type": "plugin",
+    "description": "Compile and preview web pages in your project.",
+    "title": "Web preview",
+    "apiVersion": 1,
+    "permissions": [
+      "read"
+    ],
+    "serverEntry": "server.mjs",
+    "server": {
+      "namespace": "preview",
+      "cli": [
+        {
+          "usage": "open PATH",
+          "navigate": true
+        },
+        {
+          "usage": "list"
+        },
+        {
+          "usage": "resolve PATH"
+        }
+      ],
+      "endpoint": "/web-preview"
+    },
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "registration": true,
+    "services": [
+      "watch",
+      "resource"
+    ],
+    "skill": "skill/SKILL.md",
+    "resources": [
+      "skill/SKILL.zh.md",
+      "skill/SKILL.de.md",
+      "skill/SKILL.ja.md",
+      "skill/SKILL.ko.md"
+    ],
+    "provides": [
+      {
+        "id": "preview",
+        "command": "preview",
+        "kind": "service",
+        "version": 1,
+        "runtime": "server",
+        "effect": "read",
+        "implements": "web.preview",
+        "input": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "url"
+          ]
+        },
+        "permissions": [
+          "read"
+        ]
+      }
+    ],
+    "consumes": [
+      {
+        "contract": "web.transform",
+        "optional": true,
+        "version": 1
+      }
+    ]
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "parse5": "7.3.0"
+  },
+  "devDependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "5.9.3"
+  }
+}

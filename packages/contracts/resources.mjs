@@ -1,3 +1,4 @@
+import { resolveAll } from './registry.mjs'
 import { parseResource, filePath } from './uri.mjs'
 export { parseResource, filePath, fileUri } from './uri.mjs'
 import { check, idPattern } from './index.mjs'
@@ -14,13 +15,90 @@ export function validDependency(d) {
         d.version > 0 &&
         Object.keys(d).length === 2
 }
+// Optionality describes the consumer's fallback. Invocation IDs stay strict.
+export function validConsumption(value) {
+  if (value?.optional !== true) return validDependency(value)
+  const { optional, ...dependency } = value
+  return validDependency(dependency)
+}
 export function validateResources(m) {
-  check(m.runtime === undefined || ['native', 'isolated'].includes(m.runtime), 'Invalid runtime')
-  if (m.runtime === 'native')
+  check(
+    m.runtime === undefined || ['isolated', 'server','host'].includes(m.runtime),
+    'Invalid runtime',
+  )
+  if (m.mount) {
+    check(!m.runtime && !m.server && !m.host && m.permissions?.includes('read') &&
+      m.permissions.includes('system.native.run') && typeof m.mount.entry === 'string' &&
+      /^(?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_-]+\.mjs$/.test(m.mount.entry), 'Invalid mount worker')
+  }
+  if(m.runtime==='host'){
+    const s=m.server
+    check(s && m.permissions?.includes('system.native.run') && m.permissions.includes('system.host.run') &&
+      !m.host && !m.mount && !m.cli && !m.client &&
+      /^[a-zA-Z0-9_-]+\.mjs$/.test(s.entry) &&
+      (!s.replaces||idPattern.test(s.replaces)) &&
+      (s.verifier===undefined||s.verifier===true) &&
+      (s.filesystem===undefined||s.filesystem==='file') &&
+      (s.filters===undefined||s.filters===true) &&
+      Array.isArray(s.needs??[]) && (s.needs??[]).every(dep=>dep && typeof dep.contract==='string' && contractName.test(dep.contract) && Number.isSafeInteger(dep.version) && dep.version>0) &&
+      Array.isArray(s.after??[]) && (s.after??[]).every(id=>idPattern.test(id)),
+      'Invalid in-process host declaration')
+  }
+  if (m.runtime === 'server') {
+    const s = m.server
     check(
-      m.host?.endsWith('.mjs') && m.permissions?.includes('system.native.run'),
-      'Native host requires an ESM entry and system.native.run',
+      m.permissions?.includes('system.native.run') &&
+        !m.host &&
+        !m.commands &&
+        !m.cli &&
+        !m.mount &&
+        !m.client &&
+        s &&
+        /^[a-zA-Z0-9_-]+\.mjs$/.test(s.entry) &&
+        Object.keys(s).every((k) =>
+          [
+            'entry',
+            'namespace',
+            'cli',
+            'endpoint',
+            'exports',
+            'requestLimit',
+            'uploadHeader',
+            'uploadLimit',
+          ].includes(k),
+        ) &&
+        (s.namespace === undefined
+          ? s.cli === undefined
+          : idPattern.test(s.namespace) &&
+            Array.isArray(s.cli) &&
+            s.cli.length &&
+            s.cli.every(
+              (r) =>
+                typeof r.usage === 'string' &&
+                /^[a-z][a-z0-9-]*(?: (?:[A-Z][A-Z0-9_.-]*|\[[A-Z][A-Z0-9_.-]*\]))*$/.test(
+                  r.usage,
+                ) &&
+                (r.action === undefined || idPattern.test(r.action)) &&
+                (r.navigate === undefined || typeof r.navigate === 'boolean'),
+            ) &&
+            new Set(s.cli.map((r) => r.usage.split(' ')[0])).size === s.cli.length) &&
+        (s.endpoint === undefined || s.endpoint === '/' + m.id) &&
+        (s.requestLimit === undefined ||
+          (s.endpoint && Number.isSafeInteger(s.requestLimit) && s.requestLimit > 0)) &&
+        (s.uploadHeader === undefined
+          ? s.uploadLimit === undefined
+          : s.endpoint &&
+            /^x-[a-z0-9-]+$/.test(s.uploadHeader) &&
+            s.uploadHeader !== 'x-studio' &&
+            Number.isSafeInteger(s.uploadLimit) &&
+            s.uploadLimit >= 0) &&
+        Array.isArray(s.exports ?? []) &&
+        new Set(s.exports ?? []).size === (s.exports ?? []).length &&
+        (s.exports ?? []).every((name) => typeof name === 'string' && contractName.test(name)) &&
+        (m.provides ?? []).every((r) => (['server', 'view'].includes(r.runtime) || (r.runtime === undefined && r.input && r.output && ['read','write','pure'].includes(r.effect)))),
+      'Invalid server worker manifest',
     )
+  }
   check(m.localFiles === undefined, 'Local files belong to Core')
   if (m.externalOpen !== undefined) {
     const { command, page } = m.externalOpen ?? {}
@@ -34,19 +112,34 @@ export function validateResources(m) {
       'Invalid file open receiver',
     )
   }
+  const implementations = new Set()
   const used = new Set()
   for (const s of m.provides ?? []) {
-    if (s.implements !== undefined)
-      check(typeof s.implements === 'string' && contractName.test(s.implements), 'Invalid contract')
+    if (s.implements !== undefined) {
+      const key = s.implements + '@' + (s.version ?? 1)
+      check(
+        typeof s.implements === 'string' &&
+          contractName.test(s.implements) &&
+          !implementations.has(key) &&
+          s.visibility !== 'private' &&
+          s.input &&
+          s.output,
+        'Invalid contract',
+      )
+      implementations.add(key)
+    }
     if (s.expose !== undefined) {
       check(
         s.input &&
           s.output &&
           (s.kind ?? 'service') === 'service' &&
           (((s.runtime ?? 'host') === 'host' && !s.permissions?.length) ||
-           (s.runtime==='server' && !s.protocol && !s.resourceOperation &&
-            s.input.properties?.project?.type==='string' && s.input.required?.includes('project') &&
-            ['read','write'].includes(s.effect))) &&
+            (s.runtime === 'server' &&
+              !s.protocol &&
+              !s.resourceOperation &&
+              s.input.properties?.project?.type === 'string' &&
+              s.input.required?.includes('project') &&
+              ['read', 'write'].includes(s.effect))) &&
           s.effect !== 'interactive',
         'Exposed operations require an isolated service with public schemas',
       )
@@ -112,20 +205,14 @@ export function resolveResource(plugins, uri, operation, bindings = {}) {
   return { owner, row, uri }
 }
 
-export function resolveContract(plugins, request, bindings = {}) {
+export function resolveContract(plugins, request, bindings = {}, provider) {
   check(typeof request === 'object' && validDependency(request), 'INVALID_INPUT')
-  const { contract, version } = request
-  const selected = Object.hasOwn(bindings, contract) ? bindings[contract] : undefined
-  const candidates = plugins
-    .filter((p) => p.active && (!selected || selected === p.id))
-    .flatMap((owner) =>
-      (owner.provides ?? [])
-        .filter(
-          (s) =>
-            s.implements === contract && (s.version ?? 1) === version && s.visibility !== 'private',
-        )
-        .map((row) => ({ owner, row })),
-    )
-  check(candidates.length === 1, candidates.length ? 'AMBIGUOUS_PROVIDER' : 'SERVICE_NOT_FOUND')
+  const { definition, rows: candidates } = resolveAll(plugins, request, bindings)
+  if (provider !== undefined) {
+    const match = candidates.find((r) => r.owner === provider)
+    check(match, 'PROVIDER_INACTIVE')
+    return match
+  }
+  check(definition.selection === 'single', 'COMPOSITION_REQUIRED')
   return candidates[0]
 }

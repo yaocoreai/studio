@@ -95,7 +95,7 @@ export async function stageProvider({ source, root, output, id }) {
   const pkg = json(sourceFile(source, 'package.json'))
   const entries = {}
   if (pkg.studio?.serverServices) entries['.public'] = pkg.studio.serverServices
-  if (pkg.studio?.server || !entries['.public']) entries[''] = pkg.studio?.server ?? 'server.mjs'
+  if (pkg.studio?.serverEntry || !entries['.public']) entries[''] = pkg.studio?.serverEntry ?? 'server.mjs'
   const dependencies = { ...pkg.dependencies, ...pkg.optionalDependencies }
   const assets = pkg.studio?.serverFiles ?? []
   check(
@@ -128,7 +128,7 @@ export async function stageProvider({ source, root, output, id }) {
     const file = join(output, id + suffix + '.mjs')
     const target = isolated ? join(folder, suffix ? 'public.mjs' : 'server.mjs') : file
     check(!fs.existsSync(target), 'Conflicting server file: ' + input)
-    if (pkg.studio?.server || pkg.studio?.serverServices) {
+    if (pkg.studio?.serverEntry || pkg.studio?.serverServices) {
       const { build } = createRequire(join(source, 'package.json'))('esbuild')
       await build({
         entryPoints: [entry],
@@ -137,6 +137,7 @@ export async function stageProvider({ source, root, output, id }) {
         format: 'esm',
         bundle: true,
         packages: 'external',
+        define: { 'import.meta.studioEmbedPath': JSON.stringify(isolated ? '../../embed.js' : '../embed.js') },
         alias: {
           '@studio/sdk/server': fileURLToPath(new URL('../sdk/server.mjs', import.meta.url)),
         },

@@ -1,4 +1,5 @@
-import chinese from '../../languages/zh-CN/messages.json' with { type: 'json' }
+import { languagePack } from '../fixtures/language-pack.mjs'
+const chinese = languagePack('zh-CN').messages
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { message, dayNumber, nextGreetingDelay } from '../../plugins/dashboard/src/greeting-model.ts'

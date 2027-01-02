@@ -1,7 +1,7 @@
-import { SettingControl } from './settings'
+import { SettingControl } from '@studio/ui'
 import { useRef, useState } from 'react'
 import { BrandIcon, readBrandIcon, useBrandIcon, type BrandTheme } from './brand'
-import { useStudio, useTranslation } from '@studio/sdk'
+import { useStudio, useTranslation } from '@studio/sdk/react'
 import { InlineMessage, PreferenceGroup, PreferenceRow, Button, Input, OrderSettings } from '@studio/ui'
 
 function IconSetting({ theme }: { theme: BrandTheme }) {
@@ -49,6 +49,7 @@ function IconSetting({ theme }: { theme: BrandTheme }) {
           </Button>
           {src && (
             <Button
+              variant="outline"
               disabled={busy}
               onClick={() => {
                 setInvalid(false)

@@ -60,6 +60,12 @@ export type PluginDescriptor = {
   version: string
   apiVersion: number
   active: boolean
+  contracts?: Array<{
+    id: string; version: number; kind: 'service' | 'action' | 'project'
+    selection?: 'single' | 'multiple' | 'pipeline'
+    schema?: Schema; input?: Schema; output?: Schema
+    permissions?: string[]; effect?: string; group?: string; defaultProvider?: string
+  }>
   exposedSlots: SlotDescriptor[]
   contributions: {
     id: string
@@ -71,7 +77,9 @@ export type PluginDescriptor = {
     presentation?: 'package' | 'folder'
     identify?: { allFiles?: string[]; anyFiles?: string[]; allDirectories?: string[] }
     projectType?: string
-    viewerCapabilities?: Partial<Record<'preview' | 'edit' | 'convert' | 'export', boolean>>
+    search?: 'deny'|'self'|'traverse'|'delegate'|{files?:string[];directories?:string[];projects?:true}
+    inlineToolbar?: boolean
+    viewerCapabilities?: Partial<Record<'preview' | 'edit' | 'convert' | 'export' | 'embed' | 'text', boolean>>
     openWith?: string[]
     match?: { extensions: string[]; dir: boolean }
     condition?: Record<string, unknown>
@@ -94,7 +102,7 @@ export type PluginDescriptor = {
   commands: { id: string; title: string; slot?: string }[]
   settings: SettingDescriptor[]
   dependencies: string[]
-  consumes: string[]
+  consumes: (string | { contract: string; version: number; optional?: true })[]
   consumesSettings: string[]
   permissions: string[]
   hostServices: string[]

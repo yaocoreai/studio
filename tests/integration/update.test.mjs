@@ -20,6 +20,8 @@ test('update hands off to the installed release, preserves App mode and leaves l
   fs.mkdirSync(pkg, { recursive: true })
   for (const dir of [
     'packages',
+    'clients',
+    'dist/clients',
     'dist/providers',
     'languages',
     'presets',
@@ -38,7 +40,7 @@ test('update hands off to the installed release, preserves App mode and leaves l
   fs.mkdirSync(release)
   for (const dir of ['presets', 'dist/plugins'])
     fs.cpSync(join(pkg, dir), join(release, dir), { recursive: true })
-  const skill = 'dist/plugins/document/skill/SKILL.md'
+  const skill = 'dist/plugins/canvas/skill/SKILL.md'
   fs.writeFileSync(join(release, skill), 'release two')
   await tar.c({ cwd: home, file: join(home, 'release.tgz') }, ['package'])
   for (const version of ['1.0.0', '2.0.0']) {
@@ -49,17 +51,11 @@ test('update hands off to the installed release, preserves App mode and leaves l
       JSON.stringify({
         name: 'demo',
         version,
-        studio: { type: 'plugin', manifest: 'plugin.json' },
-      }),
-    )
-    fs.writeFileSync(
-      join(fixture, 'plugin.json'),
-      JSON.stringify({
-        type: 'plugin',
+        studio: {type: 'plugin',
         apiVersion: 1,
-        version,
+
         id: 'demo',
-        permissions: version === '2.0.0' ? ['write'] : [],
+        permissions: version === '2.0.0' ? ['write'] : [],}
       }),
     )
     await tar.c({ cwd: join(home, version), file: join(home, version + '.tgz') }, ['package'])
@@ -120,7 +116,7 @@ esac
   const script = join(home, 'Applications/Studio.app/Contents/Resources/Studio.sh')
   assert(!fs.existsSync(script))
   if (process.platform === 'darwin') {
-    ok('app', 'install', '--window')
+    ok('launcher', 'install', '--window')
     fs.appendFileSync(script, '# old launcher')
   }
   ok('extension', 'install', 'demo@1.0.0', '--global')
@@ -130,7 +126,7 @@ esac
   fs.writeFileSync(join(global, 'storage/data'), 'fixture user data')
   const guide = join(cwd, 'AGENTS.md')
   fs.writeFileSync(guide, 'fixture\n<!-- studio:begin -->\nold index\n<!-- studio:end -->\n')
-  const stored = () => join(global, 'store', JSON.parse(fs.readFileSync(join(global, 'extensions.lock.json'))).entries['plugin:demo'].hash, 'plugin.json')
+  const stored = () => join(global, 'store', JSON.parse(fs.readFileSync(join(global, 'extensions.lock.json'))).entries['plugin:demo'].hash, 'package.json')
   const originals = [
     guide,
     manifest,
@@ -320,7 +316,7 @@ fs.renameSync=(from,to)=>{
   if (process.platform === 'darwin') {
     assert.match(fs.readFileSync(script, 'utf8'), /--window/)
     assert.doesNotMatch(fs.readFileSync(script, 'utf8'), /old launcher/)
-    ok('app', 'uninstall')
+    ok('launcher', 'uninstall')
   }
   const plugin = () => JSON.parse(fs.readFileSync(stored()))
   ok('update')

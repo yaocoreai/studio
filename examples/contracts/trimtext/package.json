@@ -1,0 +1,29 @@
+{
+  "name": "example-trimtext",
+  "version": "1.0.0",
+  "private": true,
+  "studio": {
+    "type": "plugin",
+    "id": "trimtext",
+    "apiVersion": 1,
+    "title": "trimtext",
+    "host": "host.js",
+    "provides": [
+      {
+        "id": "clean",
+        "command": "clean",
+        "implements": "wordkit.clean",
+        "input": {
+          "type": "string"
+        },
+        "output": {
+          "type": "string"
+        },
+        "permissions": [],
+        "effect": "pure",
+        "version": 1,
+        "kind": "service"
+      }
+    ]
+  }
+}

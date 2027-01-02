@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useQuery, useQueryClient, useViewLifecycle, useTranslation, watchFiles } from '@studio/sdk'
+import { useQuery, useQueryClient, useViewLifecycle, useTranslation, watchFiles } from '@studio/sdk/react'
 import { ErrorState, LoadingState } from '@studio/ui'
 import { request } from './request'
 

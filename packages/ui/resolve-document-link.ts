@@ -1,3 +1,4 @@
+import {resolveReference} from '../contracts/links.mjs'
 type Target = { path: string; fragment: string } | { url: string }
 
 export function resolveDocumentLink(source: string, href: string, cwd = ''): Target | undefined {
@@ -6,6 +7,12 @@ export function resolveDocumentLink(source: string, href: string, cwd = ''): Tar
     if (/^https?:\/\//i.test(href)) {
       const url = new URL(href)
       if (!url.username && !url.password) return { url: url.href }
+      return
+    }
+    if(source.startsWith('studio://resource/') || href.startsWith('studio://resource/') || href.includes('!/')){
+      const base=source.startsWith('studio://')?source:'studio://file'+(source.startsWith('/')?source:cwd+'/'+source).split('/').map(encodeURIComponent).join('/')
+      const target=resolveReference(base,href,cwd)
+      if(target.uri?.startsWith('studio://resource/'))return {path:target.uri,fragment:target.fragment??''}
       return
     }
     const index = href.indexOf('#')
@@ -22,7 +29,11 @@ export function resolveDocumentLink(source: string, href: string, cwd = ''): Tar
       } else if (part.startsWith('.') || part.trim() !== part) return
       else parts.push(part)
     }
-    const path = parts.join('/')
+    const resolved = parts.join('/')
+    const prefix = cwd.replace(/\/$/, '') + '/'
+    const path = cwd.startsWith('/') && resolved.startsWith(prefix)
+      ? resolved.slice(prefix.length)
+      : resolved
     if (path) return { path, fragment }
   } catch {
     return

@@ -215,7 +215,7 @@ test('View token revocation on disable, reactivation and permission change', asy
     opts,
     {
       ...env,
-      inspect: () => [plugin],
+      inspect: () => [...env.inspect().filter(p=>p.meta.server?.filesystem),plugin],
       load: () => ({ active: plugin.active, permissions: plugin.permissions }),
     },
     0,
@@ -276,7 +276,7 @@ test('View token revocation on disable, reactivation and permission change', asy
   const unpack = '/unpack?path=B.outline'
   const zip = await transfer(pack,first)
   assert.equal(zip.status,200)
-  assert.equal((await transfer('/pack?path=A.ax',first)).status,400)
+  assert.equal((await transfer('/pack?path=A.cx',first)).status,400)
   assert.equal((await transfer(unpack,first,zip.bytes)).status,400)
   plugin.permissions = ['write']
   await renew()

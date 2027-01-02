@@ -2,19 +2,11 @@ import { useStudio, useExtensionActions, useExtensionServices } from './index'
 import type { StorageValue } from './storage'
 
 export type GrantOptions = { mode?: 'once' | 'session' } | { mode: 'timed'; minutes: number }
-function useProvider(role:string){
-  const bindings=useStudio().providerBindings
-  return (name:string)=>{
-    const id=bindings?.[role]
-    if(!id)throw Error('PROVIDER_INACTIVE')
-    return id+'.'+name
-  }
-}
-function usePrivacyCall(role:string) {
-  const target=useProvider(role)
+const target = (name: string) => ({ contract: 'privacy.' + name, version: 1 })
+function usePrivacyCall() {
   const services = useExtensionServices()
   return <T>(name: string, payload: object) =>
-    services.call(target(name), payload, { version: 1 }) as Promise<T>
+    services.callContract('privacy.' + name, 1, payload) as Promise<T>
 }
 
 /** Ask the selected provider for a scoped grant. Status is advisory, never proof of authorization.
@@ -23,9 +15,8 @@ function usePrivacyCall(role:string) {
  * const approve = () => auth.request('encrypt')
  */
 export function useAuthorization() {
-  const call = usePrivacyCall('authorization')
+  const call = usePrivacyCall()
   const actions = useExtensionActions()
-  const target=useProvider('authorization')
   return {
     async request(scope: string, options: GrantOptions = {}): Promise<boolean> {
       const ticket = await call<string>('prepare-grant', {
@@ -55,15 +46,28 @@ function encode(bytes: Uint8Array) {
  * const save = () => encryption.encrypt({ draft: true })
  */
 export function useEncryption() {
-  const call = usePrivacyCall('protection')
+  const studio = useStudio()
+  function bound(method: string, value: string, provider: string) {
+    if (!provider) throw Error('PROVIDER_INACTIVE')
+    return studio.api('callService', {
+      id: target(method), payload: { data: value }, expectedProvider: provider,
+    }) as Promise<string>
+  }
   return {
-    encrypt(value: StorageValue) {
+    async encrypt(value: StorageValue) {
       const binary = value instanceof Uint8Array
       const bytes = binary ? value : new TextEncoder().encode(JSON.stringify(value))
-      return call<string>('encrypt', { data: encodeRecord(binary, bytes) })
+      const provider = studio.contractCatalog?.find(d =>
+        d.contract === 'privacy.encrypt' && d.version === 1)?.active?.[0]
+      if (!provider) throw Error('PROVIDER_INACTIVE')
+      const ciphertext = await bound('encrypt', encodeRecord(binary, bytes), provider)
+      return JSON.stringify({ provider, version: 1, ciphertext })
     },
     async decrypt(data: string): Promise<StorageValue> {
-      const result = await call<string>('decrypt', { data })
+      const { provider, version, ciphertext } = JSON.parse(data)
+      if (version !== 1 || typeof provider !== 'string' || typeof ciphertext !== 'string')
+        throw Error('INVALID_INPUT')
+      const result = await bound('decrypt', ciphertext, provider)
       const bytes = Uint8Array.from(atob(result), (c) => c.charCodeAt(0))
       if (bytes[0] === 1) return bytes.slice(1)
       if (bytes[0] !== 0) throw Error('INVALID_INPUT')
@@ -85,7 +89,7 @@ function encodeRecord(binary: boolean, bytes: Uint8Array) {
  * const exists = () => secrets.has('apiKey')
  */
 export function useSecrets() {
-  const call = usePrivacyCall('secrets')
+  const call = usePrivacyCall()
   const inspect = (key: string) =>
     call<{ exists: boolean; revision: string }>('secret-has', { key })
   return {
@@ -103,9 +107,8 @@ export function useSecrets() {
  * const inspect = () => privacy.inspectResource('notes.md')
  */
 export function usePrivacy() {
-  const call = usePrivacyCall('protection')
+  const call = usePrivacyCall()
   const actions = useExtensionActions()
-  const target=useProvider('protection')
   return {
     inspectResource: (path: string) => call<{ guarded: boolean }>('inspect-resource', { path }),
     inspectText: (text: string) => call<{ matched: boolean }>('inspect-text', { text }),

@@ -66,7 +66,7 @@ test('Offline types and CLI use real manifests', (t) => {
     const entry = (name === 'ViewerSwitcher' ? ui : sdk).find((r) => r.name === name)
     assert(entry?.description && entry.example, name)
     for (const language of locales) {
-      const messages = json(join('languages', language, 'plugin.json')).contributes.slots[0]
+      const messages = json(join('languages', language, 'package.json')).studio.contributes.slots[0]
         .messages
       assert(messages[entry.description], language + ' ' + name)
     }
@@ -196,15 +196,15 @@ test('Guide access is independent of project discovery and respects local overri
   const child = join(root, 'child'),
     other = join(home, 'other')
   for (const path of [root, child, other]) fs.mkdirSync(path, { recursive: true })
-  const guide = path => cli('extension','skill','document','-w',path)
+  const guide = path => cli('extension','skill','canvas','-w',path)
   for(const path of [root,child,other]){
-    assert.match(guide(path), /index.mdx/)
+    assert.match(guide(path), /index.json/)
     assert(!fs.existsSync(join(path,'AGENTS.md')))
   }
   const mcp = () => {
     const messages = [
       { method: 'initialize' },
-      { method: 'tools/call', params: { name: 'studio.skill', arguments: { target: 'document' } } },
+      { method: 'tools/call', params: { name: 'studio.skill', arguments: { target: 'canvas' } } },
     ]
     const output = execFileSync(process.execPath, [resolve('packages/cli/index.mjs'), 'mcp'], {
       cwd: root, encoding: 'utf8', env: { ...process.env, HOME: home },
@@ -215,12 +215,12 @@ test('Guide access is independent of project discovery and respects local overri
   assert.equal(mcp().content[0].text, guide(root))
   assert.throws(()=>cli('skill','select','studio-document'))
   assert.throws(()=>cli('init'))
-  assert.match(guide(child), /index.mdx/)
+  assert.match(guide(child), /index.json/)
   assert(!fs.existsSync(lock))
-  cli('extension','disable','document','--local')
+  cli('extension','disable','canvas','--local')
   assert.throws(()=>guide(root))
   assert(mcp().isError)
-  assert.match(guide(other),/index.mdx/)
+  assert.match(guide(other),/index.json/)
   assert(!fs.existsSync(join(root,'.studio/skills.json')))
 })
 
@@ -236,8 +236,8 @@ test('Project scaffolds use host-validated services and release contributions', 
   cli('extension', 'create', 'outline', '--project')
   const source = join(root, 'outline')
   fs.symlinkSync(resolve('node_modules'), join(source, 'node_modules'), 'dir')
-  const path = join(source, 'plugin.json')
-  const m = json(path)
+  const path = join(source, 'package.json')
+  const m = json(path).studio
   const provider = join(root, 'provider')
   fs.mkdirSync(provider)
   fs.writeFileSync(
@@ -245,13 +245,7 @@ test('Project scaffolds use host-validated services and release contributions', 
     JSON.stringify({
       name: 'studio-plugin-provider',
       version: '1.0.0',
-      studio: { type: 'plugin', manifest: 'plugin.json' },
-    }),
-  )
-  fs.writeFileSync(
-    join(provider, 'plugin.json'),
-    JSON.stringify({
-      id: 'provider',
+      studio: {id: 'provider',
       services: ['read', 'save', 'toggle'],
       version: '1.0.0',
       apiVersion: 1,
@@ -262,7 +256,7 @@ test('Project scaffolds use host-validated services and release contributions', 
       ],
       exposes: {
         settings: [{ key: 'color', type: 'string', default: 'blue', access: 'readwrite' }],
-      },
+      },}
     }),
   )
   fs.writeFileSync(
@@ -271,24 +265,23 @@ test('Project scaffolds use host-validated services and release contributions', 
   )
   cli('extension', 'deploy', './provider', '--global', '--yes')
   m.services.push('pluginStorage')
-  m.permissions.push('plugin.storage.read', 'plugin.storage.write')
   m.consumes = ['explorer.validate-name', 'provider.echo', 'peer.changed']
   m.consumesSettings = ['provider.color:read']
-  fs.writeFileSync(path, JSON.stringify(m))
+  fs.writeFileSync(path, JSON.stringify({...json(path),studio:m}))
   cli('extension', 'deploy', './outline', '--global', '--yes')
   cli('extension', 'create', 'peer', '--project')
   const peerDir = join(root, 'peer')
   fs.symlinkSync(resolve('node_modules'), join(peerDir, 'node_modules'), 'dir')
-  const peerPath = join(peerDir, 'plugin.json')
-  const peerMeta = json(peerPath)
+  const peerPath = join(peerDir, 'package.json')
+  const peerMeta = json(peerPath).studio
   peerMeta.services = ['pluginStorage']
   peerMeta.provides = [...(peerMeta.provides || []), {
     id: 'changed', kind: 'event', runtime: 'view', command: 'changed', effect: 'read',
     input: {type:'object', properties: {project:{type:'string'}}, required:['project']},
     output: {type:'string'},
   }]
-  peerMeta.permissions = ['plugin.storage.read', 'plugin.storage.write']
-  fs.writeFileSync(peerPath, JSON.stringify(peerMeta))
+  peerMeta.permissions = []
+  fs.writeFileSync(peerPath, JSON.stringify({...json(peerPath),studio:peerMeta}))
   cli('extension', 'deploy', './peer', '--global', '--yes')
   const opts = { root, home: join(home, '.studio'), base }
   const env = environment(opts)
@@ -441,8 +434,8 @@ test('Project scaffolds use host-validated services and release contributions', 
 
 test('Guide authorization rejects changed and pending sources', async () => {
   const {readGuide}=await import('../../packages/cli/extension-query.mjs')
-  const row={active:true,meta:{skill:'skill/SKILL.md'},path:resolve('plugins/document')}
-  assert.match(readGuide(row),/index.mdx/)
+  const row={active:true,meta:{skill:'skill/SKILL.md'},path:resolve('plugins/canvas')}
+  assert.match(readGuide(row),/index.json/)
   for(const deny of [{pending:true},{changed:true},{active:false}])
     assert.throws(()=>readGuide({...row,...deny}),/unavailable/)
   assert.throws(()=>readGuide(row,'unknown.md'),/Undeclared/)

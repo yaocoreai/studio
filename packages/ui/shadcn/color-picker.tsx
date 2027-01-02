@@ -1,6 +1,6 @@
 import { useLabels } from '../workbench'
 import * as React from 'react'
-import { Paintbrush, X } from 'lucide-react'
+import { GlyphPaintbrush as Paintbrush, GlyphX as X } from '../glyphs'
 
 import {
   DEFAULT_GRADIENT_PRESETS,

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useExtensionServices } from '@studio/sdk'
+import { useExtensionServices } from '@studio/sdk/react'
 import { Button, Input } from '@studio/ui'
 function Themes() {
   const api = useExtensionServices()

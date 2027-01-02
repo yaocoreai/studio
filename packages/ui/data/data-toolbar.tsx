@@ -1,4 +1,4 @@
-import { Filter } from 'lucide-react'
+import { GlyphFilter as Filter } from '../glyphs'
 
 import type { AppDataToolbarAction, AppDataToolbarProps } from './types'
 import { translateNode } from '../advanced-support'

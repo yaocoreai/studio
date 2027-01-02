@@ -1,5 +1,5 @@
 import { useEffect, type Dispatch, type SetStateAction, type RefObject } from 'react'
-import { zoomAt as zoomViewport, type Viewport } from '@studio/sdk'
+import { zoomAt as zoomViewport, type Viewport } from '@studio/sdk/react'
 
 /** Zoom at the pointer without intercepting input inside editable controls. */
 export function useCanvasZoom(

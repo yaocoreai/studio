@@ -13,7 +13,7 @@ export async function promptGuide(prepare, input = process.stdin, output = proce
     terminal.once('SIGINT', () => terminal.close())
     output.write(t('Add Studio commands and plugin development guidance to AGENTS.md?') + '\n')
     output.write(proposal.text + '\n')
-    if(proposal.develop) output.write('D = '+t('Trust local development')+' · '+t('Enable project services')+' · '+t('Build dependencies run as your OS user. Allow local plugin builds and updates without prompts.')+'\n')
+    if(proposal.develop) output.write('D = '+t('Trust local plugin builds')+' · '+t('Build dependencies run as your OS user. Allow local plugin builds and updates without prompts.')+'\n')
     output.write(t('Enable for this folder? [y/N]') + ' ')
     for await (const line of terminal) {
       if(proposal.develop && /^d$/i.test(line.trim())){

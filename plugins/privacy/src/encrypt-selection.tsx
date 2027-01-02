@@ -1,4 +1,4 @@
-import { useData, useStudio } from '@studio/sdk'
+import { useData, useStudio } from '@studio/sdk/react'
 import {
   InlineMessage,
   DialogActions,
@@ -8,7 +8,7 @@ import {
   Shadcn as UI,
   useLabels,
 } from '@studio/ui'
-import { Trash2 } from 'lucide-react'
+import { GlyphTrash2 as Trash2 } from '@studio/ui'
 import { useState } from 'react'
 import { request } from './request'
 
