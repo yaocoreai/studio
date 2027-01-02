@@ -17,6 +17,7 @@
   "files": [
     "README-zh.md",
     "README.md",
+    "VERSIONS.md",
     "clients",
     "dist",
     "docs",

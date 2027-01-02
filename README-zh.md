@@ -121,6 +121,7 @@ npm run test:plugin -- git
 
 ## 文档
 
+- [版本历史](VERSIONS.md)
 - [使用指南](docs/guide.mx/zh-CN.mdx)
 - [插件功能](docs/features.mx/zh-CN.mdx)
 - [设计思想](docs/philosophy.mx/zh-CN.mdx)

@@ -121,6 +121,7 @@ From a source checkout, run the commands above in the repository root. Stop the 
 
 ## Documentation
 
+- [Release history](VERSIONS.md)
 - [User guide](docs/guide.mx/en.mdx)
 - [Plugin behavior](docs/features.mx/en.mdx)
 - [Design principles](docs/philosophy.mx/en.mdx)
