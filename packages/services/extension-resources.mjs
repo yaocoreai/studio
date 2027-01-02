@@ -1,5 +1,5 @@
 import fs from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { validateFont } from '../contracts/appearance.mjs'
 import { check } from '../contracts/index.mjs'
 import { inside } from './files.mjs'
@@ -53,7 +53,7 @@ export function verifyResources(dir, meta) {
         const target = resolve(dirname(path), ref)
         check(
           inside(meta.skill ? dirname(join(dir, meta.skill)) : join(dir, 'skill'), target) &&
-            expected.has(relative(dir, target)),
+            expected.has(relative(dir, target).split(sep).join('/')),
           'Missing or invalid skill link: ' + ref,
         )
       }

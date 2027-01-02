@@ -2,7 +2,7 @@ import { packageMeta } from '../contracts/package.mjs'
 import { execFileSync } from 'node:child_process'
 import { resources, verifyResources } from '../services/extension-resources.mjs'
 import fs from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
 import { Script } from 'node:vm'
 import { check, valid, idPattern } from '../contracts/index.mjs'
@@ -190,7 +190,7 @@ export function verifyArtifact(dir, servers = []) {
   const hash = digest(dir)
   for (const name of fs.readdirSync(dir, { recursive: true }))
     check(
-      expected.has(name) || fs.statSync(join(dir, name)).isDirectory(),
+      expected.has(name.split(sep).join('/')) || fs.statSync(join(dir, name)).isDirectory(),
       'Unexpected file: ' + name,
     )
   return { meta, pkg, hash }
