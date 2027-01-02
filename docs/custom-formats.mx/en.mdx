@@ -1,0 +1,121 @@
+# Developing custom file and directory formats
+
+[Simplified Chinese](zh-CN.mdx) · [Plugin handbook](../plugin-development.mx/en.mdx) · [Runtime contracts](../runtime.mx/en.mdx)
+
+Open [Pack.xxx](../../examples/custom-formats/Pack.xxx) for a hiking checklist or [Trip.xxx](../../examples/custom-formats/Trip.xxx) for a trip page assembled from two files. Studio selects a view using the suffix and resource kind. The plugin interprets the content. Deploy the [complete example project](../../examples/custom-formats) once to try both parsers and their editors.
+
+Without a checkout, run `studio extension skill studio/custom-formats.md` for the tutorial and complete example bundled with Studio.
+
+## Run the examples
+
+Desktop Studio includes Node.js, React, React DOM, TypeScript, esbuild and SDK declarations. No system Node.js check is needed there. The npm edition installs build tools only on request. Check `studio extension toolchain --dry-run --json`. If the status is `missing`, run `studio extension toolchain` once from a trusted directory. This downloads pinned tools from your configured npm registry into a shared user cache without modifying the project. Existing project dependencies take precedence. Install extra libraries locally.
+
+For the npm edition, check `node --version` and `npm --version` before starting Studio. For an on-demand standalone build, check them before preparing missing tools. If either command is missing or Node.js is older than 24, we recommend installing [Node.js 24 or later with npm](https://nodejs.org/). Reopen the terminal and repeat both checks. If detection still fails, check PATH.
+
+Start in the Studio repository root in a macOS or Linux terminal. Work on a temporary copy so you can change the samples freely. Review the [plugin manifest](../../examples/custom-formats/format-reader/package.json) and [complete entry point](../../examples/custom-formats/format-reader/index.tsx) before building.
+
+```sh
+LAB=$(mktemp -d)
+cp -R examples/custom-formats "$LAB/lab"
+cd "$LAB/lab"
+studio extension build ./format-reader
+studio extension deploy ./format-reader --local --dry-run
+```
+
+Expect `read` and `write` permissions and the `read` and `save` services. If you deployed the earlier example, review the new write permission and redeploy. Once you trust the source and dependencies, deploy and follow the local authorization prompts. Launch from the `lab` directory containing the [project manifest](../../examples/custom-formats/package.json). Studio finds the plugin source through `studio.plugins` there.
+
+```sh
+studio extension deploy ./format-reader --local --yes
+studio extension resolve Pack.xxx --json
+studio extension resolve Trip.xxx --json
+studio . --open
+```
+
+Both queries should return `format-reader` as the `id`. The directory also reports `format-reader:trip` as its `projectType`. Open each resource in Explorer and compare the results below.
+
+## File parser
+
+Look at the first contribution in the manifest. A file needs only a `resource.views` entry with `dir` set to `false`.
+
+```json
+{"slot":"resource.views","id":"packing-list","title":"Packing list","render":true,"match":{"dir":false,"extensions":[".xxx"]}}
+```
+
+Save the list as UTF-8. Line one is the title. Each subsequent nonblank line names one item. Include at least one item.
+
+```text
+Day hike
+Water
+Map
+```
+
+Find `PackingList` in the entry point. It reads full text with `studio.api('read', { path: item.path }, signal)`, rejects partial previews and calls the function below. Expect the heading **Day hike** and two list items, **Water** and **Map**.
+
+```ts
+function parseList(text: string) {
+  const [title, ...lines] = text.split(/\r?\n/).map((line) => line.trim());
+  const entries = lines.filter(Boolean);
+  if (!title || !entries.length) throw Error("Invalid list");
+  return { title, entries };
+}
+```
+
+To support another line format, change the splitting and validation in `parseList`, then render the returned fields in the component. Entries display as text. HTML in the file cannot execute.
+
+## Directory parser
+
+A directory uses two contributions. `project.types` recognizes the folder as a project and `resource.views` supplies the view to open. Both match directories. This example opens existing projects, so it needs no `project.templates` entry.
+
+```json
+[
+  {"slot":"project.types","id":"trip","match":{"dir":true,"extensions":[".xxx"]}},
+  {"slot":"resource.views","id":"trip","title":"Trip","render":true,"match":{"dir":true,"extensions":[".xxx"]}}
+]
+```
+
+The [index](../../examples/custom-formats/Trip.xxx/index.json) stores the title as `{"title":"Ridge trail"}`. The [body](../../examples/custom-formats/Trip.xxx/body.txt) contains plain text. Expect the heading **Ridge trail** and the sentence **Meet at the north gate.** The view preserves line breaks.
+
+`Trip` scopes reads to the current directory with `projectFiles(studio, item.path)`. It calls `files.read('index.json', signal)` and then `files.read('body.txt', signal)`. Fixed names prevent the index from selecting arbitrary paths. Parsing starts after both reads succeed.
+
+```ts
+function parseTrip(index: string, body: string) {
+  const title = JSON.parse(index.replace(/^\uFEFF/, ""))?.title;
+  if (typeof title !== "string" || !title.trim() || !body.trim())
+    throw Error("Invalid trip");
+  return { title: title.trim(), body };
+}
+```
+
+At the end of the entry point, `definePlugin` preserves manifest order and the project declaration while binding components to the two views. Both use `useData` to cancel requests on unmount. The file service checks permissions and applies filters. On denial, stop without displaying source content or retrying through direct disk access.
+
+## Edit and save
+
+Edit the source below the preview. Add a line containing `Compass` to `Pack.xxx`, check the preview and click **Save · Pack.xxx**. Open `Trip.xxx`, change the `title` in `index.json` and edit `body.txt`. Save just the body, check that the title on disk is unchanged, then save the index. Close and reopen both resources to verify all three changes.
+
+Each file has its own draft, last read text and revision. The two saves in a directory are independent. A conflict on the second file leaves the first save in place. The preview reflects the drafts. Invalid input disables saving across the view until corrected. Input locks briefly during a save. Read-only files and files without a revision cannot be saved.
+
+In `Editor.commit`, `row.save(row.text, row.base.revision)` submits the draft with its matching revision. A single file uses `studio.api('save', { path: item.path, text, revision, returnRead: true })`. A project child uses `files.save(name, text, revision)`. On success, update the baseline and input with the returned revision and `result.text ?? row.text` to preserve any filtering by the file service.
+
+## Reproduce and resolve a version conflict
+
+1. Add a line containing `Boots` to the list in Studio. Leave it unsaved. In another editor, append a new line containing `Hat` to the same `Pack.xxx` on disk and save.
+2. Click Save in Studio. The file service rejects the stale write. The example reads the file again through the service and shows the current file below the draft if its revision changed. Check that the draft still contains `Boots` and the disk still contains `Hat`.
+3. Compare both versions and manually add `Hat` to the draft. Click **Use this revision and keep draft**. This only updates the local baseline. It does not merge or write anything. Check that both items are present and save again. A further external change triggers another conflict.
+4. Repeat with `Trip.xxx/body.txt`. Try two different valid titles for `index.json` as well. Resolve each affected file separately.
+
+If the read fails or the revision is unchanged, the editor reports a failed save and keeps the draft and original revision. Check permissions and paths first. Never retry without a revision. Drafts live only in the current view, so resolve changes before closing.
+
+Repository contributors with Chrome can install dependencies, build Studio and run the [browser test](../../tests/independent/custom-formats.mjs) with `node tests/independent/custom-formats.mjs`.
+
+## Verify and adapt
+
+- **Test failures**. In another terminal in the same lab directory, run the commands below. Both new resources should show “Cannot read or parse” and their name. Add the missing list item or file, then close and reopen the tab. The example does not subscribe to changes.
+
+```sh
+printf 'Title only\n' > Bad.xxx
+mkdir Missing.xxx
+cp Trip.xxx/index.json Missing.xxx/
+```
+
+- **Check matching**. If you see plain text or a folder, check the query results and launch directory, then review Settings → General → Type mappings. With the plugin disabled, the folder remains browsable where access allows.
+- **Use your own suffix**. For files alone keep the first contribution and `PackingList`. For directories keep the last two and `Trip`. Update the entry bindings, all remaining `extensions` and sample names, then redeploy. See also the [revision-aware editor](../plugin-development.mx/en.mdx#protect-concurrent-edits).

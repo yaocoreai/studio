@@ -21,7 +21,8 @@ async function stage(name) {
   const pkg = json(join(folder, 'package.json'))
   check(pkg.name === name && pkg.studio?.runtime === 'host', 'Expected a host package')
   const meta = valid(packageMeta(pkg), 'plugin')
-  const { build } = await import('esbuild')
+  const { buildLoader } = await import('./toolchain.mjs')
+  const { build } = buildLoader()('esbuild')
   const entry = join(folder, meta.server.entry)
   check(fs.realpathSync(entry) === entry, 'Linked entry')
   const built = await build({

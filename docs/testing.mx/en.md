@@ -17,7 +17,23 @@ Run one browser file with `npm run test:changed -- tests/e2e/documentation.test.
 
 Maintain command definitions in `packages/cli/commands.mjs`, shared chapters in docs and offline-only examples in `tools/manuals`. Run `npm run docs` after changes. The English and Chinese development guides and the kit are generated.
 
-Separately run `npm run test:startup` for launch, installation or signing changes. For independent distributions run `npm run build:core`, pack the kit and run `npm run test:distribution -- /absolute/path/core.tgz --browser`. Native desktop checks require the platform-specific environment.
+Separately run `npm run test:startup` for launch, installation or signing changes. Native desktop checks require the platform-specific environment.
+
+## Offline distribution verification
+
+Run from a checkout with development dependencies installed, a clean build output directory and disposable HOME and TMPDIR. Before preparation, set `npm_config_registry` to a trusted HTTPS npm mirror without credentials in the URL. Preparation also needs access to direct downloads in the lockfiles, including SheetJS. These commands use a macOS or Linux shell. For an existing kit, set KIT to its absolute path and skip the first two lines.
+
+```sh
+npm run build:core
+KIT="$(pwd)/$(npm pack ./studio-core --ignore-scripts --silent)"
+npm run cache:distribution -- "$KIT"
+npm run cache:distribution:check -- "$KIT"
+npm run test:distribution -- "$KIT" --offline --browser
+```
+
+Preparation installs the kit, default plugins and browser fixtures with npm lifecycle scripts disabled, then repeats the installation offline in a fresh directory. Each plugin uses its lockfile and `npm ci` for integrity checks. Verification also checks native dependencies, SDK types and a React build. Use only a trusted kit because verification runs its CLI.
+
+Keep the same registry URL and cache directory for reuse. Run the fourth line alone to check the cache without launching a browser. The last line forces npm offline and runs the signed build, signature verification and browser tests with local Chrome. The default cache is `node_modules/.cache/studio-distribution`. To retain it across `npm ci` or CI jobs, set `STUDIO_DISTRIBUTION_CACHE` to a dedicated absolute path outside node_modules. Separate caches by OS, CPU, Linux libc, Node.js and npm versions. Prepare again after changes to the kit, dependencies, locks, mirror or platform. For `ENOTCACHED` or a missing native package, restore mirror access and rerun preparation.
 
 ## Desktop development
 

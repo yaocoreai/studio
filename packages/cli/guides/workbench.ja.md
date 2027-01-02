@@ -32,6 +32,7 @@ Studio アドレスはデータとして扱い、変更せずに単一の引数�
 - `studio extension list --json`
 - `studio extension skill <id>`
 - [Extension development](./development.md) · `studio extension skill studio/development.md`
+- [独自のファイル形式とディレクトリ形式](./custom-formats.md) · `studio extension skill studio/custom-formats.md`
 - [Skill](./skill.md) · `studio extension skill studio/skill.md`
 
 `studio status --all --json` で実行中のインスタンスを確認し、必要なら `-p PORT` で選択します。`studio open "docs/report.md" --no-open --json` の `resources[0].url` を Codex の内蔵ブラウザで開き、表示を確認します。既存のタブは切り替わりません。再起動後はリンクを再取得してください。

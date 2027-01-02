@@ -1,0 +1,64 @@
+{
+  "name": "studio-example-format-reader",
+  "private": true,
+  "version": "1.0.0",
+  "studio": {
+    "id": "format-reader",
+    "title": "Format reader",
+    "type": "plugin",
+    "apiVersion": 1,
+    "entry": "index.tsx",
+    "viewBundle": "view.js",
+    "permissions": [
+      "read",
+      "write"
+    ],
+    "services": [
+      "read",
+      "save"
+    ],
+    "contributes": {
+      "slots": [
+        {
+          "slot": "resource.views",
+          "id": "packing-list",
+          "title": "Packing list",
+          "render": true,
+          "match": {
+            "dir": false,
+            "extensions": [
+              ".xxx"
+            ]
+          }
+        },
+        {
+          "slot": "project.types",
+          "id": "trip",
+          "match": {
+            "dir": true,
+            "extensions": [
+              ".xxx"
+            ]
+          }
+        },
+        {
+          "slot": "resource.views",
+          "id": "trip",
+          "title": "Trip",
+          "render": true,
+          "match": {
+            "dir": true,
+            "extensions": [
+              ".xxx"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  }
+}

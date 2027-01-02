@@ -1,0 +1,56 @@
+{
+  "messages": {
+    "en": "Cannot read or parse",
+    "zh": "无法读取或解析",
+    "de": "Lesen oder Verarbeiten fehlgeschlagen",
+    "ja": "読み込みまたは解析に失敗しました",
+    "ko": "읽기 또는 구문 분석 실패"
+  },
+  "labels": {
+    "en": [
+      "Save",
+      "Saved",
+      "Invalid format",
+      "Save failed. Draft retained.",
+      "Version conflict. Compare the current file below with your draft.",
+      "Use this revision and keep draft",
+      "Read only"
+    ],
+    "zh": [
+      "保存",
+      "已保存",
+      "格式无效",
+      "保存失败，草稿已保留。",
+      "版本冲突。请将下方当前文件与草稿对照。",
+      "以此版本为基准，保留草稿",
+      "只读"
+    ],
+    "de": [
+      "Speichern",
+      "Gespeichert",
+      "Ungültiges Format",
+      "Speichern fehlgeschlagen. Entwurf behalten.",
+      "Versionskonflikt. Aktuelle Datei unten mit dem Entwurf vergleichen.",
+      "Diese Version als Basis nutzen und Entwurf behalten",
+      "Schreibgeschützt"
+    ],
+    "ja": [
+      "保存",
+      "保存済み",
+      "形式が無効です",
+      "保存に失敗しました。下書きを保持しました。",
+      "バージョン競合。下の現在のファイルと下書きを比較してください。",
+      "この版を基準にして下書きを保持",
+      "読み取り専用"
+    ],
+    "ko": [
+      "저장",
+      "저장됨",
+      "잘못된 형식",
+      "저장 실패. 초안을 유지했습니다.",
+      "버전 충돌. 아래 현재 파일과 초안을 비교하세요.",
+      "이 버전을 기준으로 초안 유지",
+      "읽기 전용"
+    ]
+  }
+}

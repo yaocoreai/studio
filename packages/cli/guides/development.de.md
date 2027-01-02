@@ -5,6 +5,8 @@ description: Studio-Plugins entwickeln, debuggen und paketieren, Beiträge für 
 
 # Plugin-Entwicklung
 
+Für eigene Datei- und Ordnerformate liefert `studio extension skill studio/custom-formats.md` vollständige Beispiele auf Englisch für Parser, Bearbeitung, Speichern und Versionskonflikte.
+
 ## Architekturentscheidungen
 
 Dateien und Verzeichnisse sind Ressourcen. Plugins geben ihnen eine fachliche Bedeutung. Bevorzugen Sie Markdown, HTML und JSON. Fehlt ein optionaler Viewer, bleibt der normale Zugriff im Rahmen der Berechtigungen und Filter erhalten.

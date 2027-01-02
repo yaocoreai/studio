@@ -188,6 +188,7 @@ function inspectRelease(dir, key) {
 async function compose(file, stage, one = false) {
   const config = one ? { extensions: [file] } : json(file)
   check(Array.isArray(config?.extensions), 'Expected extensions array')
+  check(config.toolchain === undefined || ['bundled', 'on-demand'].includes(config.toolchain), 'Invalid distribution toolchain')
   check(!config.core || config.core === version, 'Incompatible Core version')
   check(
     !config.product ||
@@ -252,7 +253,7 @@ async function compose(file, stage, one = false) {
     })),
   }
   fs.writeFileSync(join(stage, 'release.json'), JSON.stringify(lock, null, 2))
-  return { entries, lock, report, sources, icon, serverRoot: config.serverRoot }
+  return { entries, lock, report, sources, icon, toolchain: config.toolchain, serverRoot: config.serverRoot }
 }
 
 // The signer and product, never a project path or package name, own persistent state.
@@ -700,7 +701,7 @@ export async function kit(args, v, launch) {
         declarations(result.entries.map((e) => descriptor(e.meta))),
       )
       result.lock.types = hash(fs.readFileSync(join(stage, 'services.d.ts')))
-      runtimeFiles(stage)
+      runtimeFiles(stage, result.toolchain)
       if (result.lock.servers.length) {
         const dir = join(stage, 'runtime/dist/providers')
         fs.mkdirSync(dir)

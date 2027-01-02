@@ -1,14 +1,20 @@
 # Studio developer kit
 
+Desktop Studio includes Node.js, React, React DOM, TypeScript, esbuild and SDK declarations. No system Node.js check is needed there. The npm edition installs build tools only on request. Check `studio extension toolchain --dry-run --json`. If the status is `missing`, run `studio extension toolchain` once from a trusted directory. This downloads pinned tools from your configured npm registry into a shared user cache without modifying the project. Existing project dependencies take precedence. Install extra libraries locally.
+
+For the npm edition, check `node --version` and `npm --version` before starting Studio. For an on-demand standalone build, check them before preparing missing tools. If either command is missing or Node.js is older than 24, we recommend installing [Node.js 24 or later with npm](https://nodejs.org/). Reopen the terminal and repeat both checks. If detection still fails, check PATH.
+
+In distribution.json, set `"toolchain": "bundled"` (default) for offline development or `"toolchain": "on-demand"` for a smaller runtime. Both include the SDK. The status is `bundled` for built-in tools and `ready` for a prepared cache. When building a bundled distribution from the npm edition, prepare the tools first.
+
 Use Node.js 24. Run `node packages/cli/index.mjs` in place of `studio` if the CLI is not on PATH. Run commands in a new directory. Keep signing keys outside it.
 
 <!-- philosophy -->
 
 ## One independent layout
 
-Run `studio extension create vendor --ui` to generate a standalone shell. Run `npm install` in vendor. Edit index.tsx. SDK and UI imports resolve through the bundled compiler. The generated tsconfig points to the public declarations in types. For a blank static package replace --ui with --standalone. This generates a single package.json with the plugin declaration in its studio field.
+Run `studio extension create vendor --ui` to generate a standalone shell. The installed runtime supplies the React toolchain. Edit index.tsx. SDK and UI imports resolve through the bundled compiler. The generated tsconfig points to the public declarations in types. For a blank static package replace --ui with --standalone. This generates a single package.json with the plugin declaration in its studio field.
 
-Run `npm run typecheck` in vendor. In its parent directory, use the following commands. Stop dev with Ctrl+C. Each build requires a fresh output path.
+In the parent directory of vendor, use the following commands. Stop dev with Ctrl+C. Each build requires a fresh output path.
 
 ```sh
 studio extension dev vendor --standalone
@@ -18,6 +24,8 @@ studio extension pack vendor
 ```
 
 The default archive path is `./vendor-1.0.0.tgz` in the current directory. Use `--output FILE` to choose another path.
+
+<!-- include distribution | Develop plugins with the installed runtime -->
 
 ## Composition and release
 
@@ -38,7 +46,7 @@ Use a trusted kit to verify the release with an independently obtained Ed25519 p
 
 ## Extension resources
 
-Use the optional `"skill": "skill/SKILL.md"` in package.json. The CLI reserves the ID studio for its own guides. Use `studio extension skill studio`, `studio extension skill studio/development.md` and `studio extension skill studio/skill.md`. Project setup adds AI discovery instructions only. Declare linked files such as skill/theme.md in resources. After enabling the extension, use `studio extension skill vendor/theme.md`. To expose a host operation, declare provides with id, command, input and output schemas, effect and expose set to ["cli","mcp"]. Add protocol and resourceOperation for URI routing. The isolated host receives a service-call request with command and payload. It has no ambient file or network access. Use `studio docs sdk --json` and `studio docs ui --json` to inspect the published interfaces.
+Use the optional `"skill": "skill/SKILL.md"` in package.json. The CLI reserves the ID studio for its own guides. Use `studio extension skill studio`, `studio extension skill studio/development.md`, `studio extension skill studio/custom-formats.md` and `studio extension skill studio/skill.md`. Project setup adds AI discovery instructions only. Declare linked files such as skill/theme.md in resources. After enabling the extension, use `studio extension skill vendor/theme.md`. To expose a host operation, declare provides with id, command, input and output schemas, effect and expose set to ["cli","mcp"]. Add protocol and resourceOperation for URI routing. The isolated host receives a service-call request with command and payload. It has no ambient file or network access. Use `studio docs sdk --json` and `studio docs ui --json` to inspect the published interfaces.
 
 ## Shared appearance
 
@@ -187,7 +195,7 @@ For offline commands, declare server.commands in package.json and export each na
 
 ### Building a product from source extensions
 
-Each extension is a standalone npm project with its own lockfile. Set package.json studio.type to plugin and declare its ID in studio.id. Use the same source builder for every publisher. The optional studio.registration flag derives slots from the default export of the view entry, enables split chunks and translation of known UI literals, and expands capabilities.mjs during a trusted build. Install TypeScript and esbuild locally. To generate scoped utilities set studio.styles to a relative folder such as src and install tailwindcss and @tailwindcss/cli 4 as development dependencies.
+Each extension is a standalone npm project with its own lockfile. Set package.json studio.type to plugin and declare its ID in studio.id. Use the same source builder for every publisher. The optional studio.registration flag derives slots from the default export of the view entry, enables split chunks and translation of known UI literals, and expands capabilities.mjs during a trusted build. If local copies are absent, Studio uses TypeScript and esbuild from the bundled or prepared toolchain. To generate scoped utilities set studio.styles to a relative folder such as src and install tailwindcss and @tailwindcss/cli 4 as development dependencies.
 
 Use @studio/sdk/server for publisher server modules. Start a signed product with its verified runtime CLI. The -w target may be a file or directory. Use --uri with a studio:// address for external requests. A single file sets the base directory to its parent. Select a running instance with -p PORT for extension list, info, resolve and skill. A product member can be disabled, enabled or uninstalled by the same instance using -p PORT. Signed members keep their original bytes and record removal in the publisher profile. Re-enable to restore them. Use --safe-mode with --public-key on the packaged runtime to check its verifier and add restore for terminal recovery.
 

@@ -1,0 +1,121 @@
+# 自定义文件与目录格式开发
+
+[English](en.mdx) · [插件开发手册](../plugin-development.mx/zh-CN.mdx) · [运行时契约](../runtime.mx/zh-CN.mdx)
+
+同样以 `.xxx` 结尾，打开 [Pack.xxx](../../examples/custom-formats/Pack.xxx) 会看到徒步装备清单，打开 [Trip.xxx](../../examples/custom-formats/Trip.xxx) 会看到由两个文件拼成的行程页。Studio 根据后缀和资源类型选择视图，插件负责解释内容。两个可编辑的解析器共用一个[完整示例项目](../../examples/custom-formats)，部署一次即可对照运行。
+
+没有源码仓库时，运行 `studio extension skill studio/custom-formats.md` 读取随 Studio 提供的教程和完整示例。
+
+## 运行示例
+
+桌面完整版内置 Node.js、React、React DOM、TypeScript、esbuild 和 SDK 类型声明，无需检查系统 Node.js。npm 版按需安装开发工具。用 `studio extension toolchain --dry-run --json` 检查状态。若为 `missing`，在可信目录运行一次 `studio extension toolchain`，从配置的 npm 源下载指定版本到用户共享缓存，不修改项目。已有项目优先使用本地依赖，额外的库请在项目内安装。
+
+使用 npm 版时，在启动 Studio 前运行 `node --version` 和 `npm --version`。按需独立版在准备缺失的工具前执行这两项检查。如果检测不到任一命令，或 Node.js 低于 24，建议从 [Node.js 官网](https://nodejs.org/) 安装带 npm 的 Node.js 24 或更高版本。重新打开终端并再次检查，仍找不到命令时请检查 PATH。
+
+从 Studio 源码仓库根目录开始，在 macOS 或 Linux 终端执行以下命令。复制到临时目录可以放心修改样例。构建前先检查[插件清单](../../examples/custom-formats/format-reader/package.json)和[完整入口](../../examples/custom-formats/format-reader/index.tsx)。
+
+```sh
+LAB=$(mktemp -d)
+cp -R examples/custom-formats "$LAB/lab"
+cd "$LAB/lab"
+studio extension build ./format-reader
+studio extension deploy ./format-reader --local --dry-run
+```
+
+计划中应有 `read`、`write` 权限和 `read`、`save` 服务。已部署旧版的用户也要重新审核新增的写权限并部署。确认源码和依赖可信后执行部署，按本机提示完成授权。始终从含有[项目清单](../../examples/custom-formats/package.json)的 `lab` 目录启动，Studio 从其中的 `studio.plugins` 找到插件源码。
+
+```sh
+studio extension deploy ./format-reader --local --yes
+studio extension resolve Pack.xxx --json
+studio extension resolve Trip.xxx --json
+studio . --open
+```
+
+两次查询的 `id` 都应为 `format-reader`，目录还应返回 `projectType` 为 `format-reader:trip`。在资源管理器中分别打开这两个资源，按下面两节核对结果。
+
+## 文件解析器
+
+查看清单的第一项贡献。文件只需要一个 `resource.views`，其中 `dir` 为 `false`。
+
+```json
+{"slot":"resource.views","id":"packing-list","title":"Packing list","render":true,"match":{"dir":false,"extensions":[".xxx"]}}
+```
+
+用 UTF-8 保存清单。第一行是标题，之后每个非空行是一件装备，至少要有一件。
+
+```text
+Day hike
+Water
+Map
+```
+
+在入口中找到 `PackingList`。它用 `studio.api('read', { path: item.path }, signal)` 读取完整文本，拒绝预览片段，再调用下列函数。打开文件后应看到标题 **Day hike** 和两个列表项 **Water**、**Map**。
+
+```ts
+function parseList(text: string) {
+  const [title, ...lines] = text.split(/\r?\n/).map((line) => line.trim());
+  const entries = lines.filter(Boolean);
+  if (!title || !entries.length) throw Error("Invalid list");
+  return { title, entries };
+}
+```
+
+要改成自己的行格式，先改 `parseList` 的分行和校验规则，再让组件渲染它返回的字段。条目作为文本显示，不执行文件里的 HTML。
+
+## 目录解析器
+
+目录使用两项贡献。`project.types` 把目录识别为工程，`resource.views` 指定打开时的视图。两者都匹配目录。示例只打开已有工程，因此无需 `project.templates`。
+
+```json
+[
+  {"slot":"project.types","id":"trip","match":{"dir":true,"extensions":[".xxx"]}},
+  {"slot":"resource.views","id":"trip","title":"Trip","render":true,"match":{"dir":true,"extensions":[".xxx"]}}
+]
+```
+
+[索引](../../examples/custom-formats/Trip.xxx/index.json)保存标题，内容为 `{"title":"Ridge trail"}`。[正文](../../examples/custom-formats/Trip.xxx/body.txt)是纯文本。打开目录后应看到标题 **Ridge trail** 和正文 **Meet at the north gate.**，正文保留换行。
+
+`Trip` 通过 `projectFiles(studio, item.path)` 以当前目录为根，依次调用 `files.read('index.json', signal)` 和 `files.read('body.txt', signal)`。文件名固定，不接受索引提供的任意路径。两个读取都成功后才解析。
+
+```ts
+function parseTrip(index: string, body: string) {
+  const title = JSON.parse(index.replace(/^\uFEFF/, ""))?.title;
+  if (typeof title !== "string" || !title.trim() || !body.trim())
+    throw Error("Invalid trip");
+  return { title: title.trim(), body };
+}
+```
+
+入口末尾的 `definePlugin` 按清单顺序保留工程声明，并为两个视图绑定组件。两者都用 `useData` 在卸载时取消请求。文件服务仍会检查权限并执行过滤。读取被拒绝时停止，不回显原文或改用磁盘读取。
+
+## 编辑和保存
+
+在预览下方编辑源文本。试着给 `Pack.xxx` 增加一行 `Compass`，检查预览，再点“保存 · Pack.xxx”。打开 `Trip.xxx`，修改 `index.json` 的 `title` 和 `body.txt` 的正文。先只保存正文，检查磁盘上的标题没有变化，再保存索引。关闭并重新打开，核对三处改动。
+
+每个文件有自己的草稿、上次读取的文本和版本号。目录的两次保存相互独立，第一份保存成功后，即使第二份冲突也不会回滚。预览显示当前草稿。格式无效时整个视图暂停保存，修正后恢复。保存期间暂时锁定输入。只读文件或缺少版本号的文件不能保存。
+
+在 `Editor.commit` 中，`row.save(row.text, row.base.revision)` 把草稿和对应版本一起提交。普通文件调用 `studio.api('save', { path: item.path, text, revision, returnRead: true })`，目录子文件调用 `files.save(name, text, revision)`。成功后用返回的版本号和 `result.text ?? row.text` 更新基准和输入框，保留文件服务过滤后的结果。
+
+## 复现并处理版本冲突
+
+1. 在 Studio 中给清单增加一行 `Boots`，暂不保存。用另一个编辑器在磁盘上的同一份 `Pack.xxx` 末尾另起一行添加 `Hat` 并保存。
+2. 回到 Studio 点保存。旧版本写入被拒绝。示例通过文件服务重新读取，若版本已变化，会在草稿下方展示当前文件。检查草稿仍含 `Boots`，磁盘仍含 `Hat`。
+3. 对照两份内容，手动把 `Hat` 合入草稿。点“以此版本为基准，保留草稿”。这一步只更新本地基准，不合并也不写入。确认两项都在后再点保存。若期间文件再次变化，会再次提示冲突。
+4. 在 `Trip.xxx/body.txt` 上重复操作。也可用两个不同的有效标题测试 `index.json`。每次只处理发生冲突的文件。
+
+如果重新读取失败或版本未变，界面提示保存失败，保留当前草稿和原版本。先检查权限和路径。不要去掉版本参数重试。草稿只保存在当前视图内，关闭前请先处理。
+
+仓库开发者可在安装依赖并构建 Studio 后，用 Chrome 运行[浏览器测试](../../tests/independent/custom-formats.mjs)，命令为 `node tests/independent/custom-formats.mjs`。
+
+## 验证与改造
+
+- **测试错误处理**。在另一个终端进入同一个练习目录，执行以下命令。打开两个新资源都应显示“无法读取或解析”和资源名。补齐清单条目或缺失文件后关闭标签再打开。示例没有订阅文件变化。
+
+```sh
+printf 'Title only\n' > Bad.xxx
+mkdir Missing.xxx
+cp Trip.xxx/index.json Missing.xxx/
+```
+
+- **检查匹配**。若显示普通文本或文件夹，先核对上面的查询结果和启动目录，再检查“设置 → 通用 → 文件类型映射”中的偏好。停用插件后，在权限允许的情况下仍可浏览目录。
+- **换成自己的后缀**。只做文件时保留第一项贡献和 `PackingList`，只做目录时保留后两项和 `Trip`。同步修改入口绑定、所有保留的 `extensions` 和样例名称，重新部署。另见[带版本检查的编辑器](../plugin-development.mx/zh-CN.mdx#保存怎样避免覆盖其他修改)。

@@ -131,14 +131,23 @@ Studio 直接使用操作系统文件系统。运行 `studio` 查看帮助，`st
 
 交互式运行 `studio .` 时，终端预览工作台指引。输入 Y 追加，输入 N 后在本机记住该目录的拒绝选择。已有 AI 会话需要重新加载项目指令。脚本、预览、只读、空窗口和单文件跳过终端询问。终端和工作台设置共享选择。主动提示可选。用 `studio extension list --skills --json` 查询技能摘要，用 `studio extension resolve TARGET --json` 解析文件地址或路径。即使返回了所属工程，也要保留原始选区。
 
-先用 `studio extension list --sources --json` 查找已有项目插件。`studio extension create inspector`、`studio extension dev inspector` 和 `studio extension deploy inspector` 默认指向当前项目。个人插件加 `--global`，独立包的 create 和 dev 加 `--standalone`。修改生成的 skill/SKILL.md，在返回的源码目录内审核并安装依赖。团队共享源码和依赖锁文件，审查后用 `npm ci` 安装。预览和部署可先用 `--dry-run` 查看计划，再交互确认。自动化需审核后显式使用 `--yes`。停止预览后部署，已打开的目录会加载更新。用 `studio extension info inspector --local --json` 和 `studio extension skill inspector` 验证。
+先用 `studio extension list --sources --json` 查找已有项目插件。`studio extension create inspector`、`studio extension dev inspector` 和 `studio extension deploy inspector` 默认指向当前项目。个人插件加 `--global`，独立包的 create 和 dev 加 `--standalone`。修改生成的 skill/SKILL.md。
+
+桌面完整版内置 Node.js、React、React DOM、TypeScript、esbuild 和 SDK 类型声明，无需检查系统 Node.js。npm 版按需安装开发工具。用 `studio extension toolchain --dry-run --json` 检查状态。若为 `missing`，在可信目录运行一次 `studio extension toolchain`，从配置的 npm 源下载指定版本到用户共享缓存，不修改项目。已有项目优先使用本地依赖，额外的库请在项目内安装。
+
+使用 npm 版时，在启动 Studio 前运行 `node --version` 和 `npm --version`。按需独立版在准备缺失的工具前执行这两项检查。如果检测不到任一命令，或 Node.js 低于 24，建议从 [Node.js 官网](https://nodejs.org/) 安装带 npm 的 Node.js 24 或更高版本。重新打开终端并再次检查，仍找不到命令时请检查 PATH。
+
+预览和部署可先用 `--dry-run` 查看计划，再交互确认。自动化需审核后显式使用 `--yes`。停止预览后部署，已打开的目录会加载更新。用 `studio extension info inspector --local --json` 和 `studio extension skill inspector` 验证。
 
 首次以可写方式在界面打开目录时，Studio 询问是否添加工作台指南。预览后确认才会写入当前目录的 `AGENTS.md`。拒绝只记录在本机。在「设置 → 通用 → 工作台」查看实际注入内容，独立开关工作台指南与各扩展主动技能。只有同时声明 `skill` 和 `proactiveSkill: true` 的插件才会出现在「AI 技能」中。各启用扩展的设置仍提供操作指南和子指南。主动技能默认关闭，开启后只加入用途摘要和查询命令。关闭全部会移除托管区，保留区外原文。请手动修复残缺标记。未接入也能查询受信任且启用的扩展指南，或在资源管理器复制 Studio 地址和 AI 操作指令。
+
+启用工作台指南后，项目的 `AGENTS.md` 会引导 Agent 阅读开发指南。开发文件或目录解析器时，再按需读取[自定义文件与目录格式开发](../custom-formats.mx/zh-CN.mdx)。CLI 子指南随 Studio 提供，包含完整源码和样例数据，无需下载仓库。
 
 ```sh
 studio extension list --json
 studio extension skill studio
 studio extension skill studio/development.md
+studio extension skill studio/custom-formats.md
 studio extension skill studio/skill.md
 studio extension skill canvas
 studio extension skill canvas/references/views.md

@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { toolNames } from '../packages/cli/toolchain.mjs'
 import { stageDependencies } from '../packages/cli/product-build.mjs'
 import { compileLauncher, plist } from '../clients/launcher/mac-app.mjs'
 import { desktopEntry } from '../clients/launcher/desktop.mjs'
@@ -37,7 +38,14 @@ function prepare(root) {
   }
   if (fs.statSync('dist').ino !== build.ino) throw Error('Build changed during packaging')
   const source = fs.realpathSync('.')
-  stageDependencies(source, root, source, pkg.dependencies)
+  const dependencies = {
+    ...pkg.dependencies,
+    ...Object.fromEntries(toolNames.map(name => [name, pkg.devDependencies[name]])),
+  }
+  fs.writeFileSync(join(root, 'package.json'), JSON.stringify({
+    ...pkg, dependencies, studioToolchain: 'bundled',
+  }))
+  stageDependencies(source, root, source, dependencies)
   if (!fs.existsSync(join(root, 'node_modules/@esbuild', platform + '-' + arch)))
     throw Error('Missing platform esbuild package')
   const node = join(root, platform === 'win32' ? 'node.exe' : 'node')
@@ -65,6 +73,14 @@ function prepare(root) {
   for (const key of Object.keys(env))
     if (key.startsWith('STUDIO_') || key === 'NODE_PATH') delete env[key]
   for (const key of Object.keys(env)) if (key.toLowerCase() === 'path') env[key] = ''
+  const extension = (...args) => JSON.parse(execFileSync(
+    node, [join(root, cli), 'extension', ...args, '--json'], { cwd: home, env, encoding: 'utf8' },
+  ))
+  if (extension('toolchain', '--dry-run').status !== 'bundled')
+    throw Error('Missing desktop toolchain')
+  extension('create', 'desktop-check', '--project')
+  if (extension('build', './desktop-check').id !== 'desktop-check')
+    throw Error('Desktop React build failed')
   const result = execFileSync(node, [join(root, cli), 'client', 'list'], {
     cwd: home,
     env,

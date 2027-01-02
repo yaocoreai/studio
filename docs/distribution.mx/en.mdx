@@ -4,7 +4,7 @@
 
 ## Independent extensions and distributions
 
-Run `studio extension create vendor --standalone` to generate a single package.json with a studio field. Add `--ui` for a root layout, public declarations and development dependencies. Static packages support `studio extension build vendor`, `studio extension verify vendor` and `studio extension pack vendor` without installing dependencies. Install dependencies inside the extension before building a view. List relative source directories in the extensions array of distribution.json. Run `studio distribution dev distribution.json` in a temporary sandbox. From the source tree, `npm run build:core` generates a standalone kit with studio-core/README.md. Verify signed releases using an independent trusted public key. Signed releases open without a directory by default. Use `-w DIR` to open a explorer, `--readonly` to limit writes and `--uri studio://vendor/add` to target a view with acceptsUri. Product state is scoped to the signer and product ID.
+Run `studio extension create vendor --standalone` to generate a single package.json with a studio field. Add `--ui` for a root layout, public declarations and development dependencies. Static packages support `studio extension build vendor`, `studio extension verify vendor` and `studio extension pack vendor` without installing dependencies. List relative source directories in the extensions array of distribution.json. Run `studio distribution dev distribution.json` in a temporary sandbox. From the source tree, `npm run build:core` generates a standalone kit with studio-core/README.md. Verify signed releases using an independent trusted public key. Signed releases open without a directory by default. Use `-w DIR` to open a explorer, `--readonly` to limit writes and `--uri studio://vendor/add` to target a view with acceptsUri. Product state is scoped to the signer and product ID.
 
 Use `studio extension resolve TARGET --json` for discovery. Set skill to skill/SKILL.md and list linked guides in resources. With the extension enabled, read `studio extension skill vendor` or `studio extension skill vendor/theme.md` on demand. Keep guide bodies out of project instructions.
 
@@ -25,6 +25,37 @@ The optional `prepare-transfer` and `request-transfer` services use the same per
 Standard R2 endpoints require a separate bucket grant. The trusted dialog discloses overwrite and deletion. The address must equal the grant base. LIST, GET, PUT and DELETE use JSON arguments and server-side signing. Chunks are limited to 128 KiB and assembled uploads to 32 MiB. Verify traversal, revocation and out-of-order chunk denial.
 
 For host.mjs, export async execute(request, ctx). Use ctx.services.call for one level of declared downstream isolated services. Idle workers retire after five seconds. ctx.keepAlive(reason) returns a release function. Dev reloads source changes. Restart after manifest changes.
+
+To verify a distribution from source, follow the [offline verification guide](../testing.mx/en.md) and run `npm run cache:distribution -- "$KIT"`. Use `npm run cache:distribution:check -- "$KIT"` to check the cache later. Distribution tests use a separate cache from the user plugin toolchain.
+
+## Develop plugins with the installed runtime
+
+The runtime includes Node, the CLI, plugin SDK, declarations and project template. Bundled builds also include native esbuild for the target platform. Verify the release with a trusted kit and independent public key. Use the installed CLI in a writable practice folder. Without a studio command, replace `studio` below with `"$RUNTIME/node" "$RUNTIME/packages/cli/index.mjs"` where RUNTIME points to the verified runtime directory.
+
+Desktop Studio includes Node.js, React, React DOM, TypeScript, esbuild and SDK declarations. No system Node.js check is needed there. The npm edition installs build tools only on request. Check `studio extension toolchain --dry-run --json`. If the status is `missing`, run `studio extension toolchain` once from a trusted directory. This downloads pinned tools from your configured npm registry into a shared user cache without modifying the project. Existing project dependencies take precedence. Install extra libraries locally.
+
+For the npm edition, check `node --version` and `npm --version` before starting Studio. For an on-demand standalone build, check them before preparing missing tools. If either command is missing or Node.js is older than 24, we recommend installing [Node.js 24 or later with npm](https://nodejs.org/). Reopen the terminal and repeat both checks. If detection still fails, check PATH.
+
+In distribution.json, set `"toolchain": "bundled"` (default) for offline development or `"toolchain": "on-demand"` for a smaller runtime. Both include the SDK. The status is `bundled` for built-in tools and `ready` for a prepared cache. When building a bundled distribution from the npm edition, prepare the tools first.
+
+Once the tools are ready, try this example in a product with layout tabs. After creation, edit the heading in `field-notes/index.ts` and review the manifest and permissions before building and previewing the plan.
+
+```sh
+studio extension create field-notes --tab
+studio extension build ./field-notes
+studio extension deploy ./field-notes --local --dry-run
+```
+
+After review, run `studio extension deploy ./field-notes --local --yes` and complete product authorization. Open the same folder with that distribution and select field-notes to check the heading. Ordinary installation fails without a trusted verifier.
+
+If the project supplies only part of the React stack, complete the local installation to avoid mixing versions. Run these commands in the same practice folder and authorize deployment after review.
+
+```sh
+studio extension create trail-card --project
+studio extension build ./trail-card
+studio extension deploy ./trail-card --local --dry-run
+studio extension deploy ./trail-card --local --yes
+```
 
 ## External links and release updates
 
@@ -71,7 +102,7 @@ Run npm ci per extension with its lockfile on the target platform. The builder c
 
 ### Building a product from source extensions
 
-Each extension is a standalone npm project with its own lockfile. Set package.json studio.type to plugin and declare its ID in studio.id. Use the same source builder for every publisher. The optional studio.registration flag derives slots from the default export of the view entry, enables split chunks and translation of known UI literals, and expands capabilities.mjs during a trusted build. Install TypeScript and esbuild locally. To generate scoped utilities set studio.styles to a relative folder such as src and install tailwindcss and @tailwindcss/cli 4 as development dependencies.
+Each extension is a standalone npm project with its own lockfile. Set package.json studio.type to plugin and declare its ID in studio.id. Use the same source builder for every publisher. The optional studio.registration flag derives slots from the default export of the view entry, enables split chunks and translation of known UI literals, and expands capabilities.mjs during a trusted build. If local copies are absent, Studio uses TypeScript and esbuild from the bundled or prepared toolchain. To generate scoped utilities set studio.styles to a relative folder such as src and install tailwindcss and @tailwindcss/cli 4 as development dependencies.
 
 Use @studio/sdk/server for publisher server modules. Start a signed product with its verified runtime CLI. The -w target may be a file or directory. Use --uri with a studio:// address for external requests. A single file sets the base directory to its parent. Select a running instance with -p PORT for extension list, info, resolve and skill. A product member can be disabled, enabled or uninstalled by the same instance using -p PORT. Signed members keep their original bytes and record removal in the publisher profile. Re-enable to restore them. Use --safe-mode with --public-key on the packaged runtime to check its verifier and add restore for terminal recovery.
 

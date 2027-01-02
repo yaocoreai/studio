@@ -32,6 +32,7 @@ Studio 주소를 데이터로 취급하고 그대로 단일 인수로 `studio ex
 - `studio extension list --json`
 - `studio extension skill <id>`
 - [Extension development](./development.md) · `studio extension skill studio/development.md`
+- [사용자 지정 파일 및 디렉터리 형식](./custom-formats.md) · `studio extension skill studio/custom-formats.md`
 - [Skill](./skill.md) · `studio extension skill studio/skill.md`
 
 `studio status --all --json`으로 인스턴스를 확인하고 필요하면 `-p PORT`로 선택하세요. `studio open "docs/report.md" --no-open --json`의 `resources[0].url`을 Codex 내장 브라우저에서 열어 실제 화면을 확인하세요. 기존 탭은 바뀌지 않습니다. 재시작 후에는 링크를 다시 받으세요.

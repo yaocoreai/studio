@@ -79,6 +79,12 @@ export async function main(argv, dev = false, client = null, prepareDevelopment,
   if (['file','distribution','extension'].includes(group) && !args[1])
     return reportText(usage(group), v.json, true)
   check([v.local, v.global, v.home].filter(Boolean).length <= 1, '--local, --global and --home are mutually exclusive')
+  if (extension && args[1] === 'toolchain') {
+    check(!dev && args.length === 2 && Object.keys(v).every(key =>
+      ['json', 'dry-run'].includes(key)), usage('extension'))
+    const { prepareToolchain } = await import('./toolchain.mjs')
+    return report('Plugin toolchain', prepareToolchain(v['dry-run']), v.json)
+  }
   if (extension && args[1] === 'store') {
     const action = args[2]
     check(!dev && args.length === 3 && ['list','prune'].includes(action) &&

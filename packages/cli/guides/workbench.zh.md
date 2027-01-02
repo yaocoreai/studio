@@ -37,6 +37,7 @@ macOS、Windows 和 Linux 仅按要求运行 `studio launcher install`。裸命�
 - `studio extension list --json`
 - `studio extension skill <id>`
 - [扩展开发](./development.md) · `studio extension skill studio/development.md`
+- [自定义文件与目录格式开发](./custom-formats.md) · `studio extension skill studio/custom-formats.md`
 - [编写扩展指南](./skill.md) · `studio extension skill studio/skill.md`
 
 重复执行 `studio .` 或 `npm run dev` 会复用兼容的工作目录服务，输出地址后退出。开发服务和普通启动相互独立。用 `studio status --all --json` 列出实例，用 `-p PORT` 选择实例，或用 `-w DIR` 指定工作目录。只读模式、显式环境和端口会限制复用。单文件启动保持独立。

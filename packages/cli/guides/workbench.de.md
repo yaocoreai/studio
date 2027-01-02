@@ -32,6 +32,7 @@ Nur auf Wunsch `studio launcher install` ausführen. `stu` zeigt Hilfe, `stu .` 
 - `studio extension list --json`
 - `studio extension skill <id>`
 - [Extension development](./development.md) · `studio extension skill studio/development.md`
+- [Eigene Datei- und Ordnerformate](./custom-formats.md) · `studio extension skill studio/custom-formats.md`
 - [Skill](./skill.md) · `studio extension skill studio/skill.md`
 
 Mit `studio status --all --json` die Instanzen anzeigen und bei Bedarf mit `-p PORT` auswählen. Nach `studio open "docs/report.md" --no-open --json` die URL aus `resources[0].url` im integrierten Codex-Browser öffnen und die Darstellung prüfen. Bestehende Tabs bleiben unverändert. Nach einem Neustart einen neuen Link anfordern.

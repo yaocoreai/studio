@@ -51,3 +51,38 @@ test('Every default plugin resolves a distinct guide for each supported language
     assert.throws(() => readGuide({ ...row, active: false }), /unavailable/)
   }
 })
+
+test('Project instructions lead to the complete bundled format tutorial on demand', async t => {
+  const { guideCatalog, queryRegistry } = await import('../../packages/cli/extension-query.mjs')
+  const { connectDiscovery } = await import('../../packages/services/skill-guide.mjs')
+  const { mkdtempSync, rmSync } = await import('node:fs')
+  const { tmpdir } = await import('node:os')
+  const { join } = await import('node:path')
+  const root = mkdtempSync(join(tmpdir(), 'format-guide-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const { text } = connectDiscovery({}, root, { preview: true })
+  assert.match(text, /studio extension skill studio\/development\.md/)
+  assert(!text.includes('custom-formats.md'))
+  const name = 'custom-formats.md'
+  const guide = (target, language) => queryRegistry(['skill', target], {}, null, null, language)
+  for (const language of ['en', 'zh-CN', 'de', 'ja', 'ko']) {
+    assert(guideCatalog([], language).find(row => row.id === 'studio').paths.includes(name))
+    for (const target of ['studio', 'studio/development.md']) {
+      const entry = await guide(target, language)
+      assert(entry.includes('studio extension skill studio/' + name))
+      assert(!entry.includes('function parseTrip('))
+    }
+    const tutorial = await guide('studio/' + name, language)
+    const locale = language === 'zh-CN' ? 'zh-CN' : 'en'
+    const page = readFileSync('docs/custom-formats.mx/' + locale + '.mdx', 'utf8')
+    assert(tutorial.startsWith(page.split('\n')[0]))
+    assert(!tutorial.includes('](../'))
+    for (const path of ['package.json', 'format-reader/package.json', 'format-reader/index.tsx', 'format-reader/languages/messages.json',
+      'Pack.xxx', 'Trip.xxx/index.json', 'Trip.xxx/body.txt']) {
+      const source = readFileSync('examples/custom-formats/' + path, 'utf8')
+      assert(tutorial.includes("cat > " + path + " <<'STUDIO_FILE'\n" + source + 'STUDIO_FILE\n'), path)
+    }
+  }
+  await assert.rejects(guide('studio/custom-formats.zh.md', 'en'), /Unknown Studio guide/)
+  await assert.rejects(guide('studio/../custom-formats.md', 'en'), /Unknown Studio guide/)
+})

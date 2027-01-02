@@ -2,14 +2,13 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 import { pathToFileURL } from 'node:url'
 import { join } from 'node:path'
-import { createRequire } from 'node:module'
-import { sourceFile } from './plugin.mjs'
+import { sourceFile, viewDependencies } from './plugin.mjs'
 import { capabilities } from './capabilities.mjs'
 
 // Run only on developer-selected build inputs, never during verification or activation.
 export async function registration(dir, meta) {
   const entry = sourceFile(dir, meta.entry)
-  const { build } = meta.adapter==='dom'?await import('esbuild'):createRequire(join(dir, 'package.json'))('esbuild')
+  const { build } = viewDependencies(dir).load('esbuild')
   if (fs.existsSync(join(dir, 'capabilities.mjs')))
     capabilities(meta, (await import(pathToFileURL(sourceFile(dir, 'capabilities.mjs')))).default)
   const opts = { target: 'es2022', format: 'cjs', minify: true, jsx: 'automatic' }

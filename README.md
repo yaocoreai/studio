@@ -18,16 +18,16 @@ Turn a folder of daily order exports into a sales dashboard. Check margins besid
 
 ## Open your first folder
 
-**[Download Studio 1.0.0](https://github.com/yaocoreai/studio/releases/tag/1.0.0)** and choose an existing folder. The installer includes Node.js. You can start reading without importing your notes.
+**[Download Studio 1.0.1](https://github.com/yaocoreai/studio/releases/tag/1.0.1)** and choose an existing folder. The installer includes Node.js. You can start reading without importing your notes.
 
-[macOS Apple Silicon](https://github.com/yaocoreai/studio/releases/download/1.0.0/Studio-1.0.0-darwin-arm64.dmg) · [Windows x64](https://github.com/yaocoreai/studio/releases/download/1.0.0/Studio-1.0.0-win32-x64.exe) · [Debian / Ubuntu x64](https://github.com/yaocoreai/studio/releases/download/1.0.0/Studio-1.0.0-linux-x64.deb)
+[macOS Apple Silicon](https://github.com/yaocoreai/studio/releases/download/1.0.1/Studio-1.0.1-darwin-arm64.dmg) · [Windows x64](https://github.com/yaocoreai/studio/releases/download/1.0.1/Studio-1.0.1-win32-x64.exe) · [Debian / Ubuntu x64](https://github.com/yaocoreai/studio/releases/download/1.0.1/Studio-1.0.1-linux-x64.deb)
 
 ### Try it in Codex
 
 Install the CLI with **Node.js 24 or later and npm**. Start Studio in the folder your agent will work in.
 
 ```sh
-npm install -g https://github.com/yaocoreai/studio/releases/download/1.0.0/yaocoreai-studio-1.0.0.tgz
+npm install -g https://github.com/yaocoreai/studio/releases/download/1.0.1/yaocoreai-studio-1.0.1.tgz
 studio .
 ```
 
@@ -127,6 +127,7 @@ From a source checkout, run the commands above in the repository root. Stop the 
 - [Architecture and owners](docs/architecture.mx/en.md)
 - [Overlays across views](docs/plugin-development.mx/en.mdx#overlays-across-views)
 - [Build a plugin](docs/plugin-development.mx/en.mdx)
+- [Developing custom file and directory formats](docs/custom-formats.mx/en.mdx)
 - [Runtime contracts](docs/runtime.mx/en.mdx)
 - [Permissions and privacy](docs/security.mx/en.mdx)
 - [Command reference](docs/cli.mx/en.mdx)

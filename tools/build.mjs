@@ -70,7 +70,7 @@ if (previous && !changed.length) {
               file.endsWith('.mjs') || file.includes('cli/guides/') ||
               /cli\/project-template.txt$/.test(file)),
         })
-      const { name, version, type, engines, bin, dependencies } = JSON.parse(
+      const { name, version, type, engines, bin, dependencies, devDependencies } = JSON.parse(
         fs.readFileSync('package.json'),
       )
       fs.writeFileSync(
@@ -82,7 +82,11 @@ if (previous && !changed.length) {
             type,
             engines,
             bin: Object.fromEntries(Object.entries(bin).filter(([, entry]) => entry === bin.studio)),
-            dependencies,
+            studioToolchain: 'bundled',
+            dependencies: {
+              ...dependencies,
+              ...Object.fromEntries(['esbuild', 'react', 'react-dom', 'typescript'].map(name => [name, devDependencies[name]])),
+            },
           },
           null,
           2,
@@ -110,7 +114,6 @@ async function compileChanges(output) {
     for (const file of ['uri.d.mts', 'mappings.d.mts', 'links.d.mts'])
       fs.copyFileSync(join('packages/contracts', file), join(types, 'contracts', file))
     fs.copyFileSync('packages/sdk/server.d.ts', join(types, 'sdk/server.d.ts'))
-    generateDocs(output)
     const deps = new Set([
       'react',
       'react-dom',
@@ -135,6 +138,7 @@ async function compileChanges(output) {
     const dependencies = Object.fromEntries(
       [...deps].sort().map((name) => [name, packages['node_modules/' + name].version]),
     )
+    generateDocs(output)
     fs.writeFileSync(join(types, 'dependencies.json'), JSON.stringify(dependencies, null, 2))
     await build({
       entryPoints: ['packages/sdk/core.ts','packages/sdk/dom.ts'],
@@ -239,6 +243,7 @@ async function compileChanges(output) {
         JSON.stringify(
           {
             product,
+            toolchain: 'bundled',
             extensions: ids.map((id) => 'plugins/' + id),
             serverRoot: 'providers',
             servers: ids.filter(
@@ -312,6 +317,11 @@ function publish(output) {
       fs.rmSync(dest, { recursive: true, force: true })
       fs.renameSync(join(providers, child.name), dest)
     }
+  }
+  const peers = join(output, 'plugin-types/peers')
+  if (fs.existsSync(peers)) {
+    fs.rmSync('dist/plugin-types/peers', { recursive: true, force: true })
+    fs.renameSync(peers, 'dist/plugin-types/peers')
   }
   const views = join(output, 'plugins')
   if (fs.existsSync(views)) {

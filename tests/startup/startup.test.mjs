@@ -241,6 +241,13 @@ test('Cold and warm development, installed CLI and signed product render a usabl
   await launch('npm explicit empty', cli, [], 'empty')
   await launch('npm folder after dev', cli, [source], 'folder')
   await launch('npm single', cli, [file], 'file')
+  for (const name of ['react', 'react-dom', 'typescript', 'esbuild'])
+    assert.equal(fs.existsSync(join(temp, 'node_modules', name)), false)
+  const tools = (...args) => JSON.parse(run(temp, cli[0], 'extension', 'toolchain', ...args, '--json'))
+  assert.equal(tools('--dry-run').status, 'missing')
+  const prepared = tools()
+  assert.equal(prepared.status, 'ready')
+  assert.deepEqual(tools(), prepared)
   const keys = generateKeyPairSync('ed25519')
   const pub = join(temp, 'pub.pem'),
     priv = join(temp, 'private.pem')

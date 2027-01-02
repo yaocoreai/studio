@@ -1,8 +1,14 @@
 # Studio 插件开发手册
 
-[架构与入口](../architecture.mx/zh-CN.md)
+[架构与入口](../architecture.mx/zh-CN.md) · [自定义文件与目录格式开发](../custom-formats.mx/zh-CN.mdx)
 
-先用 `studio extension list --sources --json` 查找已有项目插件。`studio extension create inspector`、`studio extension dev inspector` 和 `studio extension deploy inspector` 默认指向当前项目。个人插件加 `--global`，独立包的 create 和 dev 加 `--standalone`。修改生成的 skill/SKILL.md，在返回的源码目录内审核并安装依赖。团队共享源码和依赖锁文件，审查后用 `npm ci` 安装。预览和部署可先用 `--dry-run` 查看计划，再交互确认。自动化需审核后显式使用 `--yes`。部署后已打开的目录会加载更新。用 `studio extension info inspector --local --json` 和 `studio extension skill inspector` 验证。
+先用 `studio extension list --sources --json` 查找已有项目插件。`studio extension create inspector`、`studio extension dev inspector` 和 `studio extension deploy inspector` 默认指向当前项目。个人插件加 `--global`，独立包的 create 和 dev 加 `--standalone`。修改生成的 skill/SKILL.md。
+
+桌面完整版内置 Node.js、React、React DOM、TypeScript、esbuild 和 SDK 类型声明，无需检查系统 Node.js。npm 版按需安装开发工具。用 `studio extension toolchain --dry-run --json` 检查状态。若为 `missing`，在可信目录运行一次 `studio extension toolchain`，从配置的 npm 源下载指定版本到用户共享缓存，不修改项目。已有项目优先使用本地依赖，额外的库请在项目内安装。
+
+使用 npm 版时，在启动 Studio 前运行 `node --version` 和 `npm --version`。按需独立版在准备缺失的工具前执行这两项检查。如果检测不到任一命令，或 Node.js 低于 24，建议从 [Node.js 官网](https://nodejs.org/) 安装带 npm 的 Node.js 24 或更高版本。重新打开终端并再次检查，仍找不到命令时请检查 PATH。
+
+预览和部署可先用 `--dry-run` 查看计划，再交互确认。自动化需审核后显式使用 `--yes`。部署后已打开的目录会加载更新。用 `studio extension info inspector --local --json` 和 `studio extension skill inspector` 验证。
 
 [English](en.mdx) · [使用指南](../guide.mx/zh-CN.mdx) · [运行时契约](../runtime.mx/zh-CN.mdx) · [返回 Studio](../../README-zh.md)
 
@@ -21,20 +27,18 @@
 
 ## 创建工程
 
-准备 Node.js 24 或更高版本和已安装的 Studio CLI。以下命令使用 macOS 或 Linux 终端。在一个新的练习目录中操作，只放虚构文件。除了明确标注的打包步骤，始终在 `card-lab` 根目录执行命令。
+使用已安装的 Studio CLI。以下命令使用 macOS 或 Linux 终端。在一个新的练习目录中操作，只放虚构文件。除了明确标注的打包步骤，始终在 `card-lab` 根目录执行命令。
 
 ```sh
 studio --version
 mkdir card-lab
 cd card-lab
-SOURCE=$(studio extension create hello-card --local --json | node -p "JSON.parse(require('fs').readFileSync(0,'utf8')).source")
-printf '%s\n' "$SOURCE"
-(cd "$SOURCE" && npm install)
+studio extension create hello-card --local --json
 mkdir Demo.hello-card
 printf '# Demo\n' > Demo.hello-card/index.md
 ```
 
-在 `$SOURCE` 中编辑源码。它位于当前项目对应的用户环境中。预览和部署命令仍在 `card-lab` 执行。
+在返回的 `source` 目录中编辑源码。它位于当前项目对应的用户环境中。预览和部署命令仍在 `card-lab` 执行。
 
 - **package.json** 顶层定义包名、版本、依赖和脚本。`studio.id` 是插件标识 `hello-card`，入口、权限、服务和贡献也在 `studio` 对象中。
 - **index.tsx** 包含工程视图 `Project` 和编辑器 `Editor`。修改这里的源码。构建会生成 `view.js`。
@@ -267,8 +271,6 @@ Studio 在发布产物前将环境登记到 `~/.studio/store-index.json`。清�
 安装时请使用本地交互终端。`--yes` 只确认操作计划。需要授权时，仍须通过当前验证器。
 
 ```sh
-cd "$SOURCE"
-npm run typecheck
 studio extension build .
 studio extension verify .
 studio extension pack .

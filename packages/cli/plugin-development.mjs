@@ -1,4 +1,4 @@
-import { createRequire } from 'node:module'
+import { prepareHint } from './toolchain.mjs'
 import { approveWorkers } from './worker-approval.mjs'
 import {packageMeta} from '../contracts/package.mjs'
 import { diagnosePlugin } from '../services/plugin-security.mjs'
@@ -13,7 +13,7 @@ import { create } from 'tar'
 import { check, idPattern, valid } from '../contracts/index.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
 import { exists, json, hash, inside, userStudioHome } from '../services/files.mjs'
-import { bundleInputs, createPlugin, sourceFile } from './plugin.mjs'
+import { bundleInputs, createPlugin, sourceFile, viewDependencies } from './plugin.mjs'
 
 function directory(path, create = false) {
   if (create && !exists(path)) {
@@ -157,19 +157,11 @@ export function developmentSources(home, env, global) {
 
 // Resolve the same peer entry points as buildPlugin without executing package code.
 function buildRequirements(dir, meta) {
-  if (!meta.viewBundle || meta.adapter === 'dom') return {}
-  const local = createRequire(join(dir, 'package.json'))
-  const missing = ['esbuild', 'react', 'react/jsx-runtime', 'react-dom', 'react-dom/client'].filter(name => {
-    try {
-      local.resolve(name)
-      return false
-    } catch {
-      return true
-    }
-  })
+  if (!meta.viewBundle) return {}
+  const missing = viewDependencies(dir).missing(meta.adapter === 'dom')
   return missing.length ? {
     missingBuildModules: missing,
-    buildHint: 'Review package.json and install the build dependencies in the source directory before deployment.',
+    buildHint: prepareHint + ' Complete any partial React installation in the source directory.',
   } : {}
 }
 

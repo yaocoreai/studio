@@ -44,6 +44,7 @@ Concurrent writers and recovery attempts are refused while the owner or a regist
 - `studio extension list --json`
 - `studio extension skill <id>`
 - [Extension development](./development.md) · `studio extension skill studio/development.md`
+- [Custom file and directory formats](./custom-formats.md) · `studio extension skill studio/custom-formats.md`
 - [Skill](./skill.md) · `studio extension skill studio/skill.md`
 
 Repeat `studio .` or `npm run dev` to reuse a compatible folder service. The second command prints its URL and exits. Development and regular launches stay separate. Use `studio status --all --json` to list instances and `-p PORT` to select one. Use `-w DIR` to choose the workspace. Read-only mode, explicit environments and port choices constrain reuse. A single-file launch stays independent.

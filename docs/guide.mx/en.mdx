@@ -132,14 +132,23 @@ The launch directory and deployment environment are independent. A normal writab
 
 An interactive `studio .` previews the workbench instructions before asking once per writable folder. Enter Y to append them or N to remember a refusal locally. Reload existing AI sessions. Scripts, previews, read-only launches, empty windows and single files skip the terminal question. Workbench settings and the terminal share the decision. Proactive hints are optional. Use `studio extension list --skills --json` for available summaries. Resolve a file URI or path with `studio extension resolve TARGET --json`. Keep the original selection even when a containing project is returned.
 
-Run `studio extension list --sources --json` to find existing project plugins before creating one. The commands `studio extension create inspector`, `studio extension dev inspector` and `studio extension deploy inspector` default to the project. Use `--global` for personal plugins or `--standalone` with create and dev for independent packages. Edit the generated skill/SKILL.md. Review source and dependencies before installing them in the returned source directory. Share source and the package lock with teammates. Use `npm ci` in a reviewed checkout. Preview or deploy with `--dry-run` first. Interactive approval trusts the build. Automation requires explicit `--yes` after review. Stop the preview before deploying. The open folder picks up deployed changes. Check `studio extension info inspector --local --json` and `studio extension skill inspector`.
+Run `studio extension list --sources --json` to find existing project plugins before creating one. The commands `studio extension create inspector`, `studio extension dev inspector` and `studio extension deploy inspector` default to the project. Use `--global` for personal plugins or `--standalone` with create and dev for independent packages. Edit the generated skill/SKILL.md.
+
+Desktop Studio includes Node.js, React, React DOM, TypeScript, esbuild and SDK declarations. No system Node.js check is needed there. The npm edition installs build tools only on request. Check `studio extension toolchain --dry-run --json`. If the status is `missing`, run `studio extension toolchain` once from a trusted directory. This downloads pinned tools from your configured npm registry into a shared user cache without modifying the project. Existing project dependencies take precedence. Install extra libraries locally.
+
+For the npm edition, check `node --version` and `npm --version` before starting Studio. For an on-demand standalone build, check them before preparing missing tools. If either command is missing or Node.js is older than 24, we recommend installing [Node.js 24 or later with npm](https://nodejs.org/). Reopen the terminal and repeat both checks. If detection still fails, check PATH.
+
+Preview or deploy with `--dry-run` first. Interactive approval trusts the build. Automation requires explicit `--yes` after review. Stop the preview before deploying. The open folder picks up deployed changes. Check `studio extension info inspector --local --json` and `studio extension skill inspector`.
 
 When you first open a writable folder in the UI, preview and confirm the workbench guide before Studio writes to `AGENTS.md`. Declining is remembered locally. In Settings → General → Workbench, inspect the managed block and independently toggle the workbench guide and proactive extension skills. Only plugins declaring `proactiveSkill: true` alongside `skill` appear in AI skills. Read guides and subguides in each active extension’s settings. Skills start off. Enabling one adds only a short description and lookup command. Turning all off removes the block and preserves surrounding text. Repair incomplete markers manually. Even without setup, you can query trusted active guides and copy Studio addresses and AI instructions from Explorer.
+
+With the workbench guide enabled, the project’s `AGENTS.md` points agents to the development guide. For a parser, follow its link to [custom file and directory formats](../custom-formats.mx/en.mdx). The CLI subguide ships with Studio and includes the full source and sample data without a repository checkout.
 
 ```sh
 studio extension list --json
 studio extension skill studio
 studio extension skill studio/development.md
+studio extension skill studio/custom-formats.md
 studio extension skill studio/skill.md
 studio extension skill canvas
 studio extension skill canvas/references/views.md

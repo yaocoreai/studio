@@ -9,6 +9,47 @@ import { installedFormat, viewAssets } from '../contracts/project.mjs'
 import { base } from '../services/environment.mjs'
 import { inside } from '../services/files.mjs'
 
+import { buildLoader, prepareHint } from './toolchain.mjs'
+const peers = ['react', 'react/jsx-runtime', 'react-dom', 'react-dom/client']
+
+function available(loader, name) {
+  if (!loader) return false
+  try {
+    loader.resolve(name)
+    return true
+  } catch (error) {
+    if (error.code !== 'MODULE_NOT_FOUND') throw error
+    return false
+  }
+}
+
+// Dry runs resolve paths only. Never retry a failing local module with another version.
+export function viewDependencies(dir) {
+  const local = createRequire(join(dir, 'package.json'))
+  // Keep React, JSX and the renderer together, including SDK imports.
+  let cached
+  const shared = () => (cached ??= buildLoader(false) ?? null)
+  const projectReact = peers.some(name => available(local, name))
+  const react = () => projectReact ? local : shared()
+  const tool = name => available(local, name) ? local : shared()
+  return {
+    aliases() {
+      const loader = react()
+      check(loader, prepareHint)
+      return Object.fromEntries(peers.map(name => [name, loader.resolve(name)]))
+    },
+    load(name) {
+      const loader = tool(name)
+      check(loader, prepareHint)
+      return loader(name)
+    },
+    missing: (dom = false) => [
+      ...(dom ? [] : peers.filter(name => !available(react(), name))),
+      ...(dom ? ['esbuild'] : ['esbuild', 'typescript']).filter(name => !available(tool(name), name)),
+    ],
+  }
+}
+
 export function createPlugin(id, parent = '.') {
   check(
     idPattern.test(id) && id !== 'studio' && id.length <= 32,
@@ -45,9 +86,12 @@ export function createPlugin(id, parent = '.') {
       jsx: 'react-jsx',
       strict: true,
       skipLibCheck: true,
+      types: ['react', 'react-dom'],
+      typeRoots: ['./node_modules/@types', './types/peers/@types', './types/peers'],
       resolveJsonModule: true,
       paths: { '@studio/sdk/react': ['./types/sdk/index.d.ts'], '@studio/sdk':['./types/sdk/core.d.ts'], '@studio/sdk/*':['./types/sdk/*'], '@studio/ui': ['./types/ui/index.d.ts'] },
     },
+    exclude: ['build', 'node_modules', 'types/peers'],
   })
   fs.mkdirSync(join(dir, 'skill'))
   fs.writeFileSync(join(dir, 'skill/SKILL.md'), `---
@@ -149,8 +193,9 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
     manifest ?? valid(packageMeta(JSON.parse(fs.readFileSync(join(dir, 'package.json'), 'utf8'))), 'plugin')
   installedFormat(meta, optionsForBuild.product === true)
   const { input, assets } = bundleInputs(dir, meta)
-  const require = createRequire(join(dir, 'package.json'))
-  const { build } = meta.adapter==='dom' ? await import('esbuild') : require('esbuild')
+  const local = createRequire(join(dir, 'package.json'))
+  const deps = viewDependencies(dir)
+  const { build } = deps.load('esbuild')
   const sdk = resolve(optionsForBuild.sdk ?? join(base, 'dist/plugin-sdk'))
   const options = {
     bundle: true,
@@ -163,14 +208,11 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
       '@studio/sdk': join(sdk, 'core.js'),
       '@studio/sdk/core': join(sdk, 'core.js'),
       '@studio/sdk/dom': join(sdk, 'dom.js'),
-      ...(meta.adapter === 'dom' ? {} : {
-      '@studio/sdk/react': join(sdk, 'sdk.js'),
-      '@studio/ui': join(sdk, 'ui.js'),
-      react: require.resolve('react'),
-      'react-dom': require.resolve('react-dom'),
-      'react/jsx-runtime': require.resolve('react/jsx-runtime'),
-      'react-dom/client': require.resolve('react-dom/client'),
-      }),
+      ...(meta.adapter !== 'dom' ? {
+        '@studio/sdk/react': join(sdk, 'sdk.js'),
+        '@studio/ui': join(sdk, 'ui.js'),
+        ...deps.aliases(),
+      } : {}),
     },
     define: { 'process.env.NODE_ENV': '"production"' },
   }
@@ -191,11 +233,11 @@ export async function buildPlugin(directory, target, manifest, optionsForBuild =
       format: 'esm',
       ...(optionsForBuild.registration
         ? {
-            plugins: [...(meta.adapter==='dom'?[]:[localize(dir, require('typescript'))]), {
+            plugins: [...(meta.adapter==='dom'?[]:[localize(dir, deps.load('typescript'))]), {
               name: 'mdx',
               setup(build) {
                 build.onLoad({ filter: /\.mdx$/ }, async ({ path }) => {
-                  const { compile } = await import(pathToFileURL(require.resolve('@mdx-js/mdx')))
+                  const { compile } = await import(pathToFileURL(local.resolve('@mdx-js/mdx')))
                   const source = fs.readFileSync(path, 'utf8')
                   return { contents: String(await compile({ value: source, path })), loader: 'js' }
                 })

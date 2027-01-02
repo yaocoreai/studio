@@ -41,14 +41,11 @@ async function render(t, signed) {
       '',
     ].join('\n'),
   )
-  const modules = resolve(process.env.STUDIO_TEST_MODULES || 'node_modules')
-  for (const name of ['three', 'react', 'react-dom', 'scheduler']) {
-    fs.cpSync(join(modules, name), join(root, 'node_modules', name), { recursive: true })
-  }
+  if (!signed) installSceneModules(root)
+  const app = signed ? await startRelease(t, temp, root) : await startLocal(t)
   const revision = JSON.parse(
     fs.readFileSync(join(root, 'node_modules/three/package.json')),
   ).version.split('.')[1]
-  const app = signed ? await startRelease(t, temp, root) : await startLocal(t)
   async function startLocal(t) {
     const { environment } = await import('../../packages/services/environment.mjs')
     const { serve } = await import('../../packages/server/index.mjs')
@@ -72,9 +69,31 @@ async function render(t, signed) {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(app.url + '/#explorer')
+  if (signed) {
+    const layout = page.frameLocator('[data-plugin="layout"]')
+    await layout.getByText('No thanks', { exact: true }).click()
+    await layout.getByText('field-notes', { exact: true }).first().click()
+    await layout
+      .frameLocator('[data-plugin="field-notes"]:visible')
+      .getByText('Trail log')
+      .waitFor()
+    await layout.getByText('Explorer', { exact: true }).first().click()
+  }
   const ws = page
     .frameLocator('[data-plugin="layout"]')
     .frameLocator('[data-plugin="explorer"][data-surface="page"]')
+  if (signed) {
+    await ws
+      .getByRole('treeitem', { name: 'Hike.trail-card', exact: true })
+      .locator('.tree-name')
+      .click()
+    const card = ws.frameLocator('[data-plugin="trail-card"]:visible')
+    const editor = card.getByRole('textbox', { name: 'index.md' })
+    assert.equal(await editor.inputValue(), 'Trail notes')
+    await editor.fill('Updated trail notes')
+    await card.getByRole('button', { name: 'Save' }).click()
+    await card.locator('button:disabled').waitFor()
+  }
   await ws.getByRole('treeitem', { name: 'Three.cx', exact: true }).locator('.tree-name').click()
   const frame = ws
     .frameLocator('[data-plugin="canvas"][data-surface="page"]:visible')
@@ -107,6 +126,8 @@ async function render(t, signed) {
     await doc.getByText('Three.js · r' + revision).waitFor({timeout:30000})
     assert.equal(await frame.getByRole('status').count(), 0)
     await color(false)
+    if (signed)
+      assert.equal(fs.readFileSync(join(root, 'Hike.trail-card/index.md'), 'utf8'), 'Updated trail notes')
     assert.equal(
       await doc.locator('canvas').evaluate((el) => getComputedStyle(el).borderRadius),
       '12px',
@@ -150,14 +171,21 @@ async function startRelease(t, temp, root) {
   if (process.env.STUDIO_TEST_RELEASE) fs.copyFileSync(process.env.STUDIO_TEST_KEY, publicKey)
   else run('build', 'dist/distribution.json', '--sign-key', privateKey, '--output', dir)
   assert.deepEqual(JSON.parse(run('verify', dir, '--public-key', publicKey, '--json')).roots, ['layout:layout'])
-  const runtime = join(dir, 'runtime')
+  const installed = join(temp, 'installed')
+  const { source } = JSON.parse(
+    run('install', dir, '--output', installed, '--public-key', publicKey, '--json'),
+  )
+  const runtime = join(source, 'runtime')
+  buildProjectPlugins(runtime, root, temp)
+  installSceneModules(root)
+  run('verify', installed, '--public-key', publicKey, '--json')
   const worker = spawn(
     join(runtime, 'node'),
     [
       join(runtime, 'packages/cli/index.mjs'),
       'distribution',
       'run',
-      dir,
+      installed,
       '--public-key',
       publicKey,
       '--no-open',
@@ -166,7 +194,7 @@ async function startRelease(t, temp, root) {
     ],
     {
       cwd: temp,
-      env: { HOME: temp, TMPDIR: temp, PATH: '' },
+      env: { HOME: temp, TMPDIR: temp, PATH: '', LANG: 'en_US.UTF-8' },
       stdio: ['ignore', 'pipe', 'inherit'],
       timeout: 45000,
     },
@@ -179,4 +207,72 @@ async function startRelease(t, temp, root) {
   for await (const url of createInterface({ input: worker.stdout }))
     if (url.startsWith('http://')) return { url }
   throw Error('Product did not start')
+}
+
+function installSceneModules(root) {
+  const modules = resolve(process.env.STUDIO_TEST_MODULES || 'node_modules')
+  for (const name of ['three', 'react', 'react-dom', 'scheduler']) {
+    fs.cpSync(join(modules, name), join(root, 'node_modules', name), { recursive: true })
+  }
+}
+
+function buildProjectPlugins(runtime, root, temp) {
+  // Exercise the installed CLI without npm, a system Node, or the publisher's modules.
+  const extension = (interactive, ...args) =>
+    JSON.parse(
+      execFileSync(
+        join(runtime, 'node'),
+        [
+          ...(interactive
+            ? ['--import', new URL('../fixtures/install-terminal.mjs', import.meta.url).href]
+            : []),
+          join(runtime, 'packages/cli/index.mjs'),
+          'extension',
+          ...args,
+          '--json',
+        ],
+        {
+          cwd: root,
+          env: { HOME: temp, TMPDIR: tmpdir(), PATH: '', LANG: 'en_US.UTF-8' },
+          stdio: 'pipe',
+          encoding: 'utf8',
+        },
+      ),
+    )
+  assert.equal(extension(false, 'toolchain', '--dry-run').status, 'bundled')
+  const tab = extension(false, 'create', 'field-notes', '--tab').source
+  const entry = join(tab, 'index.ts')
+  fs.writeFileSync(
+    entry,
+    fs
+      .readFileSync(entry, 'utf8')
+      .replace("heading.textContent = 'field-notes'", "heading.textContent = 'Trail log'"),
+  )
+  assert.equal(extension(false, 'build', './field-notes').id, 'field-notes')
+  const deploy = ['deploy', './field-notes', '--local']
+  assert.equal(extension(false, ...deploy, '--dry-run').id, 'field-notes')
+  assert.throws(() => extension(false, ...deploy, '--yes'), /local terminal/)
+  assert.equal(extension(true, ...deploy, '--yes').id, 'field-notes')
+  fs.rmSync(tab, { recursive: true })
+
+  const card = extension(false, 'create', 'trail-card', '--project').source
+  assert(fs.existsSync(join(card, 'types/sdk/index.d.ts')))
+  const plan = ['deploy', './trail-card', '--local']
+  const shell = extension(false, 'create', 'shell-check', '--ui').source
+  for (const plugin of [card, shell]) {
+    execFileSync(join(runtime, 'node'), [join(runtime, 'node_modules/typescript/bin/tsc'), '--noEmit'], {
+      cwd: plugin, env: { HOME: temp, TMPDIR: temp, PATH: '' },
+    })
+    assert(!fs.existsSync(join(plugin, 'node_modules')))
+  }
+  assert.equal(extension(false, 'build', './shell-check').id, 'shell-check')
+  fs.rmSync(shell, { recursive: true })
+  assert.equal(extension(false, 'build', './trail-card').id, 'trail-card')
+  assert.equal(extension(false, ...plan, '--dry-run').missingBuildModules, undefined)
+  assert.equal(extension(true, ...plan, '--yes').id, 'trail-card')
+  assert(!fs.existsSync(join(root, 'node_modules')))
+  assert(!fs.existsSync(join(card, 'node_modules')))
+  fs.rmSync(card, { recursive: true })
+  fs.mkdirSync(join(root, 'Hike.trail-card'))
+  fs.writeFileSync(join(root, 'Hike.trail-card/index.md'), 'Trail notes')
 }

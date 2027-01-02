@@ -5,6 +5,14 @@ description: 开发、调试和打包 Studio 插件，注册插槽贡献并验�
 
 # 插件开发
 
+开发自定义文件或带后缀的目录格式时，运行 `studio extension skill studio/custom-formats.md`，按需读取完整解析器、编辑、保存和版本冲突处理示例。
+
+桌面完整版内置 Node.js、React、React DOM、TypeScript、esbuild 和 SDK 类型声明，无需检查系统 Node.js。npm 版按需安装开发工具。用 `studio extension toolchain --dry-run --json` 检查状态。若为 `missing`，在可信目录运行一次 `studio extension toolchain`，从配置的 npm 源下载指定版本到用户共享缓存，不修改项目。已有项目优先使用本地依赖，额外的库请在项目内安装。
+
+使用 npm 版时，在启动 Studio 前运行 `node --version` 和 `npm --version`。按需独立版在准备缺失的工具前执行这两项检查。如果检测不到任一命令，或 Node.js 低于 24，建议从 Node.js 官网 <https://nodejs.org/> 安装带 npm 的 Node.js 24 或更高版本。重新打开终端并再次检查，仍找不到命令时请检查 PATH。
+
+独立发行版在 distribution.json 中设置 `"toolchain": "bundled"`（默认，支持离线开发）或 `"toolchain": "on-demand"`（精简运行时）。两者均含 SDK。状态 `bundled` 表示已内置，`ready` 表示缓存已就绪。用 npm 版构建内置工具的发行版前，请先准备工具链。
+
 ## 从一句需求到可用的标签页
 
 1. 在目标目录执行 `studio status --json` 和 `studio extension list --sources --json`，同时检查项目里的已有源码。复用源码，别编辑安装产物。需要时运行 `studio .` 并保持服务运行。 若状态为 unverified，终端可能无法连接本机服务，不要重复启动。可用桌面内置浏览器确认候选地址对应的项目。源码开发和本地部署可以独立进行。
@@ -66,8 +74,6 @@ description: 开发、调试和打包 Studio 插件，注册插槽贡献并验�
 仅声明 `contracts` 的插件归入「设置 → 通用 → 插件契约」。只向一种外观插槽（`ui.languages`, `ui.themes`, `ui.icons`, `ui.fonts`）贡献内容的插件归入「外观 → 外观扩展」。同一插槽的多条声明计为一个包。可附带 Skill 和资源文件，无需约定名称或声明显示开关。包含设置、执行入口或混合功能的插件保留独立菜单。已安装的包即使停用，也可通过搜索或向 `layout.open-settings` 传入 `pluginId` 打开详情。
 
 默认预设中的每个插件都要在 `package.json` 中填写 `studio.description`，第三方插件可选。用一句简短的英文说明用户能做什么，并以英文原句为键，在包括英语在内的所有内置语言包中提供译文。中文建议 15～35 字。设置菜单提示、搜索和插件详情共用这份描述。操作步骤写入指南，AI 技能摘要单独维护。
-
-
 
 构建和开发日志默认使用英文。运行 `npm run dev` 或 `studio .`，在资源管理器中打开 `.git`。在可写文件夹中，内置「Git 版本控制」插件直接可用。可在「设置 → Git 版本控制」中撤销或恢复工作进程的执行权限。
 
@@ -184,7 +190,7 @@ AppForm 按表单自身宽度排版，默认在 40rem 以下显示一列，达�
 
 1. 写出调用链。确认插槽提供方、贡献 ID、输入上下文、权限执行方、缺失依赖时的行为。先查当前版本 docs/runtime.mx/zh-CN.mdx、公开 SDK 和提供方清单。使用独立插件 ID，避免改动官方预设。
 2. 从 [命令插件模板](templates/command/package.json) 所在目录复制到新目录，替换包名、ID、标题和命令。模板只在用户执行命令时回应。在 package.json 顶层声明 name 和 version，在 studio 对象内声明插件字段。按需添加 permissions 和 services。
-3. 增加视图时声明 contributes.slots。欢迎卡片使用 dashboard.widgets，设置详情使用 settings.content。替换公开视图时沿用目标 slot 和贡献 id，声明 render 为 true，独立申请权限。React 视图使用 @studio/ui 与 @studio/sdk，声明 entry 和 viewBundle，入口贡献顺序与清单一致。工程插件用 `studio extension create <id>` 创建，安装开发依赖后用 `studio extension build <目录>` 构建。通过 project.types、project.templates、resource.views 声明工程，使用 projectFiles 读写与交换。
+3. 增加视图时声明 contributes.slots。欢迎卡片使用 dashboard.widgets，设置详情使用 settings.content。替换公开视图时沿用目标 slot 和贡献 id，声明 render 为 true，独立申请权限。React 视图使用 @studio/ui 与 @studio/sdk，声明 entry 和 viewBundle，入口贡献顺序与清单一致。工程插件用 `studio extension create <id>` 创建，直接用 `studio extension build <目录>` 构建。通过 project.types、project.templates、resource.views 声明工程，使用 projectFiles 读写与交换。
 4. 文件操作走宿主文件服务和过滤器，验证失败即拒绝。不可读取其他插件 DOM、导入内部源码或自行访问磁盘。停用时释放订阅、视图、定时器和任务。
 5. 在包目录执行 npm pack --dry-run 核对入口，再执行 npm pack。在临时 HOME 和虚构目录运行 studio extension install ./包名.tgz --local 和 studio doctor。检查授权前后、可选依赖缺失、重复启停、卸载恢复和窄屏滚动。发布前检查版本、包内容和权限变化，仅在用户明确要求时发布。
 
@@ -474,7 +480,7 @@ macOS、Windows 和 Linux 仅按要求运行 `studio launcher install`。裸命�
 
 ## 独立扩展与发行工具
 
-运行 `studio extension create vendor --standalone` 只生成一个包含 studio 字段的 package.json。加 `--ui` 生成根布局示例、公开类型和开发依赖。静态扩展可直接执行 `studio extension build vendor`、`studio extension verify vendor` 和 `studio extension pack vendor`。视图需要先在扩展内安装依赖。组合文件 distribution.json 中的 extensions 列出相对目录。用 `studio distribution dev distribution.json` 在临时目录联调。源码仓库执行 `npm run build:core` 生成独立工具包，离线说明在 studio-core/README.md。签名发行包使用独立可信公钥验证，签名发行包默认无目录启动，支持 `-w 目录`、`--readonly` 和 `--uri studio://vendor/add`。状态按签名者和产品 ID 隔离。
+运行 `studio extension create vendor --standalone` 只生成一个包含 studio 字段的 package.json。加 `--ui` 生成根布局示例、公开类型和开发依赖。静态扩展可直接执行 `studio extension build vendor`、`studio extension verify vendor` 和 `studio extension pack vendor`。组合文件 distribution.json 中的 extensions 列出相对目录。用 `studio distribution dev distribution.json` 在临时目录联调。源码仓库执行 `npm run build:core` 生成独立工具包，离线说明在 studio-core/README.md。签名发行包使用独立可信公钥验证，签名发行包默认无目录启动，支持 `-w 目录`、`--readonly` 和 `--uri studio://vendor/add`。状态按签名者和产品 ID 隔离。
 
 用 `studio extension resolve 目标 --json` 查询地址归属。扩展通过 skill 声明 skill/SKILL.md，用 resources 列出子指南。启用所属扩展后，按需读取 `studio extension skill vendor` 或 `studio extension skill vendor/theme.md`。不要将指南正文写入项目。
 
@@ -534,7 +540,7 @@ CX 负责画布与任务。MDX 可直接相对导入项目组件，例如 `impor
 
 ### 从扩展源码构建产品
 
-每个扩展独立维护 package.json 和 package-lock.json。将 studio.type 设为 plugin，在 studio.id 中填写插件标识，例如 vendor。所有发行方共用源码编译器。可选的 studio.registration 从视图入口默认导出生成插槽，支持分块、已知界面文案翻译和构建时展开 capabilities.mjs。仅构建受信任的源码。开发依赖安装 TypeScript 和 esbuild。若需独立生成工具类样式，设置 studio.styles 为 src 等相对目录，并安装 tailwindcss 和 @tailwindcss/cli 4。
+每个扩展独立维护 package.json 和 package-lock.json。将 studio.type 设为 plugin，在 studio.id 中填写插件标识，例如 vendor。所有发行方共用源码编译器。可选的 studio.registration 从视图入口默认导出生成插槽，支持分块、已知界面文案翻译和构建时展开 capabilities.mjs。仅构建受信任的源码。本地缺少 TypeScript 或 esbuild 时，Studio 使用内置或已准备的工具链。若需独立生成工具类样式，设置 studio.styles 为 src 等相对目录，并安装 tailwindcss 和 @tailwindcss/cli 4。
 
 发行方的服务模块使用 @studio/sdk/server。签名产品通过已验证的运行时 CLI 启动。-w 接受文件或目录，--uri 接受 studio:// 地址。单文件以父目录为基准。用 -p PORT 指定运行实例，查询 extension list、info、resolve 和 skill，或对发行成员执行 enable、disable、uninstall。签名成员卸载记录在发行方配置中，保留原签名文件，可再次启用。发行运行时使用 --safe-mode 和 --public-key 检查验证器，追加 restore 在本地终端恢复。
 
@@ -556,7 +562,7 @@ studio open
 studio status
 studio doctor
 studio update
-studio extension store | list | info | skill | resolve | call | run | install | update | enable | disable | uninstall | rollback | create | dev | build | verify | pack | deploy
+studio extension toolchain | store | list | info | skill | resolve | call | run | install | update | enable | disable | uninstall | rollback | create | dev | build | verify | pack | deploy
 studio file stat | list | read | write
 studio docs sdk | ui | interfaces | contracts | slots | services | actions | events | contexts | commands | keybindings | settings | service | action | event | context | types
 studio install

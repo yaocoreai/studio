@@ -4,7 +4,7 @@
 
 ## 独立扩展与发行工具
 
-运行 `studio extension create vendor --standalone` 只生成一个包含 studio 字段的 package.json。加 `--ui` 生成根布局示例、公开类型和开发依赖。静态扩展可直接执行 `studio extension build vendor`、`studio extension verify vendor` 和 `studio extension pack vendor`。视图需要先在扩展内安装依赖。组合文件 distribution.json 中的 extensions 列出相对目录。用 `studio distribution dev distribution.json` 在临时目录联调。源码仓库执行 `npm run build:core` 生成独立工具包，离线说明在 studio-core/README.md。签名发行包使用独立可信公钥验证，签名发行包默认无目录启动，支持 `-w 目录`、`--readonly` 和 `--uri studio://vendor/add`。状态按签名者和产品 ID 隔离。
+运行 `studio extension create vendor --standalone` 只生成一个包含 studio 字段的 package.json。加 `--ui` 生成根布局示例、公开类型和开发依赖。静态扩展可直接执行 `studio extension build vendor`、`studio extension verify vendor` 和 `studio extension pack vendor`。组合文件 distribution.json 中的 extensions 列出相对目录。用 `studio distribution dev distribution.json` 在临时目录联调。源码仓库执行 `npm run build:core` 生成独立工具包，离线说明在 studio-core/README.md。签名发行包使用独立可信公钥验证，签名发行包默认无目录启动，支持 `-w 目录`、`--readonly` 和 `--uri studio://vendor/add`。状态按签名者和产品 ID 隔离。
 
 用 `studio extension resolve 目标 --json` 查询地址归属。扩展通过 skill 声明 skill/SKILL.md，用 resources 列出子指南。启用所属扩展后，按需读取 `studio extension skill vendor` 或 `studio extension skill vendor/theme.md`。不要将指南正文写入项目。
 
@@ -25,6 +25,37 @@
 R2 标准账户端点按桶单独授权。受信确认页说明覆盖和删除权限。地址须等于授权基址，LIST、GET、PUT、DELETE 使用 JSON 参数，服务端签名。分块上限 128 KiB，组装上限 32 MiB。验证路径越界、撤权和分块错序拒绝。
 
 使用 host.mjs 时，导出异步 execute(request, ctx)。可通过 ctx.services.call 调用已声明的一层下游隔离服务。后台空闲五秒后回收，ctx.keepAlive(reason) 返回释放函数。开发模式自动重建源码，清单变更需要重启。
+
+从源码验证发行版时，先按[离线验证指南](../testing.mx/zh-CN.md)运行 `npm run cache:distribution -- "$KIT"`。后续可用 `npm run cache:distribution:check -- "$KIT"` 独立检查缓存。发行验证缓存与用户插件开发工具链分开管理。
+
+## 在已安装的发行版中开发插件
+
+发行版的 runtime 包含 Node、CLI、插件 SDK、类型声明和项目模板。完整版还包含本机平台的 esbuild。用可信工具包和独立公钥验证发行版后，在可写的练习目录中使用该安装的 CLI。若没有 studio 命令，将下方的 `studio` 替换为 `"$RUNTIME/node" "$RUNTIME/packages/cli/index.mjs"`，其中 RUNTIME 指向已验证的 runtime 目录。
+
+桌面完整版内置 Node.js、React、React DOM、TypeScript、esbuild 和 SDK 类型声明，无需检查系统 Node.js。npm 版按需安装开发工具。用 `studio extension toolchain --dry-run --json` 检查状态。若为 `missing`，在可信目录运行一次 `studio extension toolchain`，从配置的 npm 源下载指定版本到用户共享缓存，不修改项目。已有项目优先使用本地依赖，额外的库请在项目内安装。
+
+使用 npm 版时，在启动 Studio 前运行 `node --version` 和 `npm --version`。按需独立版在准备缺失的工具前执行这两项检查。如果检测不到任一命令，或 Node.js 低于 24，建议从 [Node.js 官网](https://nodejs.org/) 安装带 npm 的 Node.js 24 或更高版本。重新打开终端并再次检查，仍找不到命令时请检查 PATH。
+
+独立发行版在 distribution.json 中设置 `"toolchain": "bundled"`（默认，支持离线开发）或 `"toolchain": "on-demand"`（精简运行时）。两者均含 SDK。状态 `bundled` 表示已内置，`ready` 表示缓存已就绪。用 npm 版构建内置工具的发行版前，请先准备工具链。
+
+工具链就绪后，支持布局标签页的产品可以编译以下示例。创建后编辑 `field-notes/index.ts` 的标题，检查清单和权限，再执行构建与试运行。
+
+```sh
+studio extension create field-notes --tab
+studio extension build ./field-notes
+studio extension deploy ./field-notes --local --dry-run
+```
+
+确认信任后再运行 `studio extension deploy ./field-notes --local --yes`，按产品提示完成授权。用同一发行版打开该目录，点击 field-notes 检查标题。缺少可信验证器时，常规安装会拒绝执行。
+
+若项目只有部分 React 依赖，请补齐配套版本，避免混用。以下命令在同一练习目录执行。审核后部署时仍需完成授权。
+
+```sh
+studio extension create trail-card --project
+studio extension build ./trail-card
+studio extension deploy ./trail-card --local --dry-run
+studio extension deploy ./trail-card --local --yes
+```
 
 ## 外部链接与发行更新
 
@@ -68,7 +99,7 @@ MDX 插件通过 esbuild 编译浏览器代码，支持相对路径、npm 子路
 
 ### 从扩展源码构建产品
 
-每个扩展独立维护 package.json 和 package-lock.json。将 studio.type 设为 plugin，在 studio.id 中填写插件标识，例如 vendor。所有发行方共用源码编译器。可选的 studio.registration 从视图入口默认导出生成插槽，支持分块、已知界面文案翻译和构建时展开 capabilities.mjs。仅构建受信任的源码。开发依赖安装 TypeScript 和 esbuild。若需独立生成工具类样式，设置 studio.styles 为 src 等相对目录，并安装 tailwindcss 和 @tailwindcss/cli 4。
+每个扩展独立维护 package.json 和 package-lock.json。将 studio.type 设为 plugin，在 studio.id 中填写插件标识，例如 vendor。所有发行方共用源码编译器。可选的 studio.registration 从视图入口默认导出生成插槽，支持分块、已知界面文案翻译和构建时展开 capabilities.mjs。仅构建受信任的源码。本地缺少 TypeScript 或 esbuild 时，Studio 使用内置或已准备的工具链。若需独立生成工具类样式，设置 studio.styles 为 src 等相对目录，并安装 tailwindcss 和 @tailwindcss/cli 4。
 
 发行方的服务模块使用 @studio/sdk/server。签名产品通过已验证的运行时 CLI 启动。-w 接受文件或目录，--uri 接受 studio:// 地址。单文件以父目录为基准。用 -p PORT 指定运行实例，查询 extension list、info、resolve 和 skill，或对发行成员执行 enable、disable、uninstall。签名成员卸载记录在发行方配置中，保留原签名文件，可再次启用。发行运行时使用 --safe-mode 和 --public-key 检查验证器，追加 restore 在本地终端恢复。
 

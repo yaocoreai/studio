@@ -60,6 +60,9 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
   fs.writeFileSync(join(root, 'public.pem'), keys.publicKey.export({ type: 'spki', format: 'pem' }))
   const uri = 'studio://shell/add//%23?tag=b&tag=a#part'
   createProduct(root, cli)
+  const manifest = join(root, 'distribution.json')
+  const product = JSON.parse(fs.readFileSync(manifest))
+  fs.writeFileSync(manifest, JSON.stringify({ ...product, toolchain: 'on-demand' }))
   assert.throws(() => cli('extension', 'build', 'backend'), /signed distribution/)
   assert.throws(() => cli('distribution', 'build', 'distribution.json'), /signed product/)
   cli('distribution', 'build', 'distribution.json', '--sign-key', 'private.pem')
@@ -78,6 +81,12 @@ test('Signed releases use the packaged runtime, verified explorer and a private 
     ),
   )
   const runtime = join(installed.source, 'runtime')
+  assert.equal(fs.existsSync(join(runtime, 'node_modules/react')), false)
+  const tools = (...args) => execFileSync(join(runtime, 'node'), [
+    join(runtime, 'packages/cli/index.mjs'), 'extension', 'toolchain', ...args, '--json',
+  ], { cwd: root, env: { ...env, PATH: '' }, encoding: 'utf8', stdio: 'pipe' })
+  assert.equal(JSON.parse(tools('--dry-run')).status, 'missing')
+  assert.throws(() => tools(), /Install Node.js 24/)
   const offline = (command) =>
     execFileSync(
       join(runtime, 'node'),

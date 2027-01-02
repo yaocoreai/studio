@@ -9,7 +9,7 @@ import { check, valid, idPattern } from '../contracts/index.mjs'
 import { installedFormat, viewAssets } from '../contracts/project.mjs'
 import { json } from '../services/files.mjs'
 import { base, digest } from '../services/environment.mjs'
-import { sourceFile, buildPlugin } from './plugin.mjs'
+import { sourceFile, buildPlugin, viewDependencies } from './plugin.mjs'
 
 export function createExtension(id, ui = false) {
   check(idPattern.test(id) && id !== 'studio', 'Invalid extension ID')
@@ -116,6 +116,7 @@ export default [{
       jsx: 'react-jsx',
       strict: true,
       types: ['react', 'react-dom'],
+      typeRoots: ['./node_modules/@types', './types/peers/@types', './types/peers'],
       skipLibCheck: false,
       paths: {
         '@studio/sdk/server': ['./types/sdk/server.d.ts'],
@@ -125,7 +126,7 @@ export default [{
         '@studio/ui': ['./types/ui/index.d.ts'],
       },
     },
-    exclude: ['build', 'node_modules'],
+    exclude: ['build', 'node_modules', 'types/peers'],
   })
   put('package.json', {
     ...pkg,
@@ -270,7 +271,7 @@ export async function compileArtifact(dir, target, descriptor = manifest(dir), o
     put(name, fs.readFileSync(sourceFile(dir, name)))
   if (meta.runtime === 'server' || meta.mount) {
     const entry = meta.mount?.entry ?? meta.server.entry
-    const { build } = await import('esbuild')
+    const { build } = viewDependencies(dir).load('esbuild')
     const bundle = await build({
       absWorkingDir: dir,
       entryPoints: [sourceFile(dir, entry)],
@@ -293,7 +294,7 @@ export async function compileArtifact(dir, target, descriptor = manifest(dir), o
   } else if (meta.host) {
     const file = sourceFile(dir, meta.host)
     if (meta.host.endsWith('.mjs')) {
-      const { build } = createRequire(join(dir, 'package.json'))('esbuild')
+      const { build } = viewDependencies(dir).load('esbuild')
       const result = await build({
         entryPoints: [file],
         bundle: true,

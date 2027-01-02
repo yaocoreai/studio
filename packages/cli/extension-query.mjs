@@ -23,11 +23,12 @@ function guideNames(name, language) {
 }
 
 function localized(name, language) {
-  const locale = matchSystemLanguage(language).split("-")[0];
+  const available = name === "custom-formats.md" ? ["en", "zh-CN"] : undefined;
+  const locale = matchSystemLanguage(language, available).split("-")[0];
   return locale === "en" ? name : name.replace(/\.md$/, "." + locale + ".md");
 }
 
-export const studioGuides = ["workbench.md", "development.md", "skill.md"];
+export const studioGuides = ["workbench.md", "development.md", "skill.md", "custom-formats.md"];
 
 function studioGuide(name, language) {
   check(studioGuides.includes(name), "Unknown Studio guide");

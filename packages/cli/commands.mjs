@@ -11,6 +11,7 @@ export const commands = {
   doctor: ['[--security] [--json]'],
   update: ['[--all] [--dry-run] [--yes]', 'ID|--plugins [-g] [--json]'],
   extension: [
+    'toolchain [--dry-run] [--json]',
     'store list [--json]',
     'store prune [--dry-run] [--json]',
     'list [--skills] [--local | --global] [--json]',

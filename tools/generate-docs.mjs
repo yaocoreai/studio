@@ -1,6 +1,6 @@
 import ts from 'typescript'
 import fs from 'node:fs'
-import { join } from 'node:path'
+import { join, relative, sep } from 'node:path'
 
 // Resolve aliases and re-exports from the exact declarations shipped to plugin authors.
 export function generateDocs(output) {
@@ -8,14 +8,26 @@ export function generateDocs(output) {
   const dom = join(output,'plugin-types/sdk/dom.d.ts')
   const core = join(output,'plugin-types/sdk/core.d.ts')
   const server = join(output, 'plugin-types/sdk/server.d.ts')
-  const program = ts.createProgram([...files,dom,core,server], {
+  const options = {
+    types: ['react', 'react-dom', 'react-dom/client'],
     skipLibCheck: true,
     strictNullChecks: true,
     jsx: ts.JsxEmit.ReactJSX,
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     module: ts.ModuleKind.ESNext,
     target: ts.ScriptTarget.ES2022,
+  }
+  const host = ts.createCompilerHost(options)
+  const entries = new Map()
+  const cache = ts.createModuleResolutionCache(process.cwd(), host.getCanonicalFileName, options)
+  host.resolveModuleNameLiterals = (imports, file) => imports.map(({text: name}) => {
+    const result = ts.resolveModuleName(name, file, options, host, cache, undefined, ts.ModuleKind.ESNext)
+    if (!name.startsWith('.') && !name.startsWith('@studio/') && result.resolvedModule?.isExternalLibraryImport)
+      entries.set(name, result.resolvedModule.resolvedFileName)
+    return result
   })
+  const program = ts.createProgram([...files,dom,core,server], options, host)
+  stagePeerTypes(program, entries, join(output, 'plugin-types/peers'))
   const checker = program.getTypeChecker()
   const internal = new Set([
     'ContextAPI',
@@ -124,4 +136,38 @@ export function generateDocs(output) {
       .sort((a, b) => a.name.localeCompare(b.name))
   }
   fs.writeFileSync(join(output, 'reference.json'), JSON.stringify(result))
+}
+
+// Preserve relative imports in the public declaration graph. TypeScript consults
+// these type roots only after normal module resolution, never for runtime code.
+function stagePeerTypes(program, entries, dest) {
+  const packages = new Set()
+  const modulePath = file => relative('node_modules', file).split(sep).join('/')
+  for (const file of program.getSourceFiles()) {
+    if (program.isSourceFileDefaultLibrary(file)) continue
+    const path = modulePath(file.fileName)
+    if (!path.startsWith('.')) {
+      if (!file.isDeclarationFile || path.includes('/node_modules/'))
+        throw Error('Unexpected public type dependency: ' + path)
+      fs.cpSync(file.fileName, join(dest, path))
+      packages.add(path.split('/').slice(0, path.startsWith('@') ? 2 : 1).join('/'))
+    }
+  }
+  for (const name of packages) {
+    for (const file of ['LICENSE', 'LICENSE.md', 'LICENSE.txt']) {
+      const source = join('node_modules', name, file)
+      if (fs.existsSync(source)) fs.cpSync(source, join(dest, name, file))
+    }
+  }
+  for (const [name, file] of entries) {
+    const path = modulePath(file)
+    if (path.startsWith('@types/')) continue
+    if (path.startsWith('.') || !/^(@?[\w.-]+\/)*[\w.-]+$/.test(name) ||
+        name.split('/').includes('..') || !fs.existsSync(join(dest, path)))
+      throw Error('Invalid public type entry: ' + name)
+    const folder = join(dest, name)
+    fs.mkdirSync(folder, { recursive: true })
+    const types = relative(folder, join(dest, path)).split(sep).join('/')
+    fs.writeFileSync(join(folder, 'package.json'), JSON.stringify({ types }))
+  }
 }

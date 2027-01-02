@@ -1,6 +1,6 @@
 {
   "name": "@yaocoreai/studio",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "engines": {
     "node": ">=24.0.0"
@@ -55,6 +55,8 @@
     "test:integration": "node tools/test.mjs integration",
     "test:e2e": "node tools/test.mjs e2e",
     "test:startup": "node --test tests/startup/startup.test.mjs",
+    "cache:distribution": "node tools/verify-distribution.mjs --prepare-cache",
+    "cache:distribution:check": "node tools/verify-distribution.mjs --check-cache",
     "test:distribution": "node tools/verify-distribution.mjs",
     "test:mac": "node tests/macos/launch.mjs",
     "test:mac:orbit": "node --test tests/macos/orbit.test.mjs",
@@ -67,7 +69,6 @@
     "prepack": "npm run docs:check && npm run build"
   },
   "dependencies": {
-    "esbuild": "0.28.2",
     "fflate": "^0.8.4",
     "tar": "^7.5.0"
   },
@@ -95,6 +96,7 @@
     "dompurify": "^3.5.2",
     "dxf-parser": "^1.1.2",
     "embla-carousel-react": "^8.6.0",
+    "esbuild": "0.28.2",
     "input-otp": "^1.5.0",
     "lucide-react": "0.561.0",
     "mermaid": "^11.17.2",
@@ -113,7 +115,7 @@
     "tailwind-merge": "3.7.3",
     "tailwindcss": "4.3.5",
     "three": "^0.188.0",
-    "typescript": "^5.9.3",
+    "typescript": "5.9.3",
     "vaul": "^1.1.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "zod": "4.6.7"

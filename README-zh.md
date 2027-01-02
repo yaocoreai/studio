@@ -18,16 +18,16 @@ Studio 是为人和 AI Agent 设计的本地工作台与知识库。你可以像
 
 ## 打开你的第一个文件夹
 
-**[下载桌面版](https://github.com/yaocoreai/studio/releases/tag/1.0.0)**，安装后选择已有目录。无需导入笔记，也无需另装 Node.js。
+**[下载桌面版](https://github.com/yaocoreai/studio/releases/tag/1.0.1)**，安装后选择已有目录。无需导入笔记，也无需另装 Node.js。
 
-[macOS Apple Silicon](https://github.com/yaocoreai/studio/releases/download/1.0.0/Studio-1.0.0-darwin-arm64.dmg) · [Windows x64](https://github.com/yaocoreai/studio/releases/download/1.0.0/Studio-1.0.0-win32-x64.exe) · [Debian / Ubuntu x64](https://github.com/yaocoreai/studio/releases/download/1.0.0/Studio-1.0.0-linux-x64.deb)
+[macOS Apple Silicon](https://github.com/yaocoreai/studio/releases/download/1.0.1/Studio-1.0.1-darwin-arm64.dmg) · [Windows x64](https://github.com/yaocoreai/studio/releases/download/1.0.1/Studio-1.0.1-win32-x64.exe) · [Debian / Ubuntu x64](https://github.com/yaocoreai/studio/releases/download/1.0.1/Studio-1.0.1-linux-x64.deb)
 
 ### 在 Codex 里试一次
 
 用 **Node.js 24 或更高版本和 npm** 安装命令行版。在希望 Agent 操作的文件夹里启动 Studio。
 
 ```sh
-npm install -g https://github.com/yaocoreai/studio/releases/download/1.0.0/yaocoreai-studio-1.0.0.tgz
+npm install -g https://github.com/yaocoreai/studio/releases/download/1.0.1/yaocoreai-studio-1.0.1.tgz
 studio .
 ```
 
@@ -127,6 +127,7 @@ npm run test:plugin -- git
 - [架构与职责](docs/architecture.mx/zh-CN.md)
 - [跨视图弹出层](docs/plugin-development.mx/zh-CN.mdx#跨视图弹出层)
 - [插件开发](docs/plugin-development.mx/zh-CN.mdx)
+- [自定义文件与目录格式开发](docs/custom-formats.mx/zh-CN.mdx)
 - [运行时契约](docs/runtime.mx/zh-CN.mdx)
 - [权限与隐私](docs/security.mx/zh-CN.mdx)
 - [命令参考](docs/cli.mx/zh-CN.mdx)
