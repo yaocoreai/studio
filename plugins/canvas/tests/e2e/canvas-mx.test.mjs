@@ -74,16 +74,26 @@ test('Canvas restores the viewport and MX writes only the selected language', as
   await doc.getByRole('button', { name: 'Zoom in', exact: true }).click()
   const area = await world.boundingBox()
   await page.mouse.move(area.x + 7, area.y + 7)
-  const persisted = savedState(page, 'canvasViews', (values) => !!values?.['Example.cx'])
+  // A zoom or intermediate pan can be saved before the last pointer move.
+  // Wait for the full drag to reach storage before reloading the page.
+  const [x, y] = await world.evaluate((el) =>
+    el.style.backgroundPosition.split(' ').map(parseFloat),
+  )
+  const dx = 54
+  const dy = 31
+  const persisted = savedState(page, 'canvasViews', (values) => {
+    const view = values?.['Example.cx']
+    return view && Math.abs(view.x - x - dx) < 0.01 && Math.abs(view.y - y - dy) < 0.01
+  })
   await page.mouse.down()
-  await page.mouse.move(area.x + 61, area.y + 38, { steps: 4 })
+  await page.mouse.move(area.x + 7 + dx, area.y + 7 + dy, { steps: 4 })
   await page.mouse.up()
   const viewport = () =>
     world.evaluate((el) => [el.style.backgroundPosition, el.style.backgroundSize])
-  const pos = await viewport()
   await persisted
+  const pos = await viewport()
   await page.reload()
-  await world.waitFor()
+  await world.waitFor({ timeout: 15000 })
   await doc.getByRole('button', { name: 'Maximize window' }).first().waitFor()
   assert.notEqual(initial[0], pos[0])
   assert.notEqual(initial[1], pos[1])
